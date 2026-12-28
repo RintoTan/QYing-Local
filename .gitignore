@@ -27,3 +27,6 @@ video/*/audio/mix_preview.mp3
 
 # 大体积发布物（可按文档重新打包；成品视频/zip 仍保留在本地目录）
 release/
+
+# 浏览器扩展 CRX 签名私钥（只留在本机，不随仓库分发）
+.keys/
