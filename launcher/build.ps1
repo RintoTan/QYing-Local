@@ -21,6 +21,8 @@ $cscArgs = @(
     '/r:System.dll',
     '/r:System.Drawing.dll',
     '/r:System.Windows.Forms.dll',
+    '/r:System.IO.Compression.dll',
+    '/r:System.IO.Compression.FileSystem.dll',
     "$here\QYingLocal.cs"
 )
 & $csc @cscArgs
