@@ -619,7 +619,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>QYing Local</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.25</span>本地去水印解析 · 2026-12-30</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.26</span>本地去水印解析 · 2026-12-30</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -635,6 +635,11 @@
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.26</b><span>2026-12-30</span></div><ul>
+        <li>更新规则 v3（发版侧决定）：同主版本、runtime 一致、基线启动器 ≥ v1.8、落在最近 5 个正式版窗口内、补丁 ≤ 全量包的 20% 且 ≤ 5 MB、本次未标 require_full —— 全部满足才出增量补丁，否则只给完整包；跨大版本 / 落后太多时不再强行拼补丁</li>
+        <li>启动器 v1.12 全量更新：没有可用补丁时，「一键更新」变成「下载完整包并更新（约 78 MB）」——下载、sha256 校验、停服务、备份、用完整包覆盖程序文件、保留登录态（vendor-media-parser/data）/ cookies.txt / .env / 下载记录 / 缓存、启动自检、失败回滚；有补丁时仍走几十 KB 的增量</li>
+        <li>version.json 增加 zip.sha256、require_full、runtime 指纹、proto、max_gap；发版脚本同时输出每份基线的接受 / 拒绝原因（release/patches/index-*.json），排查更新问题有据可查</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.25</b><span>2026-12-30</span></div><ul>
         <li>批量页「更改下载目录」改为系统原生「选择文件夹」对话框（Windows 用 WinForms FolderBrowserDialog、macOS 用 osascript choose folder），不再手输路径；路径按各人系统自动适配</li>
         <li>批量页的下拉框换成自绘下拉菜单（深/浅色统一，不再出现系统原生灰色菜单）；「关于清影」在当前页以弹层展示（iframe 加载首页关于面板，内容与主页完全同步，不用跳走）</li>
@@ -844,7 +849,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新<i class="u-dot" id="verDot" hidden></i></div>
-        <div class="maint-sub" id="verSub">当前 v1.25 · 2026-12-30</div>
+        <div class="maint-sub" id="verSub">当前 v1.26 · 2026-12-30</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><button class="mini-btn" id="updDo" type="button" disabled>一键更新</button><span class="stat-msg" id="updMsg"></span><div class="upd-bar" id="updBar" hidden><i id="updBarFill"></i></div></div>
       </div>
       <div class="maint-card">
@@ -2530,6 +2535,11 @@
       if (r.can_patch && r.patch) {
         updDo.className = 'mini-btn warm'; updDo.disabled = false;
         updDo.textContent = `一键更新到 v${r.latest}`; updDo.title = '下载几十 KB 增量补丁，校验后由启动器停服务覆盖并重启';
+      } else if (r.native_update) {
+        const mb = Math.max(1, Math.round(((r.zip && r.zip.size) || 0) / 1048576));
+        updDo.className = 'mini-btn warm'; updDo.disabled = false;
+        updDo.textContent = `下载完整包并更新（约 ${mb} MB）`;
+        updDo.title = '当前版本落后较多或跨大版本，需要完整包：由启动器下载校验并替换，保留登录态、下载记录与缓存';
       } else {
         updDo.className = 'mini-btn'; updDo.disabled = true;
         updDo.textContent = '不支持增量更新'; updDo.title = '当前不是免安装包运行或补丁不适用，请点上方「前往下载」';
@@ -2556,17 +2566,21 @@
   if (updBtn) updBtn.addEventListener('click', () => updCheckRun(false));
   if (updDo) updDo.addEventListener('click', async () => {
     const r = updState; const m0 = $('#updMsg');
-    if (!r || !r.patch) {
+    if (!r || (!r.patch && !r.native_update)) {
       m0.textContent = (!r || !r.has_update) ? '当前没有可用更新：已经是最新版本，或刚检查完状态还没更新。'
-        : '这次更新不支持增量补丁：请点上方「前往下载」下载完整包覆盖。';
+        : '这次更新不支持从页面直接完成：请点上方「前往下载」下载完整包覆盖。';
       m0.className = 'stat-msg';
       return;
     }
     const m = $('#updMsg');
-    const kb = r.patch.size ? Math.max(1, Math.round(r.patch.size / 1024)) + ' KB' : '几十 KB';
-    const yes = await askConfirm({ title: `下载并更新到 v${r.latest}？`,
-      text: `只下载改动过的文件（约 ${kb}），sha256 校验后由启动器停服务 → 备份 → 覆盖 → 重启。登录态、cookies.txt、缓存不会动；更新期间正在进行的下载 / 转码会中断。`,
-      okText: '下载更新' });
+    const isFull = !(r.can_patch && r.patch);
+    const kb = isFull ? (Math.max(1, Math.round(((r.zip && r.zip.size) || 0) / 1048576)) + ' MB')
+                      : (r.patch.size ? Math.max(1, Math.round(r.patch.size / 1024)) + ' KB' : '几十 KB');
+    const yes = await askConfirm({ title: (isFull ? '下载完整包并更新到 v' : '下载并更新到 v') + r.latest + '？',
+      text: isFull
+        ? `当前版本落后较多或跨大版本更新，需要下载完整包（约 ${kb}）：sha256 校验后由启动器停服务 → 备份 → 用完整包替换程序文件 → 重启。登录态、cookies.txt、下载记录、缓存都会保留；更新期间正在进行的下载 / 转码会中断。`
+        : `只下载改动过的文件（约 ${kb}），sha256 校验后由启动器停服务 → 备份 → 覆盖 → 重启。登录态、cookies.txt、缓存不会动；更新期间正在进行的下载 / 转码会中断。`,
+      okText: isFull ? '下载完整包' : '下载更新' });
     if (!yes) return;
     if (r.native_update) {
       /* v1.19：由启动器 v1.7 原生更新 —— 只发信号，然后读 update\state.json 显示进度、等版本号变化后刷新 */
@@ -2592,10 +2606,10 @@
             m.className = 'stat-msg bad';
             m.textContent = (msg || '更新失败') + '（页面仍是旧版本，可以重试或下载完整包）';
             updDo.disabled = false; updBtn.disabled = false;
-          } else if (Date.now() - t0 > 180000) {
+          } else if (Date.now() - t0 > (isFull ? 1800000 : 180000)) {
             clearInterval(timer);
             m.className = 'stat-msg bad';
-            m.textContent = '等了 3 分钟还没完成：看托盘里的更新窗口或启动器日志，也可以点「检查更新」重试';
+            m.textContent = '等了 ' + (isFull ? '30 分钟' : '3 分钟') + '还没完成：看托盘里的更新窗口或启动器日志，也可以点「检查更新」重试';
             updDo.disabled = false; updBtn.disabled = false;
           }
         }, 800);
