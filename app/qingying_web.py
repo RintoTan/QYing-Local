@@ -228,16 +228,32 @@ def _yt_base_opts():
     return o
 
 
-def _yt_err_msg(e) -> str:
+def _yt_err_msg(e, url: str = "") -> str:
     msg = str(e) or ""
     low = msg.lower()
     first = msg.splitlines()[0] if msg else "未知错误"
+    platform = _yt_platform(url) if url else "YouTube"
+    # X 的 TweetTombstone / 成人或敏感内容：未登录访客只能看到 "Video #N is unavailable" / "No video could be found"
+    if platform == "X" and any(k in low for k in (
+            "video #", "no video could be found", "tombstone", "unavailable",
+            "nsfw", "sensitive", "adult", "age-restricted", "age restricted",
+            "login required", "requires authentication", "not authorized")):
+        if _yt_cookies_file():
+            return ("这条 X 推文没解析到视频：成人 / 敏感内容需要登录，或者推文已删除、受保护。"
+                    "已检测到 cookies.txt，但登录态可能失效或缺少 auth_token / ct0 —— "
+                    "请在已登录 X 的浏览器里重新导出 cookies.txt，覆盖 vendor-media-parser/cookies.txt 后重启清影再试。")
+        return ("这条 X 推文没解析到视频：成人 / 敏感内容、受保护或已删除的推文需要登录才能查看。"
+                "解决办法：在已登录 X 的浏览器里导出 cookies.txt（需包含 auth_token 和 ct0），"
+                "放到 vendor-media-parser/cookies.txt 后重启清影再解析。")
     if any(k in low for k in ("sign in", "login", "cookies", "not a bot")):
-        return ("YouTube 需要登录验证：先确认代理可用；仍不行就在能登录 YouTube 的浏览器里导出 "
-                "cookies.txt，放到 vendor-media-parser/cookies.txt 后重启清影。")
+        if platform == "YouTube":
+            return ("YouTube 需要登录验证：先确认代理可用；仍不行就在能登录 YouTube 的浏览器里导出 "
+                    "cookies.txt，放到 vendor-media-parser/cookies.txt 后重启清影。")
+        return (f"{platform} 这条内容需要登录：在已登录的浏览器里导出 cookies.txt，"
+                "放到 vendor-media-parser/cookies.txt 后重启清影再试。")
     if any(k in low for k in ("proxy", "timed out", "timeout", "connection", "getaddrinfo",
                               "unable to download webpage", "failed to resolve", "network", "ssl")):
-        return "连不上 YouTube：本机需要可用的网络代理（设置环境变量 HTTPS_PROXY 后重启清影）。"
+        return f"连不上 {platform}：本机需要可用的网络代理（在 vendor-media-parser/.env 设置 QINGYING_PROXY 后重启清影）。"
     return "解析失败：" + first[:140]
 
 
@@ -500,7 +516,7 @@ def yt_parse(url: str):
         with yt_dlp.YoutubeDL(_yt_base_opts()) as ydl:
             info = ydl.extract_info(url, download=False) or {}
     except Exception as e:
-        return {"ok": False, "error": _yt_err_msg(e)}
+        return {"ok": False, "error": _yt_err_msg(e, url)}
 
     raw_entries = info.get("entries") if isinstance(info.get("entries"), list) else None
     entries = [e for e in raw_entries if isinstance(e, dict)] if raw_entries else [info]
