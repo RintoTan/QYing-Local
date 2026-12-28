@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.25"
+VERSION = "1.26"
 VERSION_DATE = "2026-12-30"
 # v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
 # 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
@@ -3450,7 +3450,7 @@ def extension_status():
 
 
 def _ext_stable_dir():
-    """扩展的固定安装目录（不随清影更新 / 换解压目录变化）：%LOCALAPPDATA%\QYingLocal\extension 等。"""
+    r"""扩展的固定安装目录（不随清影更新 / 换解压目录变化）：%LOCALAPPDATA%\QYingLocal\extension 等。"""
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
         return os.path.join(base, "QYingLocal", "extension")
@@ -3684,13 +3684,15 @@ def update_check():
     can_patch = bool(has_update and pinfo and pinfo.get("url") and _is_packaged()
                      and str(pinfo.get("from") or "") == cur
                      and (not pinfo.get("runtime") or str(pinfo.get("runtime")) == _runtime_tag()))
-    # v1.19：启动器 v1.7 原生更新（它自己下载 / 校验 / 安装 / 重启），页面只负责发信号与显示进度
-    native_update = bool(has_update and can_patch and _is_packaged() and _launcher_caps().get("native_update"))
+    # v1.26：更新规则 A–F 由发版脚本决定 patches[]；客户端只做「有匹配补丁走补丁，没有则看启动器能不能全量」
+    caps = _launcher_caps()
+    can_full = bool(has_update and _is_packaged() and caps.get("full_update") and zinfo and zinfo.get("url") and zinfo.get("sha256"))
+    native_update = bool(has_update and _is_packaged() and caps.get("native_update") and ((can_patch and pinfo) or can_full))
     return jsonify(ok=True, configured=True, current=cur, latest=latest, has_update=has_update,
                    notes=str(m.get("notes") or "")[:300], url=str(m.get("url") or ""),
-                   can_patch=can_patch, native_update=native_update, packaged=_is_packaged(),
+                   can_patch=can_patch, can_full=can_full, native_update=native_update, packaged=_is_packaged(),
                    patch=(pinfo if can_patch else None), zip=zinfo,
-                   patch_count=len(plist))
+                   patch_count=len(plist), require_full=bool(m.get("require_full")))
 
 
 # ---------- v1.18：一键升级（增量补丁：后端只下载校验，替换交给启动器在服务停止后做） ----------
