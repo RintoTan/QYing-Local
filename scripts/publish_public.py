@@ -1,4 +1,4 @@
-"""把当前源码发布成一个干净的公开提交（分支 main）并推送到 GitHub。
+"""把当前源码发布成一个干净的公开提交（本分支 public；推送为远端 main）并推送到 GitHub。
 
 公开仓库（RintoTan/QYing-Local）只放源码与文档：成品 zip、介绍片工程、逐版本验收截图、
 本机工作说明都不进公开仓库，而是留在本地仓库的历史里。每次发版执行一次即可：
@@ -16,7 +16,7 @@ import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE_REF = "HEAD"
-PUBLIC_BRANCH = "main"
+PUBLIC_BRANCH = "public"   # 本地公开分支；推到 GitHub 时映射成远端 main
 REMOTE = "origin"
 
 # 不进公开仓库的路径（前缀匹配；目录统一带 /）
@@ -83,7 +83,7 @@ def main():
     elif REMOTE not in remotes:
         print("没有名为 %s 的远程仓库：先 gh repo create / git remote add origin 再推送。" % REMOTE)
     else:
-        print(git("push", "-u", REMOTE, PUBLIC_BRANCH + ":" + PUBLIC_BRANCH).strip() or "已推送")
+        print(git("push", "-u", REMOTE, PUBLIC_BRANCH + ":refs/heads/main").strip() or "已推送")
 
 
 if __name__ == "__main__":
