@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyProduct("清影 Local")]
 [assembly: System.Reflection.AssemblyDescription("清影 Local 启动器")]
 [assembly: System.Reflection.AssemblyCompany("清影 Local")]
-[assembly: System.Reflection.AssemblyFileVersion("1.8.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.8")]
+[assembly: System.Reflection.AssemblyFileVersion("1.9.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.9")]
 
 namespace QYingLocal
 {
@@ -952,7 +952,7 @@ namespace QYingLocal
     // 关闭 / 重启 / 查看日志 / 打开清影。自绘、跟随系统深浅色与 DPI、Region 圆角。
     internal sealed class AboutForm : Form
     {
-        internal const string LauncherVersion = "v1.8";
+        internal const string LauncherVersion = "v1.9";
         private const int LogicalW = 452;
 
         [DllImport("user32.dll")]
@@ -2106,6 +2106,35 @@ namespace QYingLocal
             catch (Exception) { return null; }
         }
 
+        /// <summary>v1.9：可指定 Accept 的 GET（GitHub contents API 用 application/vnd.github.raw 直接返回文件内容）</summary>
+        private static string HttpGetTextAccept(string url, string accept, int timeoutMs, out int status)
+        {
+            status = 0;
+            try
+            {
+                System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072;
+                System.Net.HttpWebRequest req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
+                req.UserAgent = "QYingLocal/1.9";
+                if (!string.IsNullOrEmpty(accept)) req.Accept = accept;
+                req.Timeout = timeoutMs;
+                req.ReadWriteTimeout = timeoutMs;
+                using (System.Net.HttpWebResponse resp = (System.Net.HttpWebResponse)req.GetResponse())
+                using (Stream s = resp.GetResponseStream())
+                using (StreamReader r = new StreamReader(s, Encoding.UTF8))
+                {
+                    status = (int)resp.StatusCode;
+                    return r.ReadToEnd();
+                }
+            }
+            catch (System.Net.WebException we)
+            {
+                System.Net.HttpWebResponse wr = we.Response as System.Net.HttpWebResponse;
+                if (wr != null) status = (int)wr.StatusCode;
+                return null;
+            }
+            catch (Exception) { return null; }
+        }
+
         private static string JsonStr(string json, string key)
         {
             if (json == null) return null;
@@ -2301,6 +2330,18 @@ namespace QYingLocal
                 int pingCode;
                 string ping = HttpGetText("http://127.0.0.1:8070/api/ping", 4000, out pingCode);
                 string cur = ping != null ? (JsonStr(ping, "version") ?? "") : "";
+                // v1.9：raw CDN 可能缓存旧 version.json；若 raw 的版本不比当前新，再问 GitHub API（不走 raw 缓存），取更高的
+                if (urlSrc.IndexOf("RintoTan/QYing-Local") >= 0 && cur.Length > 0 && CompareVer(latest, cur) <= 0)
+                {
+                    int codeA;
+                    string vjson2 = HttpGetTextAccept("https://api.github.com/repos/RintoTan/QYing-Local/contents/version.json",
+                        "application/vnd.github.raw", 12000, out codeA);
+                    if (vjson2 != null)
+                    {
+                        string latest2 = JsonStr(vjson2, "version") ?? "";
+                        if (latest2.Length > 0 && CompareVer(latest2, latest) > 0) { vjson = vjson2; latest = latest2; }
+                    }
+                }
                 _targetVer = latest;
                 if (latest.Length == 0) { FailUpdate("更新源内容格式不对（缺少 version）。"); return; }
                 if (cur.Length == 0) { FailUpdate("页面服务没有响应，无法确定当前版本，先等清影启动完成再试。"); return; }

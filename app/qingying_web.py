@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.21"
+VERSION = "1.22"
 VERSION_DATE = "2026-12-30"
 # v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
 # 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
@@ -3025,23 +3025,54 @@ def _ver_tuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", str(v))[:3]) or (0,)
 
 
+GITHUB_API_VERSION_URL = "https://api.github.com/repos/RintoTan/QYing-Local/contents/version.json"
+
+
+def _get_json_quiet(u, headers=None, timeout=6):
+    """GET 一个 JSON；失败返回 (None, 简短原因)。"""
+    try:
+        r = requests.get(u, timeout=timeout, headers=headers or {})
+        if r.status_code != 200:
+            return None, "HTTP %s" % r.status_code
+        return r.json(), None
+    except ValueError:
+        return None, "不是合法 JSON"
+    except Exception as e:
+        return None, str(e)[:80]
+
+
+def _update_fetch(url, cur):
+    """更新清单双源：自定义源只用它；本仓库默认源先 raw，若拿到的版本不比当前新就再查 GitHub API（raw 有 CDN 缓存，
+    API 不经过 raw CDN），两者取版本更高的。彻底避开「raw 缓存旧 version.json → 显示已是最新」的问题。"""
+    m1, e1 = _get_json_quiet(url, {"Cache-Control": "no-cache"})
+    best = m1
+    if "RintoTan/QYing-Local" in (url or ""):
+        v1 = str((m1 or {}).get("version") or "").strip()
+        if (not m1) or _ver_tuple(v1) <= _ver_tuple(cur):
+            m2, e2 = _get_json_quiet(GITHUB_API_VERSION_URL,
+                                     {"Accept": "application/vnd.github.raw", "User-Agent": "QYingLocal",
+                                      "Cache-Control": "no-cache"})
+            if m2 and (not best or _ver_tuple(str(m2.get("version") or "")) > _ver_tuple(str((best or {}).get("version") or ""))):
+                best = m2
+    if not best:
+        return None, (e1 or "未知错误")
+    return best, None
+
+
 @app.get("/api/update/check")
 def update_check():
     cur = VERSION
     url = os.environ.get("QINGYING_UPDATE_URL") or _env_value("QINGYING_UPDATE_URL") or DEFAULT_UPDATE_URL
     if not url:
         return jsonify(ok=True, configured=False, current=cur, latest=cur, has_update=False)
-    try:
-        rr = requests.get(url, timeout=6, headers={"Cache-Control": "no-cache"})
-    except Exception as e:
-        return jsonify(ok=False, configured=True, current=cur, error="连不上更新源：%s" % str(e)[:80])
-    if rr.status_code != 200:
-        return jsonify(ok=False, configured=True, current=cur,
-                       error="更新源返回 HTTP %s（仓库里可能还没有 version.json）" % rr.status_code)
-    try:
-        m = rr.json()
-    except ValueError:
-        return jsonify(ok=False, configured=True, current=cur, error="更新源不是合法 JSON，检查 version.json 格式")
+    # v1.22：先读 version.json；如果 raw 的 CDN 缓存给的是旧版本（<= 当前），再问 GitHub API（不走 raw 缓存），取更高的那份
+    m, uerr = _update_fetch(url, cur)
+    if m is None:
+        msg = str(uerr or "")
+        if msg.startswith("HTTP "):
+            return jsonify(ok=False, configured=True, current=cur,
+                           error="更新源返回 %s（仓库里可能还没有 version.json）" % msg)
+        return jsonify(ok=False, configured=True, current=cur, error="连不上更新源：%s" % msg[:80])
     latest = str(m.get("version") or "").strip()
     if not latest:
         return jsonify(ok=False, configured=True, current=cur, error="更新源内容格式不对（需要 {\"version\":\"1.9\"}）")
@@ -3065,7 +3096,8 @@ def update_check():
     return jsonify(ok=True, configured=True, current=cur, latest=latest, has_update=has_update,
                    notes=str(m.get("notes") or "")[:300], url=str(m.get("url") or ""),
                    can_patch=can_patch, native_update=native_update, packaged=_is_packaged(),
-                   patch=(pinfo if can_patch else None), zip=zinfo)
+                   patch=(pinfo if can_patch else None), zip=zinfo,
+                   patch_count=len(plist))
 
 
 # ---------- v1.18：一键升级（增量补丁：后端只下载校验，替换交给启动器在服务停止后做） ----------

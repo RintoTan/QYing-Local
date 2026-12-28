@@ -20,11 +20,11 @@ ZIP_PATH = os.path.join(ROOT, "release", "清影-Windows-免安装.zip")
 PKG = "清影-Windows-免安装/"
 MANI_DIR = os.path.join(ROOT, "release", "manifests")
 PATCH_DIR = os.path.join(ROOT, "release", "patches")
-ALLOW_FILES = ("qingying_web.py", "qingying_run.py", "使用说明.txt", "start.bat", "stop.bat")
+ALLOW_FILES = ("qingying_web.py", "qingying_run.py", "使用说明.txt", "start.bat", "stop.bat", "QYingLocal.exe")
 ALLOW_DIRS = ("static/", "extension/", "tools/", "vendor-media-parser/")
 DENY_PARTS = ("vendor-media-parser/data/", "vendor-media-parser/logs/", "vendor-media-parser/.env",
               "vendor-media-parser/cookies.txt", "__pycache__/", ".env", "/.git/")
-PATCH_EXCLUDE = ("QYingLocal.exe",)   # 第一版：启动器本体不进补丁
+PATCH_EXCLUDE = ()   # v1.22 起启动器 exe 也进补丁（由 v1.8+ 启动器改名让位自替换；旧启动器会自动跳过 exe）
 
 
 def sha(blob):

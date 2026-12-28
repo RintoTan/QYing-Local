@@ -619,7 +619,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.21</span>本地去水印解析 · 2026-12-30</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.22</span>本地去水印解析 · 2026-12-30</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -635,9 +635,10 @@
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
-      <div class="logv"><div class="logv-h"><b>v1.21</b><span>2026-12-30</span></div><ul>
-        <li>多基线补丁：version.json 同时给出多份「从某一版到最新」的补丁（patches[]），客户端按自己的版本挑对应那份，不再只能一步一版；1.19 / 1.20 都能直接升到 1.21</li>
-        <li>启动器 v1.8 自更新：补丁里带新的 QYingLocal.exe 时，启动后自检通过会把它暂存好，再把正在运行的启动器改名让位、写入新 exe、延迟 2 秒拉起新启动器；替换失败会自动保留旧启动器并提示，不影响其它文件生效</li>
+      <div class="logv"><div class="logv-h"><b>v1.22</b><span>2026-12-30</span></div><ul>
+        <li>检查更新加 GitHub API 回退：raw.githubusercontent.com 的 CDN 有时缓存旧 version.json 导致误报「已是最新」；现在 raw 版本不比当前新时会再问 GitHub API（/repos/RintoTan/QYing-Local/contents/version.json，不走 raw 缓存），取更高的那份；启动器 v1.9 同步支持；自定义 QINGYING_UPDATE_URL 时不会去猜 API</li>
+        <li>多基线 patches[]：本版提供 from 1.19 / 1.20 / 1.21 三份补丁，1.20 与 1.21 用户都能直接升到 1.22；1.21→1.22 的补丁带新启动器，由 v1.8 的改名让位自替换生效</li>
+        <li>补全文档：README、使用说明、开发文档补齐 v1.20（解析队列 / 下载记录 / 合集列表 / 图集 ZIP / 复制直链）与 v1.21–1.22（多基线补丁、启动器自更新、更新源双通道）</li>
       </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.21</b><span>2026-12-30</span></div><ul>
         <li>多基线补丁：version.json 同时给出多份「从某一版到最新」的补丁（patches[]），客户端按自己的版本挑对应那份，不再只能一步一版；1.19 / 1.20 都能直接升到 1.21</li>
@@ -826,7 +827,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新<i class="u-dot" id="verDot" hidden></i></div>
-        <div class="maint-sub" id="verSub">当前 v1.21 · 2026-12-30</div>
+        <div class="maint-sub" id="verSub">当前 v1.22 · 2026-12-30</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><button class="mini-btn" id="updDo" type="button" disabled>一键更新</button><span class="stat-msg" id="updMsg"></span><div class="upd-bar" id="updBar" hidden><i id="updBarFill"></i></div></div>
       </div>
       <div class="maint-card">

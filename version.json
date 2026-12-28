@@ -1,36 +1,36 @@
 {
-  "version": "1.21",
+  "version": "1.22",
   "date": "2026-12-30",
-  "notes": "多基线补丁（1.18/1.19/1.20 都能直接升到 1.21）；启动器 v1.8 自更新（改名让位 + 自动拉起）；含 v1.20 的队列/下载记录/合集/图集打包",
+  "notes": "更新清单双通道（raw 缓存旧版时自动问 GitHub API，不再误报已是最新）；启动器 v1.9；多基线补丁 from 1.19/1.20/1.21；文档补齐",
   "url": "https://github.com/RintoTan/QYing-Local/releases/latest",
   "patch": {
     "from": "1.20",
-    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.21/QYing-Local-v1.21-from-1.20-patch.zip",
-    "sha256": "9e1baa6db8c491c3526940ed7630f1b174dce66c170cdc8bcfb8f6de5291a812",
-    "size": 95168
+    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.22/QYing-Local-v1.22-from-1.20-patch.zip",
+    "sha256": "7e65c61ae86429e03c17ce95a5d417aa25ef6bcaec245dd2784f807a34246213",
+    "size": 147673
   },
   "patches": [
     {
-      "from": "1.18",
-      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.21/QYing-Local-v1.21-from-1.18-patch.zip",
-      "sha256": "e0f2a9d61e092b0d68120bfb25c7eaa75020e7aae1ce0f5ff7d7e9676aa5ed94",
-      "size": 112314
-    },
-    {
       "from": "1.19",
-      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.21/QYing-Local-v1.21-from-1.19-patch.zip",
-      "sha256": "75b59d4231bf3a1d968b5b7de4c5e603d12faf61726a7ab9a09403f3bc726306",
-      "size": 95176
+      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.22/QYing-Local-v1.22-from-1.19-patch.zip",
+      "sha256": "cd9887cf7f4b01b1da65db55e82ae06ea2594d090598621eddd4bcb5303560b9",
+      "size": 147673
     },
     {
       "from": "1.20",
-      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.21/QYing-Local-v1.21-from-1.20-patch.zip",
-      "sha256": "9e1baa6db8c491c3526940ed7630f1b174dce66c170cdc8bcfb8f6de5291a812",
-      "size": 95168
+      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.22/QYing-Local-v1.22-from-1.20-patch.zip",
+      "sha256": "7e65c61ae86429e03c17ce95a5d417aa25ef6bcaec245dd2784f807a34246213",
+      "size": 147673
+    },
+    {
+      "from": "1.21",
+      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.22/QYing-Local-v1.22-from-1.21-patch.zip",
+      "sha256": "c5389eaa0f01dd7ebf39783b76ffe713108b83e4eb9cfa8fef8fa6856fe335ff",
+      "size": 147673
     }
   ],
   "zip": {
-    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.21/QYing-Local-v1.21-windows-portable.zip",
-    "size": 77865900
+    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.22/QYing-Local-v1.22-windows-portable.zip",
+    "size": 77867532
   }
 }
