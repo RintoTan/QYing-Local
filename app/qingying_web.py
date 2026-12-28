@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.9"
+VERSION = "1.10"
 VERSION_DATE = "2026-12-29"
 
 # 开发热重载：只有 qingying_dev.py 启动时才会设置 QINGYING_DEV=1，发布包/普通启动不受影响

@@ -514,7 +514,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.9</span>本地去水印解析 · 2026-12-29</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.10</span>本地去水印解析 · 2026-12-29</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -529,6 +529,10 @@
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.10</b><span>2026-12-29</span></div><ul>
+        <li>托盘菜单换新风格（QYingLocal.exe v1.2）：深色 = 哑光墨色（#202126 底、#F2F2F4 文字、#34363E 圆角悬停胶囊、内缩细线分隔），浅色 = 暖白 #FCFBF8 + 品牌橙悬停；窗口圆角用 Windows 11 原生圆角（Win10 退回圆角裁剪），行距更宽松</li>
+        <li>托盘菜单跟随 Windows「应用深浅色」自动切换：每次弹出前读取系统设置，系统切到浅色 / 深色后下一次右键立即生效，不用重启启动器</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.9</b><span>2026-12-29</span></div><ul>
         <li>新增「关于清影 → 浏览器扩展」：一键准备安装「清影 Cookie 助手」（自动打开 Edge / Chrome 扩展页 + 把扩展目录复制到剪贴板 + 自动检测装没装），卸载同样引导并自动检测；每一步都要你在浏览器里亲自确认，清影不改你的浏览器配置</li>
         <li>托盘菜单新增「浏览器扩展…」，直达安装 / 卸载页</li>
@@ -632,7 +636,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新</div>
-        <div class="maint-sub" id="verSub">当前 v1.9 · 2026-12-29</div>
+        <div class="maint-sub" id="verSub">当前 v1.10 · 2026-12-29</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><span class="stat-msg" id="updMsg"></span></div>
       </div>
       <div class="maint-card">

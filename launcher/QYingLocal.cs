@@ -10,7 +10,9 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
+using Microsoft.Win32;
 using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -355,27 +357,151 @@ namespace QYingLocal
         }
     }
 
-    // 托盘菜单配色：跟页面同一套（暖白底 / 品牌橙高亮 / 浅灰描边）
+    // 跟随 Windows 的「应用深浅色」：注册表 AppsUseLightTheme（0 = 深色，1 = 浅色）
+    internal static class Theme
+    {
+        public static bool IsDark()
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    if (k != null)
+                    {
+                        object v = k.GetValue("AppsUseLightTheme");
+                        if (v is int) return (int)v == 0;
+                    }
+                }
+            }
+            catch (Exception) { }
+            return false;
+        }
+    }
+
+    // 托盘菜单配色（v1.10）：深色 = 截图同款哑光墨色，浅色 = 暖白 + 品牌橙
+    internal sealed class QyMenuTheme
+    {
+        public bool Dark;
+        public Color Bg, Text, SubText, Hover, Line, Border;
+
+        public static QyMenuTheme For(bool dark)
+        {
+            QyMenuTheme t = new QyMenuTheme();
+            t.Dark = dark;
+            if (dark)
+            {
+                t.Bg = Color.FromArgb(32, 33, 38);         // #202126
+                t.Text = Color.FromArgb(242, 242, 244);    // #F2F2F4
+                t.SubText = Color.FromArgb(150, 153, 163); // #9699A3
+                t.Hover = Color.FromArgb(52, 54, 62);      // #34363E
+                t.Line = Color.FromArgb(56, 58, 66);       // #383A42
+                t.Border = Color.FromArgb(56, 58, 66);
+            }
+            else
+            {
+                t.Bg = Color.FromArgb(252, 251, 248);      // #FCFBF8
+                t.Text = Color.FromArgb(22, 23, 27);       // #16171B
+                t.SubText = Color.FromArgb(138, 141, 150); // #8A8D96
+                t.Hover = Color.FromArgb(255, 235, 224);   // #FFEBE0
+                t.Line = Color.FromArgb(231, 227, 218);    // #E7E3DA
+                t.Border = Color.FromArgb(228, 224, 215);
+            }
+            return t;
+        }
+    }
+
     internal sealed class QyColorTable : ProfessionalColorTable
     {
-        private static readonly Color Bg = Color.FromArgb(252, 251, 248);
-        private static readonly Color Hover = Color.FromArgb(255, 235, 224);
-        private static readonly Color Line = Color.FromArgb(228, 225, 218);
+        private readonly QyMenuTheme _t;
+        public QyColorTable(QyMenuTheme theme) { _t = theme; UseSystemColors = false; }
+        public override Color ToolStripDropDownBackground { get { return _t.Bg; } }
+        public override Color ImageMarginGradientBegin { get { return _t.Bg; } }
+        public override Color ImageMarginGradientMiddle { get { return _t.Bg; } }
+        public override Color ImageMarginGradientEnd { get { return _t.Bg; } }
+        public override Color MenuBorder { get { return _t.Border; } }
+        public override Color MenuItemSelected { get { return _t.Hover; } }
+        public override Color MenuItemSelectedGradientBegin { get { return _t.Hover; } }
+        public override Color MenuItemSelectedGradientEnd { get { return _t.Hover; } }
+        public override Color MenuItemPressedGradientBegin { get { return _t.Hover; } }
+        public override Color MenuItemPressedGradientMiddle { get { return _t.Hover; } }
+        public override Color MenuItemPressedGradientEnd { get { return _t.Hover; } }
+        public override Color MenuItemBorder { get { return _t.Hover; } }
+        public override Color SeparatorDark { get { return _t.Line; } }
+        public override Color SeparatorLight { get { return _t.Line; } }
+    }
 
-        public override Color ToolStripDropDownBackground { get { return Bg; } }
-        public override Color ImageMarginGradientBegin { get { return Bg; } }
-        public override Color ImageMarginGradientMiddle { get { return Bg; } }
-        public override Color ImageMarginGradientEnd { get { return Bg; } }
-        public override Color MenuBorder { get { return Line; } }
-        public override Color MenuItemSelected { get { return Hover; } }
-        public override Color MenuItemSelectedGradientBegin { get { return Hover; } }
-        public override Color MenuItemSelectedGradientEnd { get { return Hover; } }
-        public override Color MenuItemPressedGradientBegin { get { return Hover; } }
-        public override Color MenuItemPressedGradientMiddle { get { return Hover; } }
-        public override Color MenuItemPressedGradientEnd { get { return Hover; } }
-        public override Color MenuItemBorder { get { return Hover; } }
-        public override Color SeparatorDark { get { return Line; } }
-        public override Color SeparatorLight { get { return Line; } }
+    // 托盘菜单自绘（v1.10）：圆角悬停胶囊、内缩细分隔线、禁用行用弱化色（状态行）、无直角边框
+    internal sealed class QyMenuRenderer : ToolStripProfessionalRenderer
+    {
+        private readonly QyMenuTheme _t;
+        private readonly float _scale;
+
+        public QyMenuRenderer(QyMenuTheme theme, float scale) : base(new QyColorTable(theme))
+        {
+            _t = theme;
+            _scale = scale < 1f ? 1f : scale;
+            RoundedEdges = false;
+        }
+
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            using (SolidBrush b = new SolidBrush(_t.Bg))
+            {
+                e.Graphics.FillRectangle(b, e.AffectedBounds);
+            }
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            // 不画默认直角边框：圆角交给 Win11 DWM 窗口圆角（Win10 用 Region 裁剪）
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            ToolStripMenuItem mi = e.Item as ToolStripMenuItem;
+            if (mi == null || !mi.Enabled || !mi.Selected) return;
+            int rad = (int)Math.Round(8.0 * _scale);
+            Rectangle r = new Rectangle(0, 0, e.Item.Width, e.Item.Height);
+            using (GraphicsPath p = Rounded(r, rad))
+            using (SolidBrush b = new SolidBrush(_t.Hover))
+            {
+                SmoothingMode old = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.Graphics.FillPath(b, p);
+                e.Graphics.SmoothingMode = old;
+            }
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? _t.Text : _t.SubText;
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            int pad = (int)Math.Round(16.0 * _scale);
+            int y = e.Item.Height / 2;
+            int right = Math.Max(pad, e.Item.Width - pad);
+            using (Pen pen = new Pen(_t.Line, 1f))
+            {
+                e.Graphics.DrawLine(pen, pad, y, right, y);
+            }
+        }
+
+        internal static GraphicsPath Rounded(Rectangle r, int radius)
+        {
+            int d = Math.Max(1, radius * 2);
+            if (d > r.Width) d = r.Width;
+            if (d > r.Height) d = r.Height;
+            GraphicsPath p = new GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
     }
 
     internal sealed class TrayContext : ApplicationContext
@@ -404,6 +530,8 @@ namespace QYingLocal
         private Font _fontBold;
         private Font _fontStatus;
         private float _scale = 1f;
+        private QyMenuTheme _theme;
+        private bool _themeDark;
         private System.Windows.Forms.Timer _timer;
         private RegisteredWaitHandle _openReg;
         private RegisteredWaitHandle _stopReg;
@@ -438,8 +566,8 @@ namespace QYingLocal
 
             _icon = LoadIcon();
             BuildMenu();
-            // 多显示器缩放不同：每次弹出前按鼠标所在显示器的 DPI 重新排一下菜单
-            _menu.Opening += delegate { RefreshMenuScale(); };
+            // 每次弹出前：按鼠标所在显示器的 DPI + 当前系统深浅色 重新排一下菜单
+            _menu.Opening += delegate { RefreshMenuLook(); };
             _tray = new NotifyIcon();
             _tray.Icon = _icon;
             _tray.Text = "清影 · 正在启动…";
@@ -487,13 +615,33 @@ namespace QYingLocal
             return SystemIcons.Application;
         }
 
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+        private static bool IsWin11
+        {
+            get
+            {
+                try
+                {
+                    Version v = Environment.OSVersion.Version;
+                    return v.Major >= 10 && v.Build >= 22000;
+                }
+                catch (Exception) { return false; }
+            }
+        }
+
         private void BuildMenu()
         {
+            _themeDark = Theme.IsDark();
+            _theme = QyMenuTheme.For(_themeDark);
+
             _menu = new ContextMenuStrip();
-            _menu.Renderer = new ToolStripProfessionalRenderer(new QyColorTable());
             _menu.ShowImageMargin = false;   // 去掉左侧空槽，文字贴齐
             _menu.ShowCheckMargin = false;
             _menu.DropShadowEnabled = true;
+            _menu.HandleCreated += delegate { ApplyWindowChrome(); };
+            _menu.Resize += delegate { if (!IsWin11) UpdateMenuRegion(); };
 
             _statusItem = new ToolStripMenuItem("● 正在启动…");
             _statusItem.Enabled = false;
@@ -525,6 +673,7 @@ namespace QYingLocal
             _menu.Items.Add(_aboutItem);
 
             ApplyMenuScale(Dpi.CursorScale());
+            ApplyMenuTheme(_themeDark);
         }
 
         /// <summary>按 DPI 缩放排菜单：字号、左右内边距、行高、分隔线都乘缩放倍数（px 单位，避免字体被系统二次拉伸）。</summary>
@@ -551,14 +700,15 @@ namespace QYingLocal
             _menu.Font = _fontItem;
             int img = (int)Math.Round(16.0 * s);
             _menu.ImageScalingSize = new Size(img, img);
-            int edge = (int)Math.Round(4.0 * s);
-            int gap = (int)Math.Round(5.0 * s);
+            int edge = (int)Math.Round(6.0 * s);
+            int gap = (int)Math.Round(6.0 * s);
             _menu.Padding = new Padding(edge, gap, edge, gap);
 
-            int padH = (int)Math.Round(14.0 * s);
-            int padV = (int)Math.Round(3.5 * s);
+            int padH = (int)Math.Round(16.0 * s);
+            int padV = (int)Math.Round(9.0 * s);
             int padStatusV = (int)Math.Round(2.0 * s);
-            int sepGap = (int)Math.Round(4.0 * s);
+            int itemGap = (int)Math.Round(1.0 * s);
+            int sepGap = (int)Math.Round(6.0 * s);
             foreach (ToolStripItem it in _menu.Items)
             {
                 ToolStripMenuItem mi = it as ToolStripMenuItem;
@@ -569,7 +719,8 @@ namespace QYingLocal
                     mi.Padding = isStatus
                         ? new Padding(padH, padStatusV, padH, padStatusV)
                         : new Padding(padH, padV, padH, padV);
-                    mi.Margin = Padding.Empty;
+                    mi.Margin = isStatus ? Padding.Empty : new Padding(0, itemGap, 0, itemGap);
+                    mi.ForeColor = isStatus ? _theme.SubText : _theme.Text;
                     continue;
                 }
                 if (it is ToolStripSeparator)
@@ -584,13 +735,81 @@ namespace QYingLocal
             if (oldStatus != null) { try { oldStatus.Dispose(); } catch (Exception) { } }
         }
 
-        private void RefreshMenuScale()
+        /// <summary>换主题：重设渲染器 + 底色 + 每行文字色；窗口圆角/深色边框提示一并更新。</summary>
+        private void ApplyMenuTheme(bool dark)
         {
-            float s = Dpi.CursorScale();
-            if (Math.Abs(s - _scale) < 0.02f) return;
-            LauncherLog.Write("DPI 缩放变化：" + _scale.ToString("0.00") + " → " + s.ToString("0.00") + "，重排托盘菜单");
-            try { ApplyMenuScale(s); }
-            catch (Exception ex) { LauncherLog.Write("重排菜单失败: " + ex.Message); }
+            _themeDark = dark;
+            _theme = QyMenuTheme.For(dark);
+            _menu.BackColor = _theme.Bg;
+            _menu.Renderer = new QyMenuRenderer(_theme, _scale);
+            foreach (ToolStripItem it in _menu.Items)
+            {
+                ToolStripMenuItem mi = it as ToolStripMenuItem;
+                if (mi == null) continue;
+                mi.ForeColor = ReferenceEquals(mi, _statusItem) ? _theme.SubText : _theme.Text;
+            }
+            if (_menu.IsHandleCreated) ApplyWindowChrome();
+            LauncherLog.Write("托盘菜单主题：" + (dark ? "深色" : "浅色") + "（跟随系统 AppsUseLightTheme）");
+        }
+
+        /// <summary>弹出前检查：DPI 变了吗 / 系统深浅色变了吗；变了才重排，避免每次右键都重建。</summary>
+        private void RefreshMenuLook()
+        {
+            try
+            {
+                float s = Dpi.CursorScale();
+                bool dark = Theme.IsDark();
+                bool scaleChanged = Math.Abs(s - _scale) >= 0.02f;
+                bool themeChanged = dark != _themeDark;
+                if (!scaleChanged && !themeChanged) return;
+                if (scaleChanged)
+                {
+                    LauncherLog.Write("DPI 缩放变化：" + _scale.ToString("0.00") + " → " + s.ToString("0.00") + "，重排托盘菜单");
+                    ApplyMenuScale(s);
+                    UpdateMenuRegion();
+                }
+                if (themeChanged)
+                {
+                    ApplyMenuTheme(dark);
+                }
+            }
+            catch (Exception ex)
+            {
+                LauncherLog.Write("重排菜单失败: " + ex.Message);
+            }
+        }
+
+        /// <summary>窗口圆角：Win11 用 DWM 圆角（带阴影，抗锯齿）；调用失败或 Win10 退回 Region 圆角裁剪。</summary>
+        private void ApplyWindowChrome()
+        {
+            if (_menu == null || !_menu.IsHandleCreated) return;
+            try
+            {
+                if (IsWin11)
+                {
+                    int round = 2; // DWMWCP_ROUND
+                    int hr = DwmSetWindowAttribute(_menu.Handle, 33, ref round, sizeof(int));
+                    int dark = _themeDark ? 1 : 0;
+                    DwmSetWindowAttribute(_menu.Handle, 20, ref dark, sizeof(int)); // DWMWA_USE_IMMERSIVE_DARK_MODE
+                    if (hr == 0) return;
+                }
+            }
+            catch (Exception) { }
+            UpdateMenuRegion();
+        }
+
+        private void UpdateMenuRegion()
+        {
+            if (_menu == null || _menu.Width <= 0 || _menu.Height <= 0) return;
+            try
+            {
+                int rad = (int)Math.Round(12.0 * _scale);
+                using (GraphicsPath p = QyMenuRenderer.Rounded(new Rectangle(0, 0, _menu.Width, _menu.Height), rad))
+                {
+                    _menu.Region = new Region(p);
+                }
+            }
+            catch (Exception) { }
         }
 
         private void PostUi(MethodInvoker action)
@@ -943,13 +1162,14 @@ namespace QYingLocal
 
         private void ShowAbout()
         {
-            string info = "QYingLocal · 清影本地启动器 v1.1\n\n" +
+            string info = "QYingLocal · 清影本地启动器 v1.2\n\n" +
                           "运行模式：" + _rt.ModeName + "\n" +
                           "页面地址：" + Url + "\n" +
                           "Python：" + _rt.PythonPath + "\n" +
                           "日志：" + LauncherLog.PathName + "\n\n" +
                           "托盘菜单：打开清影 / 浏览器扩展 / 重启 / 停止并退出 / 查看日志\n" +
                           "高分屏（125% / 150% / 200% 缩放）下托盘菜单按真实像素绘制，不会发虚。\n" +
+                          "托盘菜单跟随 Windows 深色 / 浅色自动切换（圆角、哑光墨色 / 暖白橙）。\n" +
                           "再次双击 QYingLocal.exe 会直接打开页面，不会重复启动。";
             MessageBox.Show(_ui, info, "关于清影启动器", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
