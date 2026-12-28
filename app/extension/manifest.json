@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "清影 Cookie 助手",
+  "version": "1.0.0",
+  "description": "读取当前浏览器里已登录平台的 Cookie，一键发送给本机清影（127.0.0.1:8070），不用重新登录。",
+  "permissions": ["cookies"],
+  "host_permissions": [
+    "http://127.0.0.1:8070/*",
+    "https://*.youtube.com/*",
+    "https://*.youtu.be/*",
+    "https://*.google.com/*",
+    "https://*.x.com/*",
+    "https://*.twitter.com/*",
+    "https://*.tiktok.com/*",
+    "https://*.xiaohongshu.com/*",
+    "https://*.xhslink.com/*",
+    "https://*.kuaishou.com/*",
+    "https://*.gifshow.com/*",
+    "https://*.bilibili.com/*",
+    "https://*.biliapi.net/*",
+    "https://*.bilivideo.com/*",
+    "https://*.douyin.com/*",
+    "https://*.iesdouyin.com/*",
+    "https://*.weibo.com/*",
+    "https://*.weibo.cn/*",
+    "https://*.sina.com.cn/*",
+    "https://*.tencent.com/*",
+    "https://*.weixin.qq.com/*",
+    "https://*.pinduoduo.com/*",
+    "https://*.yangkeduo.com/*",
+    "https://*.zhihu.com/*",
+    "https://*.doubao.com/*",
+    "https://*.jianying.com/*"
+  ],
+  "icons": { "128": "icon128.png" },
+  "action": {
+    "default_title": "清影 Cookie 助手",
+    "default_popup": "popup.html",
+    "default_icon": { "128": "icon128.png" }
+  }
+}

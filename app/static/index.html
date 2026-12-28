@@ -501,6 +501,7 @@
         <li>支持直接导入 cookies.txt 或 Cookie-Editor 导出的 JSON，自动按域名分发到对应平台；海外平台合并写入同一个 cookies.txt</li>
         <li>解析因登录态失败时，错误条会给出「配置登录态」按钮，直接跳到对应平台</li>
         <li>修复打开「关于清影」/「登录态」时闪一下：移除去入场动画、页面加载时后台预热登录态、状态没变不重建卡片，并锁定背景滚动条避免页面横跳</li>
+        <li>新增「清影 Cookie 助手」浏览器扩展（app/extension，成品包里是 extension 文件夹）：直接读取你日常浏览器已登录平台的 Cookie，一键发送到本机清影，不用重新登录</li>
       </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.7</b><span>2026-12-26</span></div><ul>
         <li>音频提取：YouTube / X / 抖音 / B 站等视频可只存声音 —— MP3（192 kbps）或 M4A（AAC 直取，体积更小）</li>
@@ -536,7 +537,7 @@
       </ul></div>
     </div></div>
     <div class="apane" id="apane-cookie" role="tabpanel">
-      <p class="about-tip">需要登录态的平台，两种方式任选：点卡片上的「<b>登录获取</b>」，在弹出的独立登录窗口里登录完成后点「读取并保存」，自动拿到 Cookie 并关闭窗口；或者把浏览器里复制的 Cookie 粘到对应平台点「保存并生效」。<b>不用改文件、不用重启</b>。Cookie 只保存在这台电脑上，只用于本机发出的解析请求，不会上传，也不会写进历史记录或日志。</p>
+      <p class="about-tip">需要登录态的平台，三种方式任选：如果日常浏览器里已经登录，装一次 <b>清影 Cookie 助手</b> 扩展（<code>app/extension</code>）点一下「一键获取并发送」，<b>不用再登录</b>；或者点卡片上的「<b>登录获取</b>」，在弹出的独立登录窗口里登录完成后点「读取并保存」；也可以把浏览器里复制的 Cookie 粘到对应平台点「保存并生效」。<b>不用改文件、不用重启</b>。Cookie 只保存在这台电脑上，只用于本机发出的解析请求，不会上传，也不会写进历史记录或日志。</p>
       <div class="ck-allbar">
         <button class="mini-btn warm" id="ckImportBtn" type="button">导入 cookies.txt / JSON</button>
         <input type="file" id="ckFile" accept=".txt,.json,text/plain,application/json" hidden>
@@ -547,6 +548,7 @@
       <details class="ck-more">
         <summary>怎么取 Cookie？本地与隐私说明</summary>
         <ul class="nlist">
+          <li><b>用扩展一键发送（推荐，免登录）：</b>Edge 打开 <code>edge://extensions</code>（Chrome 打开 <code>chrome://extensions</code>）→ 打开「开发人员模式」→「加载解压缩的扩展」→ 选 <code>app/extension</code>（免安装包里是 <code>extension</code> 文件夹）→ 固定扩展后点图标 →「一键获取并发送到清影」。它只读取下面列出的平台、只发到 127.0.0.1:8070；未登录的平台会自动跳过，不会覆盖已保存的配置。</li>
           <li><b>取 Cookie（30 秒）：</b>在浏览器里正常登录该平台 → 按 F12 打开开发者工具 → 切到 <b>Network</b> → 刷新或随便点一条请求 → 在 Request Headers 里找到 <b>Cookie</b>，整段复制（<code>name=value; name2=value2…</code>），粘到上面对应平台即可。也可以用 Cookie-Editor 等扩展导出 JSON / cookies.txt，用上面的「导入」一键分发。</li>
           <li><b>不填也能用：</b>大部分公开视频（抖音、B 站默认 720P/360P、YouTube 公开视频、X 公开推文）不需要 Cookie；解析失败并提示需要登录态时再补。</li>
           <li><b>海外平台：</b>YouTube / X / TikTok 的 Cookie 会按平台合并进 <code>vendor-media-parser/cookies.txt</code>（yt-dlp 读取），多个平台可以同时存在、互不覆盖。</li>

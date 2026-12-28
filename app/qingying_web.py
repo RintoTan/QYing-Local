@@ -1849,6 +1849,54 @@ def cookie_import():
     return jsonify(ok=True, platforms=[_platform_status(p, rows) for p in COOKIE_PLATFORMS], message=msg)
 
 
+@app.post("/api/cookie/from_browser")
+def cookie_from_browser():
+    """浏览器扩展（清影 Cookie 助手）把当前浏览器里已登录平台的 Cookie 发过来。
+
+    请求：{cookies: [{name, value, domain, path, secure, expirationDate}, ...]}
+    逻辑与内置登录浏览器一致：按平台域名过滤 → 校验登录字段 → 只保存已登录的平台，
+    未登录/缺字段的平台跳过（不覆盖面板里已有的配置）。
+    """
+    body = request.get_json(silent=True) or {}
+    raw = body.get("cookies")
+    if not isinstance(raw, list) or not raw:
+        return jsonify(ok=False, error="没有收到 Cookie 数据"), 400
+    entries = _cdp_entries(raw)
+    if not entries:
+        return jsonify(ok=False, error="Cookie 数据里没有可用的字段"), 400
+    results = []
+    saved = []
+    for p in COOKIE_PLATFORMS:
+        picked, _had, _others = _select_platform_entries(entries, p)
+        if not picked:
+            continue
+        names = {e["name"] for e in picked}
+        fields = _login_fields(p)
+        if fields and not any(f in names for f in fields):
+            results.append({"key": p["key"], "name": p["name"], "saved": False,
+                            "reason": "未登录或缺少登录字段", "count": len(picked)})
+            continue
+        try:
+            _save_platform_entries(p, picked)
+        except (sqlite3.Error, OSError) as e:
+            results.append({"key": p["key"], "name": p["name"], "saved": False,
+                            "reason": "保存失败：%s" % str(e)[:60], "count": len(picked)})
+            continue
+        rows, _ = _yt_file_rows()
+        st = _platform_status(p, rows)
+        saved.append(p["name"])
+        results.append({"key": p["key"], "name": p["name"], "saved": True,
+                        "count": st["count"], "warn": st.get("warn") or ""})
+    rows, _ = _yt_file_rows()
+    if not saved:
+        return jsonify(ok=True, saved=saved, results=results,
+                       platforms=[_platform_status(p, rows) for p in COOKIE_PLATFORMS],
+                       message="没有检测到已登录的受支持平台：请先在当前浏览器登录对应网站，再点一次")
+    msg = "已从当前浏览器读取并保存：" + "、".join(saved)
+    return jsonify(ok=True, saved=saved, results=results,
+                   platforms=[_platform_status(p, rows) for p in COOKIE_PLATFORMS], message=msg)
+
+
 # ---------- 内置登录浏览器（Cookie 获取器，v1.8） ----------
 # 用本机已装的 Edge / Chrome 起一个「独立用户目录」的浏览器窗口，只给清影登录用：
 # - 不读你日常浏览器的 Cookie（Chrome 127+ 的 app-bound 加密不可靠），也不碰日常登录态；
@@ -2025,7 +2073,7 @@ def _cdp_entries(cookies):
         if not name:
             continue
         try:
-            exp = float(c.get("expires") or 0)
+            exp = float(c.get("expires") or c.get("expirationDate") or 0)
         except (TypeError, ValueError):
             exp = 0
         entries.append({
