@@ -24,7 +24,6 @@ data/
 logs/
 downloads/
 scripts/
-.claude/
 .agents/
 skills-lock.json
 *.db
