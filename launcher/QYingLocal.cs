@@ -22,6 +22,13 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
+[assembly: System.Reflection.AssemblyTitle("清影 Local")]
+[assembly: System.Reflection.AssemblyProduct("清影 Local")]
+[assembly: System.Reflection.AssemblyDescription("清影 Local 启动器")]
+[assembly: System.Reflection.AssemblyCompany("清影 Local")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.7")]
+
 namespace QYingLocal
 {
     internal static class Program
@@ -877,6 +884,20 @@ namespace QYingLocal
             // 纵向在整行高度里居中 → 四周安全边距对称
             int x = e.Item.Padding.Left;
             if (x < 0) x = 0;
+            if (e.Item.Tag is Color)
+            {
+                Color dot = (Color)e.Item.Tag;
+                int d = Math.Max(6, (int)Math.Round(6.0 * _scale));
+                int cy = e.Item.Height / 2;
+                SmoothingMode oldS = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (SolidBrush db = new SolidBrush(dot))
+                {
+                    e.Graphics.FillEllipse(db, x + (int)Math.Round(1 * _scale), cy - d / 2, d, d);
+                }
+                e.Graphics.SmoothingMode = oldS;
+                x += d + (int)Math.Round(7 * _scale);
+            }
             Rectangle r = new Rectangle(x, 0, Math.Max(10, e.Item.Width - x), e.Item.Height);
             Color color = e.Item.Enabled ? _t.Text : _t.SubText;
             TextRenderer.DrawText(e.Graphics, e.Text, e.Item.Font, r, color,
@@ -1522,7 +1543,8 @@ namespace QYingLocal
             _menu.HandleCreated += delegate { ApplyWindowChrome(); };
             _menu.Resize += delegate { UpdateMenuRegion(); };
 
-            _statusItem = new ToolStripMenuItem("● 正在启动…");
+            _statusItem = new ToolStripMenuItem("正在启动…");
+            _statusItem.Tag = StateDot("starting");
             _statusItem.Enabled = false;
             _openItem = new ToolStripMenuItem("打开清影");
             _openItem.Click += delegate { OpenBrowserNow(); };
@@ -1672,6 +1694,7 @@ namespace QYingLocal
         /// <summary>弹出前检查：DPI 变了吗 / 系统深浅色变了吗；变了才重排，避免每次右键都重建。</summary>
         private void RefreshMenuLook()
         {
+            try { _statusItem.Tag = StateDot(_state); } catch (Exception) { }
             try
             {
                 UpdateMenuMinWidth();
@@ -1743,13 +1766,22 @@ namespace QYingLocal
             }
         }
 
+        private static Color StateDot(string state)
+        {
+            bool dark = Theme.IsDark();
+            if (state == "running") return dark ? Color.FromArgb(61, 214, 140) : Color.FromArgb(14, 159, 110);
+            if (state == "stopped") return dark ? Color.FromArgb(142, 146, 157) : Color.FromArgb(138, 141, 150);
+            return dark ? Color.FromArgb(240, 180, 90) : Color.FromArgb(183, 121, 31);   // 启动 / 停止 / 重启 / 更新
+        }
+
         private void SetState(string state, string extra)
         {
             _state = state;
             if (state == "running")
             {
                 _tray.Text = "清影 · 运行中 · 127.0.0.1:8070";
-                _statusItem.Text = "● 运行中 · 127.0.0.1:8070" + (string.IsNullOrEmpty(extra) ? "" : "（" + extra + "）");
+                _statusItem.Text = "运行中 · 127.0.0.1:8070" + (string.IsNullOrEmpty(extra) ? "" : "（" + extra + "）");
+                _statusItem.Tag = StateDot("running");
                 _openItem.Enabled = true;
                 _actionItem.Text = "重启清影";
                 _actionItem.Enabled = true;
@@ -1758,7 +1790,8 @@ namespace QYingLocal
             else if (state == "starting")
             {
                 _tray.Text = "清影 · 正在启动…";
-                _statusItem.Text = "● 正在启动…";
+                _statusItem.Text = "正在启动…";
+                _statusItem.Tag = StateDot("starting");
                 _openItem.Enabled = false;
                 _actionItem.Text = "重启清影";
                 _actionItem.Enabled = false;
@@ -1766,7 +1799,8 @@ namespace QYingLocal
             else if (state == "stopping")
             {
                 _tray.Text = "清影 · 正在停止…";
-                _statusItem.Text = "● " + (string.IsNullOrEmpty(extra) ? "正在停止…" : extra);
+                _statusItem.Text = string.IsNullOrEmpty(extra) ? "正在停止…" : extra;
+                _statusItem.Tag = StateDot("stopping");
                 _openItem.Enabled = false;
                 _actionItem.Enabled = false;
                 _stopExitItem.Enabled = false;
@@ -1774,7 +1808,8 @@ namespace QYingLocal
             else
             {
                 _tray.Text = "清影 · 已停止";
-                _statusItem.Text = "○ 已停止";
+                _statusItem.Text = "已停止";
+                _statusItem.Tag = StateDot("stopped");
                 _openItem.Enabled = false;
                 _actionItem.Text = "启动清影";
                 _actionItem.Enabled = true;
@@ -1974,7 +2009,8 @@ namespace QYingLocal
         {
             if (_state == "starting" || _state == "stopping" || _state == "restarting") return;
             _state = "restarting";
-            _statusItem.Text = "● 正在重启…";
+            _statusItem.Text = "正在重启…";
+            _statusItem.Tag = StateDot("restarting");
             _tray.Text = "清影 · 正在重启…";
             _openItem.Enabled = false;
             _actionItem.Enabled = false;
