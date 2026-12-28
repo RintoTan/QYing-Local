@@ -160,6 +160,7 @@
   .cookie-edit textarea{min-height:58px;border:1px solid var(--line-2);border-radius:10px;padding:8px 10px;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--surface);color:var(--ink);width:100%;resize:vertical}
   /* 登录态（Cookie）面板 */
   .ck-allbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}
+  .ck-allbar .ck-refresh{margin-left:auto}
   .ck-list{display:flex;flex-direction:column;gap:8px}
   .ck-group{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.04em;margin:10px 0 0}
   .ck-group:first-child{margin-top:0}
@@ -521,7 +522,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.13</span>本地去水印解析 · 2026-12-29</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.14</span>本地去水印解析 · 2026-12-29</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -536,6 +537,11 @@
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.14</b><span>2026-12-29</span></div><ul>
+        <li>「登录态」工具栏右侧新增「刷新」按钮：重读各平台登录态并提示「已刷新（时间）：x / 13 个平台已配置」</li>
+        <li>清除后状态实时对齐：点「清除」/「清除登录浏览器数据」后不再只重绘本地缓存，而是立刻重新拉取服务端状态</li>
+        <li>「关于清影」点蒙层关闭改为按下即关（pointerdown，只认按在蒙层上的那次按压）；登录态 / 浏览器扩展 / 更新与诊断页签异步刷新内容时也能一次点掉，扩展安装弹窗同样处理</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.13</b><span>2026-12-29</span></div><ul>
         <li>托盘菜单参照系统深色菜单重做留白（QYingLocal.exe v1.5）：文字到边框左右各约 26 逻辑像素且对称，顶/底留 8；悬停胶囊左右内缩 8 的圆角块；窗口真圆角 + 1px 细描边</li>
       </ul></div>
@@ -611,6 +617,7 @@
         <button class="mini-btn warm" id="ckImportBtn" type="button">导入 cookies.txt / JSON</button>
         <input type="file" id="ckFile" accept=".txt,.json,text/plain,application/json" hidden>
         <button class="mini-btn" id="ckResetBtn" type="button" title="关闭登录窗口并删除独立登录浏览器里的登录数据（不影响已保存的 Cookie）">清除登录浏览器数据</button>
+        <button class="mini-btn ck-refresh" id="ckRefreshBtn" type="button" title="重新读取各平台登录态，实时对齐状态">刷新</button>
         <span class="stat-msg" id="ckTopMsg"></span>
       </div>
       <div class="ck-list" id="ckList"></div>
@@ -658,7 +665,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新</div>
-        <div class="maint-sub" id="verSub">当前 v1.13 · 2026-12-29</div>
+        <div class="maint-sub" id="verSub">当前 v1.14 · 2026-12-29</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><span class="stat-msg" id="updMsg"></span></div>
       </div>
       <div class="maint-card">
@@ -1641,7 +1648,12 @@
   if (aboutMask) {
     const ab = $('#aboutBtn'); if (ab) ab.addEventListener('click', () => openAbout('log'));
     const ac = $('#aboutClose'); if (ac) ac.addEventListener('click', closeAbout);
-    aboutMask.addEventListener('click', e => { if (e.target === aboutMask) closeAbout(); });
+    /* 点蒙层关闭：改成按下即关（pointerdown）并只认「按下的点正好是蒙层」。
+       之前依赖 click：在登录态 / 浏览器扩展 / 更新与诊断这些异步刷新内容的页签上，按下到抬起之间若内容重渲染，
+       或按下点在弹层里再拖到外面，click 的合成时机/目标会变，表现为第一次点击不生效（要再点一次）。 */
+    aboutMask.addEventListener('pointerdown', e => {
+      if (e.button === 0 && e.target === aboutMask) closeAbout();
+    });
     aboutMask.querySelectorAll('.atab').forEach(b => b.addEventListener('click', () => {
       setAboutTab(b.dataset.tab);
       if (b.dataset.tab === 'cookie') cookieLoad(true);
@@ -1841,7 +1853,8 @@
       try {
         const r = await (await fetch('/api/cookie/clear', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({platform: key})})).json();
         if (!r.ok){ ckSay(r.error || '清除失败', 'bad'); t.disabled = false; return; }
-        ckUpdatePlatform(r.platform);
+        if (r.platform) ckUpdatePlatform(r.platform);   // 先按接口返回值立刻改卡片状态
+        await cookieLoad(true);                        // 再拉一次全量状态，保证列表与服务端实时一致
         ckSay(r.message || '已清除', r.platform && r.platform.configured ? '' : 'ok');
       } catch (err) { ckSay('连不上本机服务', 'bad'); t.disabled = false; }
     }
@@ -1886,10 +1899,24 @@
     try {
       const r = await (await fetch('/api/cookie/browser/reset', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})).json();
       ckBrowser = {running: false, platform: ''}; ckWatch(false);
-      renderCookies();
+      await cookieLoad(true);   // 清除后按服务端最新状态整体对齐（不只重绘缓存）
       ckSay(r.message || '登录浏览器数据已清除', 'ok');
     } catch (err) { ckSay('连不上本机服务', 'bad'); }
     ckResetBtn.disabled = false;
+  });
+  /* 登录态工具栏右侧「刷新」：重读 /api/cookie/status 与登录窗口状态，实时对齐并回报已配置数量 */
+  const ckRefreshBtn = $('#ckRefreshBtn');
+  if (ckRefreshBtn) ckRefreshBtn.addEventListener('click', async () => {
+    ckRefreshBtn.disabled = true; ckSay('正在重新检测各平台登录态…');
+    try {
+      await cookieLoad(true);
+      const ps = (ckState && ckState.platforms) || [];
+      const on = ps.filter(p => p.configured).length;
+      const t = new Date().toTimeString().slice(0, 8);
+      if (!ps.length) ckSay('刷新失败：本机服务没响应', 'bad');
+      else ckSay(`已刷新（${t}）：${on} / ${ps.length} 个平台已配置`, on ? 'ok' : '');
+    } catch (err) { ckSay('刷新失败：连不上本机服务', 'bad'); }
+    ckRefreshBtn.disabled = false;
   });
 
   /* ---- 浏览器扩展（问询式安装 / 卸载，v1.9） ---- */
@@ -2093,6 +2120,8 @@
     } catch (err) { extSay('连不上本机服务', 'bad'); }
   }
   if (extMask){
+    /* 同「关于」：点蒙层按下即关（含"在等待检测"刷新的场景），click 分支保留兜底 */
+    extMask.addEventListener('pointerdown', e => { if (e.button === 0 && e.target === extMask) extCloseModal(); });
     extMask.addEventListener('click', async e => {
       if (e.target === extMask){ extCloseModal(); return; }
       const t = e.target.closest('button'); if (!t) return;
