@@ -1,0 +1,1209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>清影 · 产品片（浏览器预演 v7）</title>
+<style>
+{{APP_CSS}}
+
+/* ============ v7：原生 DOM 应用窗口（430×932） ============ */
+.app.v7{position:absolute;left:0;top:0;width:430px;height:932px;overflow:hidden;background:var(--bg);color:var(--ink);font-family:"PingFang SC","Hiragino Sans GB","Heiti SC",sans-serif;-webkit-font-smoothing:antialiased}
+.app.v7 .wrap{max-width:none;display:flex;flex-direction:column;flex:1 1 auto}
+.app.v7 .wrap > footer{margin-top:auto}
+.app.v7 #page{display:flex;flex-direction:column}
+.app.v7 .hero h1{font-size:30px}
+.app.v7 .prog{display:block;overflow:hidden;height:0;opacity:0;margin:0;padding:0;will-change:height,margin}
+.app.v7 .mitem{position:relative}
+.app.v7 .prog .ptxt{margin-top:6px}
+.app.v7 .mlist{gap:24px}
+
+.app.v7 .icon-btn.act{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.app.v7 .prog.merge .pbar i{width:var(--pw,100%)!important;background-position:var(--bp,0) 0}
+.app.v7 .pbar i{will-change:width}
+.app.v7 .box{position:relative}
+.app.v7 .box.fo{border-color:var(--line-strong);box-shadow:0 0 0 3.5px rgba(255,90,42,.10), var(--shadow)}
+.app.v7 .ta{display:block;width:100%;padding:18px 20px 6px;font:inherit;font-size:16.5px;line-height:1.55;color:var(--ink);min-height:92px;position:relative;word-break:break-all;white-space:pre-wrap;cursor:text}
+.app.v7 .ta .ph{position:absolute;left:20px;top:18px;color:var(--place);pointer-events:none;white-space:nowrap}
+.app.v7 .ta .tval{white-space:pre-wrap;word-break:break-all}
+.app.v7 .ta .caret{display:inline-block;width:2.4px;height:25.575px;margin:0 0 0 1px;vertical-align:top;border-radius:1px;background:var(--accent);opacity:0}
+.app.v7 #pane{position:absolute;inset:0;overflow:hidden;
+  -webkit-mask-image:linear-gradient(180deg, rgba(0,0,0,0) 0px, #000 var(--mt,0px), #000 calc(100% - var(--mb,0px)), rgba(0,0,0,0) 100%);
+  mask-image:linear-gradient(180deg, rgba(0,0,0,0) 0px, #000 var(--mt,0px), #000 calc(100% - var(--mb,0px)), rgba(0,0,0,0) 100%)}
+.app.v7 .media img{pointer-events:none}
+.app.v7 .lightbox{position:absolute;inset:0;z-index:100;display:flex;visibility:visible;opacity:0;perspective:900px}
+.app.v7 .lb-stage{position:absolute;left:50%;top:50%;width:372px;height:520px;margin:-289px 0 0 -186px;max-width:none;max-height:none;display:block;z-index:1;pointer-events:none}
+.app.v7 .lb-stage img{position:absolute;left:50%;top:50%;width:372px;max-width:none;max-height:none;border-radius:14px;background:#111;object-fit:contain;box-shadow:0 30px 90px rgba(0,0,0,.55);display:block}
+.app.v7 #lbImgA{height:209px;opacity:0}
+.app.v7 #lbImgB{height:465px;opacity:0}
+.app.v7 .lb-close{top:20px;right:26px;width:40px;height:40px}
+.app.v7 .lb-bar{bottom:24px;gap:10px}
+.app.v7 .lb-dl{padding:9px 15px;font-size:13px;white-space:nowrap}
+.app.v7 .lbsz{padding:8px 12px;font-size:12px;white-space:nowrap}
+.app.v7 #ripples,.app.v7 #lbRip{position:absolute;inset:0;pointer-events:none;z-index:120}
+.app.v7 .share-flash{z-index:12;right:44px;bottom:8px}
+.app.v7 .rip{position:absolute;width:0;height:0;border-radius:999px;background:rgba(22,23,27,.12);opacity:0;pointer-events:none;will-change:transform,opacity}
+
+/* 全局：禁止实时过渡/动画（逐帧由 setTime 计算） */
+.app, .app *{transition:none!important;animation:none!important}
+
+/* ============ 舞台 / 相机 ============ */
+:root{
+  --paper:#F3F1EC; --ink:#16171B; --ink2:#4A4D57; --mute:#7C7F88;
+  --orange:#FF5A2A; --line:rgba(22,23,27,.12);
+  --mx:96px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#E9E7E2;font-family:"PingFang SC","Hiragino Sans GB","Heiti SC",sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+body{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-height:100vh}
+
+#viewport{width:1080px;height:1920px;transform-origin:top center;position:relative;flex:0 0 auto}
+#stage{position:relative;width:1080px;height:1920px;overflow:hidden;background:var(--paper);perspective:2600px;perspective-origin:50% 44%}
+#bg{position:absolute;inset:0;
+    background:
+      radial-gradient(760px 560px at 90% -10%, rgba(255,90,42,.09), transparent 62%),
+      radial-gradient(720px 560px at -8% 98%, rgba(14,159,110,.07), transparent 60%),
+      radial-gradient(900px 620px at 50% 46%, rgba(255,255,255,.6), transparent 72%)}
+.abs{position:absolute}
+.mkw{overflow:hidden}
+.mki{display:block;will-change:transform}
+
+/* 满幅构图：标题区 0–196（纸面），界面层 196–1920 满幅（#scr 裁切 + #cam 相机，焦点锚点推近） */
+/* 小窗口构图：纸面 + 430×932 圆角卡片（相机整体放大 1.73×，居中，顶 230 / 底 1842） */
+#cam{position:absolute;left:50%;top:570px;width:430px;height:932px;margin-left:-215px;transform-origin:50% 50%;will-change:transform,filter}
+#gshadow{position:absolute;left:50%;top:896px;width:560px;height:110px;margin-left:-280px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 50%, rgba(12,12,22,.42) 0%, rgba(12,12,22,.22) 44%, rgba(12,12,22,0) 74%);filter:blur(16px);will-change:transform,opacity}
+#win{position:absolute;left:0;top:0;width:430px;height:932px;border-radius:40px;overflow:hidden;background:#F4F2ED;
+     box-shadow:0 90px 150px -60px rgba(18,18,28,.42), 0 40px 76px -44px rgba(18,18,28,.30), 0 10px 24px -14px rgba(18,18,28,.16)}
+#win:after{content:"";position:absolute;inset:0;border-radius:40px;pointer-events:none;z-index:40;box-shadow:inset 0 0 0 1.2px rgba(22,23,27,.10), inset 0 1.5px 0 rgba(255,255,255,.6)}
+#win.dk:after{box-shadow:inset 0 0 0 1.2px rgba(255,255,255,.09), inset 0 1.5px 0 rgba(255,255,255,.05)}
+#appDark{position:absolute;inset:0;z-index:5;display:none;overflow:hidden;border-radius:40px;background:#0F1013;will-change:mask-image}
+
+/* 高亮框：橙色描边 + 轻外发光（无压暗） */
+#spot,#spotL{position:absolute;box-sizing:border-box;border:2.6px solid #FF5A2A;border-radius:16px;opacity:0;pointer-events:none;z-index:30;will-change:left,top,width,height,opacity;
+      box-shadow:0 0 12px rgba(255,90,42,.20)}
+#spot.dk,#spotL{border-color:#FF8A5C;box-shadow:0 0 12px rgba(255,140,90,.22)}
+#spotL{z-index:31}
+/* 近身注解气泡 #call + 指针 #ptr */
+#call{position:absolute;left:0;top:0;z-index:9;display:none;max-width:1010px;padding:14px 22px;border-radius:18px;background:rgba(255,253,250,.94);border:1px solid rgba(124,110,96,.30);
+  box-shadow:0 14px 34px -14px rgba(18,18,28,.30), 0 2px 8px rgba(18,18,28,.08);font-size:30px;line-height:1.2;font-weight:600;letter-spacing:.01em;color:#16171B;white-space:nowrap;pointer-events:none;will-change:transform,opacity}
+#call i.tip{position:absolute;width:16px;height:16px;background:rgba(255,253,250,.96);border:1px solid rgba(124,110,96,.30);transform:rotate(45deg)}
+#call i.tip.b{bottom:-9px;border-top:0;border-left:0}
+#call i.tip.t{top:-9px;border-bottom:0;border-right:0}
+#ptr{position:absolute;left:0;top:0;z-index:8;width:38px;height:44px;opacity:0;pointer-events:none;transform-origin:5px 4px;will-change:transform,opacity;filter:drop-shadow(0 5px 8px rgba(10,10,20,.35))}
+#ptr svg{display:block}
+
+/* 夜色层（整屏入夜）+ 擦除暖色边光 + 文字深色层 */
+#night{position:absolute;inset:0;z-index:0;opacity:0;pointer-events:none;display:none;will-change:mask-image;
+  background:
+    radial-gradient(900px 640px at 50% 40%, rgba(70,74,90,.26), transparent 72%),
+    radial-gradient(760px 560px at 92% -8%, rgba(120,110,110,.07), transparent 64%),
+    #0E0F12}
+#ring{position:absolute;inset:0;z-index:5;pointer-events:none;opacity:0;will-change:background,opacity}
+#txtD{position:absolute;left:0;top:0;width:1080px;height:1920px;z-index:6;transform-origin:50% 32%;will-change:transform;display:none;pointer-events:none}
+#txtD.dk .h1{color:#F2F1EC}
+#txtD.dk .h1 .o{color:#FF7A4D}
+#txtD.dk #sub1{color:#A6A9B3}
+#txtD.dk .fnote{color:#8D909A}
+#txtD.dk .cap span{color:#F2F1EC}
+#txtD.dk .cap b{color:#FF7A4D}
+#endWrap{position:absolute;left:0;top:0;width:1080px;height:1920px;z-index:4;transform-origin:50% 62%;will-change:transform}
+#addr .addrMask{display:block;overflow:hidden;padding:0 2px}
+#addrTxt{display:block;will-change:transform}
+
+/* 文字层（标题 / 字幕 / 附注） */
+#txt{position:absolute;left:0;top:0;width:1080px;height:1920px;z-index:6;transform-origin:50% 32%;will-change:transform;pointer-events:none}
+.h1{font-size:148px;font-weight:800;letter-spacing:-.035em;line-height:1.08}
+.h1 .o{color:var(--orange)}
+#sub1{position:absolute;left:var(--mx);font-size:31px;color:var(--ink2);letter-spacing:.01em}
+.fnote{position:absolute;left:var(--mx);font-size:29px;color:var(--mute);letter-spacing:.01em;opacity:0;z-index:5;line-height:1.3}
+.cap{position:absolute;left:var(--mx);top:54px;display:flex;align-items:baseline;gap:16px;opacity:0}
+.cap b{font-family:"Helvetica Neue",Arial,sans-serif;font-weight:800;font-size:46px;color:var(--orange);letter-spacing:.01em}
+.cap span{font-size:46px;font-weight:800;letter-spacing:-.02em}
+
+/* 卖点（v1.7 能力墙） */
+#f6{position:absolute;inset:0;z-index:4;opacity:0}
+#f6e{position:absolute;left:var(--mx);top:214px;font-size:29px;font-weight:700;letter-spacing:.1em;color:var(--orange)}
+#f6h{position:absolute;left:var(--mx);top:258px;width:888px;font-size:104px;font-weight:800;letter-spacing:-.038em;line-height:1.08}
+#f6t{position:absolute;left:var(--mx);top:406px;font-size:31px;color:var(--ink2);letter-spacing:.01em}
+#f6t b{font-family:"Helvetica Neue",Arial,sans-serif;font-weight:800;color:var(--orange);font-size:38px;letter-spacing:-.02em;margin-right:4px}
+.fgrid{position:absolute;left:var(--mx);top:486px;width:888px;display:flex;flex-wrap:wrap;gap:22px 24px;perspective:1200px}
+.fcell{width:432px;height:188px;border-radius:26px;background:rgba(255,255,255,.6);border:1.5px solid var(--line);padding:22px 24px 20px;display:flex;flex-direction:column;gap:4px;opacity:0;will-change:transform,opacity;transform-origin:50% 100%;box-shadow:0 18px 34px -30px rgba(22,23,27,.35)}
+.fcell .fi{font-style:normal;font-family:"Helvetica Neue",Arial,sans-serif;font-weight:800;font-size:24px;color:var(--orange);letter-spacing:.05em;line-height:1}
+.fcell b{font-size:46px;font-weight:750;letter-spacing:-.02em;line-height:1.12;margin-top:2px}
+.fcell .fd{font-size:26px;color:var(--mute);line-height:1.42;margin-top:2px}
+#tick{position:absolute;left:0;top:1364px;width:1080px;height:64px;overflow:hidden;
+      -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 10%,#000 90%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 10%,#000 90%,transparent 100%)}
+#tickIn{position:absolute;left:0;top:0;height:64px;display:flex;align-items:center;white-space:nowrap;font-size:35px;font-weight:700;color:rgba(22,23,27,.42)}
+#tickIn span{padding:0 26px}
+#tickIn i{font-style:normal;color:var(--orange);font-weight:800}
+#f6note{position:absolute;left:var(--mx);top:1476px;font-size:27px;color:var(--mute)}
+
+/* 开始 */
+#addr{position:absolute;left:var(--mx);top:1136px;width:888px;height:148px;border-radius:36px;background:#16171B;display:flex;align-items:center;justify-content:center;gap:18px;
+      color:#F4F2ED;font-family:"Helvetica Neue",Arial,sans-serif;font-weight:700;font-size:60px;letter-spacing:.01em;opacity:0;z-index:4}
+#addr i{width:20px;height:20px;border-radius:50%;background:#38D08F;display:block}
+
+/* 片头 / 片尾 logo */
+.logoWrap{position:absolute;left:0;top:0;width:1080px;height:1920px;display:flex;align-items:center;justify-content:center;gap:46px;opacity:0;z-index:7;perspective:1500px}
+.endmark{width:230px;height:230px;border-radius:73px;background:linear-gradient(140deg,#16171B 0%,#16171B 45%,var(--orange) 120%);position:relative;overflow:hidden;
+         box-shadow:0 40px 70px -30px rgba(18,18,26,.45);flex:0 0 auto}
+.endmark .mark{position:absolute;inset:0;width:230px;height:230px;border-radius:73px;background:inherit}
+.endmark .mark:after{content:"";position:absolute;right:-57px;bottom:-57px;width:146px;height:146px;border-radius:50%;background:var(--orange)}
+.endword{display:flex;align-items:baseline;gap:16px}
+.endword b{font-size:206px;font-weight:800;letter-spacing:-.03em;line-height:1}
+.endword em{font-style:normal;font-size:44px;font-weight:600;color:var(--mute);letter-spacing:.18em;margin-bottom:22px}
+
+/* 控制条（预演用） */
+#bar{position:fixed;left:0;right:0;bottom:0;height:64px;background:rgba(20,21,26,.92);color:#EDEDED;display:flex;align-items:center;gap:14px;
+     padding:0 18px;font:13px/1 -apple-system,"PingFang SC",sans-serif;z-index:99}
+#bar button{background:#2A2C33;color:#fff;border:0;border-radius:8px;height:34px;padding:0 13px;font-size:13px;cursor:pointer}
+#bar input[type=range]{flex:1;accent-color:#FF5A2A}
+#bar .tc{font-variant-numeric:tabular-nums;min-width:92px;text-align:right;opacity:.9}
+#bar .snd{background:#3A2A22;color:#FFB79E}
+#bar .hint{opacity:.55;white-space:nowrap;font-size:12px}
+@media (max-width:860px){#bar .hint{display:none}}
+body.render #bar{display:none}
+body.render #viewport{transform:none!important}
+body.render{background:#000;display:block}
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <div id="bg"></div>
+  <div id="night"></div>
+
+  <!-- 相机层：唯一应用窗口（DOM 由脚本按真实 v1.7 结构生成） -->
+  <div id="cam"><div id="gshadow"></div><div id="win">
+    <div class="app v7" id="app" data-theme="light"></div>
+    <div id="appDark"></div>
+    <div id="spot"></div>
+    <div id="spotL"></div>
+  </div></div>
+
+  <div id="ring"></div>
+
+  <!-- 文字层：标题 / 字幕 / 附注（原生；深色版 #txtD 由脚本克隆并同一圆心软遮罩切分） -->
+  <div id="txt">
+    <div class="abs mkw" style="left:96px;top:226px;width:888px"><div class="mki h1" id="h1a">粘贴链接，</div></div>
+    <div class="abs mkw" style="left:96px;top:386px;width:888px"><div class="mki h1 o" id="h1b">直接拿原片。</div></div>
+    <div id="sub1" style="top:578px">抖音 · 小红书 · 快手 · B站 · 视频号 · 微博 等 50+ 平台</div>
+    <div class="fnote" id="hnote" style="top:138px">本机运行 · 文件不上传 · 无广告 · 不限次数</div>
+    <div class="cap" id="c1"><b>01</b><span>粘贴链接</span></div>
+    <div class="cap" id="c2"><b>02</b><span>一键解析</span></div>
+    <div class="cap" id="c3"><b>03</b><span>只要声音</span></div>
+    <div class="cap" id="c4"><b>04</b><span>封面任选</span></div>
+    <div class="cap" id="c5"><b>05</b><span>深色模式</span></div>
+    <div class="cap" id="c6"><b>06</b><span>多图转 GIF</span></div>
+    <div class="cap" id="c7"><b>07</b><span>选清晰度</span></div>
+  </div>
+  <div id="txtD"></div>
+  <!-- 指针光标 + 近身注解 -->
+  <div id="ptr"><svg viewBox="0 0 24 28" width="38" height="44"><path d="M3 2.2 L3 21.6 L8.5 16.5 L12.1 24.6 L15.3 23.2 L11.8 15.2 L19.4 14.9 Z" fill="#16171B" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"></path></svg></div>
+  <div id="call"><span id="callTxt"></span><i class="tip b" id="callTip"></i></div>
+
+  <!-- 片头 logo -->
+  <div class="logoWrap" id="logoOpen">
+    <div class="endmark" id="oMark"><span class="mark"></span></div>
+    <div class="endword" id="oWord"><b>清影</b><em>LOCAL</em></div>
+  </div>
+
+  <!-- 卖点（v1.7 能力墙） -->
+  <section id="f6">
+    <div id="f6e">v1.7 · 全部能力</div>
+    <div id="f6h"><span class="mkw"><span class="mki" id="f6h1">不止去水印。</span></span></div>
+    <div id="f6t"><b>50+</b> 个平台原片直取 · 一整套本地工具</div>
+    <div class="fgrid">
+      <div class="fcell"><i class="fi">01</i><b>原片直取</b><span class="fd">无水印、不降画质</span></div>
+      <div class="fcell"><i class="fi">02</i><b>清晰度任选</b><span class="fd">抖音 B站 YouTube 都有</span></div>
+      <div class="fcell"><i class="fi">03</i><b>封面多尺寸</b><span class="fd">点开就选，直接存</span></div>
+      <div class="fcell"><i class="fi">04</i><b>音频提取</b><span class="fd">MP3、M4A 一键出</span></div>
+      <div class="fcell"><i class="fi">05</i><b>站内 GIF</b><span class="fd">本地生成，无水印</span></div>
+      <div class="fcell"><i class="fi">06</i><b>多图与实况</b><span class="fd">一条链接全拿下</span></div>
+      <div class="fcell"><i class="fi">07</i><b>历史记录</b><span class="fd">缩略图留档，可逐条删</span></div>
+      <div class="fcell"><i class="fi">08</i><b>缓存与更新</b><span class="fd">占用可见，一键清</span></div>
+    </div>
+    <div id="tick"><div id="tickIn"></div></div>
+    <div id="f6note">全部在本机完成 · 无广告 · 不限次数 · 免安装</div>
+  </section>
+
+  <!-- 开始 -->
+  <div id="endWrap">
+    <div class="abs mkw" style="left:96px;top:420px;width:888px"><div class="mki" id="s7a" style="font-size:150px;font-weight:800;letter-spacing:-.04em;line-height:1.12">解压，</div></div>
+    <div class="abs mkw" style="left:96px;top:600px;width:888px"><div class="mki" id="s7b" style="font-size:150px;font-weight:800;letter-spacing:-.04em;line-height:1.12">双击，</div></div>
+    <div class="abs mkw" style="left:96px;top:780px;width:888px"><div class="mki" id="s7c" style="font-size:150px;font-weight:800;letter-spacing:-.04em;line-height:1.12">就用。</div></div>
+    <div class="abs" id="s7sub" style="left:96px;top:1010px;font-size:33px;color:var(--ink2);opacity:0">Windows 免安装版 · 自带 Python · 不用装任何东西</div>
+    <div id="addr"><i></i><span class="addrMask"><span id="addrTxt">127.0.0.1:8070</span></span></div>
+    <div class="abs" id="s7note" style="left:96px;top:1338px;font-size:29px;color:var(--mute);opacity:0">Mac：双击 start.command　｜　之后每次双击，页面自己弹出来</div>
+  </div>
+
+  <!-- 片尾 logo -->
+  <div class="logoWrap" id="logoEnd">
+    <div class="endmark" id="eMark"><span class="mark"></span></div>
+    <div class="endword" id="eWord"><b>清影</b><em>LOCAL</em></div>
+  </div>
+</div></div>
+
+<div id="bar">
+  <button id="pp">暂停</button>
+  <button id="rs">重播</button>
+  <input id="se" type="range" min="0" max="4290" value="0" step="1">
+  <div class="tc" id="tc">00.0 / 42.9</div>
+  <button id="snd">点击开启声音</button>
+  <div class="hint">空格 播放/暂停　← → 微调 0.1 秒</div>
+</div>
+<audio id="aud" src="{{AUDIO}}" preload="auto"></audio>
+<script>
+/* =====================================================================
+   清影 v7 · 原生 DOM 界面演示（无截图拼贴）
+   - 一个 430×932 的应用窗口（.app.v7），内部 #page translateY 做“真滚动”
+   - 所有状态在 setTime(t) 里由 t 直接算出（无实时过渡/定时器）
+   ===================================================================== */
+const DUR=42.9, CS=1.73, K=1, VIEWH=932;
+const $=s=>document.querySelector(s);
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const S=(t,a,b)=>clamp((t-a)/(b-a),0,1);
+const eOut=x=>1-Math.pow(1-x,3), eOut4=x=>1-Math.pow(1-x,4), eIO=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+const dip=(t,ts,w)=>{let k=1;for(const s of ts)k*=clamp(Math.abs(t-s)/w,0,1);return k;};
+const ss=x=>x*x*(3-2*x);
+
+const LINK="https://v.shiguang.tv/7Xk2QaB/";
+
+/* ---------- 图标（照抄 static/index.html 的 svg） ---------- */
+const ICO={
+ play:'<svg width="24" height="24" viewBox="0 0 24 24" fill="#16171B"><path d="M6 4.5v15a.8.8 0 0 0 1.2.7l12.4-7.5a.8.8 0 0 0 0-1.4L7.2 3.8A.8.8 0 0 0 6 4.5Z"></path></svg>',
+ cover:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-4.5-4.5L7 20"></path></svg>',
+ dl:'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"></path><path d="m7 11 5 5 5-5"></path><path d="M5 21h14"></path></svg>',
+ dl15:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"></path><path d="m7 11 5 5 5-5"></path><path d="M5 21h14"></path></svg>',
+ music:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"></path><circle cx="6.5" cy="18" r="2.5"></circle><circle cx="16.5" cy="16" r="2.5"></circle></svg>',
+ clip:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg>',
+ gif:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="3.2"></rect><path d="M9.4 10.6H7.3a1.7 1.7 0 0 0 0 3.4h1.2v-1.3"></path><path d="M12.5 10.5v4"></path><path d="M15.4 14.5v-4h2.5M15.4 12.5h2"></path></svg>',
+ share:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4"></path><path d="m8 7.5 4-3.5 4 3.5"></path><path d="M5 12.5V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5.5"></path></svg>',
+ folder:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2 2 0 0 1 5 5.5h3.6l2 2H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"></path></svg>',
+ moon:'<svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z"></path></svg>',
+ sun:'<svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"></circle><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"></path></svg>',
+ info:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><path d="M12 7.6v.2"></path></svg>',
+ close:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>'
+};
+
+/* ---------- 真实 v1.7 结构：媒体区 / X 多图条目 ---------- */
+const MEDIA=(img,dot,plat)=>`
+        <div class="media" data-pv="0" role="button" tabindex="0" aria-label="预览视频">
+          <img src="${img}" alt="">
+          <div class="shade"></div>
+          <div class="badge"><i style="--dot:${dot}"></i>${plat}</div>
+          <div class="kindtag">视频</div>
+          <div class="play">${ICO.play}</div>
+          <button class="cover-btn" type="button" aria-label="预览封面">${ICO.cover} 封面</button>
+        </div>`;
+
+const MITEM=[
+  ['三连拍 01 · 云缝里的光','时长 0:08','{{IMG_X1}}'],
+  ['三连拍 02 · 金色海面','时长 0:06','{{IMG_X2}}'],
+  ['三连拍 03 · 栈桥剪影','时长 0:12','{{IMG_X3}}']
+];
+const mitem=(i)=>`
+      <div class="mitem" data-mi="${i}">
+        <div class="mtop">
+          <div class="mthumb"><img src="${MITEM[i][2]}" alt=""><span class="mtag">GIF ${i+1}</span></div>
+          <div class="minfo"><b class="mtitle">${MITEM[i][0]}</b><em>${MITEM[i][1]}</em></div>
+        </div>
+        <div class="qlabel">GIF 清晰度<span>生成 .gif · 无声音</span></div>
+        <div class="qchips" data-mg="${i}">
+          <button type="button" class="qchip on" data-g="orig">原画 <em>≤24fps</em></button>
+          <button type="button" class="qchip" data-g="720">高清 <em>720P · 20fps</em></button>
+          <button type="button" class="qchip" data-g="540">中等 <em>540P · 15fps</em></button>
+          <button type="button" class="qchip" data-g="480">轻量 <em>480P · 12fps</em></button>
+        </div>
+        <div class="mact">
+          <button class="btn btn-main btn-sm" type="button" data-act="gif" data-i="${i}">${ICO.gif} <span data-lbl="gif">生成 GIF</span></button>
+          <button class="btn btn-sub btn-sm" type="button" data-act="video" data-i="${i}">${ICO.dl} <span data-lbl="video">下载 MP4</span></button>
+          <span class="spacer"></span>
+          <button class="icon-btn" type="button" data-act="share" data-i="${i}" disabled title="分享 GIF" aria-label="分享 GIF">${ICO.share}</button>
+          <button class="icon-btn" type="button" data-act="reveal" data-i="${i}" disabled title="在访达中显示" aria-label="在文件夹中显示">${ICO.folder}</button>
+        </div>
+        ${i===1?'<div class="share-flash">已打开文件夹，可直接拖拽分享</div>':''}
+        <div class="prog" data-prog="${i}"><div class="pbar"><i></i></div><div class="ptxt"><b></b><span></span></div></div>
+      </div>`;
+
+const APP=`
+    <div id="pane"><div id="page">
+      <div class="wrap">
+        <header class="top">
+          <div class="brand"><span class="mark"></span><span>清影</span><em>LOCAL</em></div>
+          <div class="top-right">
+            <div class="pill">仅本机运行 · 无广告 · 不限次数</div>
+            <button class="theme-btn" type="button" title="外观：跟随系统（点击切到浅色）" aria-label="外观：跟随系统（点击切到浅色）" data-mode="light">${ICO.moon}${ICO.sun}</button>
+            <button class="about-btn" type="button" title="关于清影" aria-label="关于清影">${ICO.info}<span>关于清影</span></button>
+          </div>
+        </header>
+
+        <section class="hero">
+          <h1>粘贴链接，<span>直接拿原片。</span></h1>
+          <p class="sub">抖音 · 小红书 · 快手 · B站 · 视频号 · 微博 等 50+ 平台，无水印视频、图集、实况、封面一次拿全</p>
+          <div class="box" id="box">
+            <div class="ta" id="input" role="textbox" aria-label="在这里粘贴分享链接，或整段分享文案…"><span class="ph" id="ph">在这里粘贴分享链接，或整段分享文案…</span><span class="tval" id="tval"></span><i class="caret" id="caret"></i></div>
+            <div class="box-foot">
+              <button class="ghost" id="pasteBtn" type="button">${ICO.clip} 从剪贴板粘贴</button>
+              <button class="primary" id="parseBtn" type="button">解析 <span class="arrow">→</span></button>
+            </div>
+          </div>
+          <div class="hint">粘贴后会自动开始解析，也可以按 <kbd>⌘</kbd> + <kbd>Enter</kbd></div>
+          <div class="err"></div>
+        </section>
+
+        <section class="result show" id="resA">
+          <div class="card">
+            ${MEDIA('{{IMG_COVER}}','#1EC8B6','拾光')}
+            <div class="body">
+              <h2 class="title">#日落前十分钟 #海面 #慢生活</h2>
+              <div class="meta">
+                <img class="avatar" src="{{IMG_AVATAR}}" alt="">
+                <span class="name">晚风观测站</span><span class="sep"></span>
+                <span>拾光</span>
+                <span class="sep"></span><span>720P</span>
+              </div>
+              <p class="desc">今天海风很大，日落只给了十分钟。</p>
+              <div class="qual" id="audioqA">
+                <div class="qlabel">只要声音<span>下载源视频后在本机抽出音轨</span></div>
+                <div class="qchips" id="achipsA">
+                  <button type="button" class="qchip on" data-a="mp3">MP3 <em>192 kbps</em></button>
+                  <button type="button" class="qchip" data-a="m4a">M4A <em>AAC · 体积更小</em></button>
+                </div>
+                <div class="prog" id="progA"><div class="pbar"><i id="pbarA"></i></div><div class="ptxt"><b id="ptxtA">下载源视频（用于提取音频） · 3.2 MB/s</b><span id="ppctA"></span></div></div>
+              </div>
+              <div class="actions">
+                <button class="btn btn-main" id="dlMain" type="button">${ICO.dl} <span>下载无水印视频</span></button>
+                <button class="btn btn-sub" id="audioGoA" type="button">${ICO.music} <span id="audioGoTxtA">提取音频 MP3</span></button>
+                <button class="btn btn-sub" type="button">${ICO.cover} 下载封面</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="result show" id="resX">
+          <div class="card">
+            ${MEDIA('{{IMG_XCOVER}}','#B9BBC2','X')}
+            <div class="body">
+              <h2 class="title">晚风观测站 on X: 日落前三连拍，海风很大</h2>
+              <div class="meta">
+                <img class="avatar" src="{{IMG_AVATAR}}" alt="">
+                <span class="name">晚风观测站</span><span class="sep"></span>
+                <span>X</span>
+              </div>
+              <p class="desc">一条推文三张动图，一次全下来。</p>
+              <div class="mlist" id="mlistX">${mitem(0)}${mitem(1)}${mitem(2)}</div>
+              <div class="actions">
+                <button class="btn btn-sub" type="button">${ICO.cover} 下载封面</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="result show" id="resY">
+          <div class="card">
+            ${MEDIA('{{IMG_YTCOVER}}','#B9BBC2','YouTube')}
+            <div class="body">
+              <h2 class="title">日落前十分钟｜4K 海面延时</h2>
+              <div class="meta">
+                <img class="avatar" src="{{IMG_AVATAR}}" alt="">
+                <span class="name">晚风观测站</span><span class="sep"></span>
+                <span>YouTube</span>
+              </div>
+              <p class="desc">原片分轨下载，本机合并成 MP4，进度实时可见。</p>
+              <div class="qual">
+                <div class="qlabel">清晰度<span>时长 3:04</span></div>
+                <div class="qchips" id="qchipsY">
+                  <button type="button" class="qchip" data-i="0">2160P <em>VP9 · 341.0 MB</em></button><button type="button" class="qchip" data-i="1">1440P <em>VP9 · 155.9 MB</em></button><button type="button" class="qchip on" data-i="2">1080P <em>H.264 · 86.4 MB</em></button><button type="button" class="qchip" data-i="3">720P <em>H.264 · 44.6 MB</em></button>
+                </div>
+                <div class="qmeta">点清晰度，再点下载：视频轨和音频轨在本机下载后用内置 ffmpeg 合并成 MP4，进度实时显示。</div>
+              </div>
+              <div class="qual" id="audioqY">
+                <div class="qlabel">只要声音<span>原声直取 · 本机转成 MP3 / M4A</span></div>
+                <div class="qchips" id="achipsY">
+                  <button type="button" class="qchip on" data-a="mp3">MP3 <em>192 kbps</em></button>
+                  <button type="button" class="qchip" data-a="m4a">M4A <em>AAC · 体积更小</em></button>
+                </div>
+              </div>
+              <div class="prog" id="progY"><div class="pbar"><i id="pbarY"></i></div><div class="ptxt"><b id="ptxtY">准备中…</b><span id="ppctY"></span></div></div>
+              <div class="actions">
+                <button class="btn btn-main" id="ytGo" type="button">${ICO.dl} <span id="ytGoTxt">下载 1080P</span></button>
+                <button class="btn btn-sub" id="audioGoY" type="button">${ICO.music} <span id="audioGoTxtY">提取音频 MP3</span></button>
+                <button class="btn btn-sub" type="button">${ICO.cover} 下载封面</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="recent show" id="recent">
+          <div class="recent-head"><h3>最近解析</h3><button class="clear-hist" type="button">清空全部</button></div>
+          <div class="hlist">
+            <div class="hitem" data-i="0" role="button" tabindex="0">
+              <span class="hthumb" style="--dot:#1EC8B6"><img src="{{IMG_COVER}}" alt=""><i class="hdot"></i></span>
+              <span class="htxt"><b class="htitle">#日落前十分钟 #海面 #慢生活</b><em class="hsub">拾光 · 刚刚</em></span>
+              <button class="hdel" type="button" title="删除这条" aria-label="删除这条">✕</button>
+            </div>
+          </div>
+        </section>
+
+        <footer>
+          解析引擎：本机 <code>media-parser</code> · 所有请求只经过 127.0.0.1<br>
+          更新与诊断 · 免责声明 · 下载内容版权归原作者所有，仅限个人使用
+        </footer>
+      </div>
+      <div id="ripples"></div>
+    </div></div>
+
+    <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="预览">
+      <div class="lb-backdrop"></div>
+      <div class="lb-stage" id="lbStage">
+        <img id="lbImgA" src="{{IMG_COVER}}" alt="图 1">
+        <img id="lbImgB" src="{{IMG_COVER576}}" alt="图 1">
+      </div>
+      <button class="lb-close" id="lbClose" type="button" aria-label="关闭">${ICO.close}</button>
+      <button class="lb-nav lb-prev" type="button">‹</button>
+      <button class="lb-nav lb-next" type="button">›</button>
+      <div class="lb-bar">
+        <div class="lb-sizes" id="lbSizes" style="display:flex">
+          <button type="button" class="lbsz on" data-i="0">1280×720 JPG</button>
+          <button type="button" class="lbsz" data-i="1">576×720 JPG</button>
+        </div>
+        <span class="lb-count"></span>
+        <button class="lb-dl" id="lbDl" type="button">${ICO.dl15} 下载封面</button>
+      </div>
+    </div>
+    <div id="lbRip"></div>
+`;
+
+/* ---------- 应用窗口 DOM 引用（全部 app 作用域，避免与深色克隆层 id 冲突） ---------- */
+const stageEl=$('#stage'), camEl=$('#cam'), winEl=$('#win'), bgEl=$('#bg'), txtEl=$('#txt');
+const vpEl=$('#viewport'), nightEl=$('#night'), ringEl=$('#ring'), txtDEl=$('#txtD'), gsEl=$('#gshadow'), endWrapEl=$('#endWrap'), addrTxtEl=$('#addrTxt');
+const app=$('#app'); app.innerHTML=APP; const appEl=app;
+const q=s=>app.querySelector(s);
+const pg=q('#page'), wrapEl=q('.wrap');
+const rA=q('#resA'), rX=q('#resX'), rY=q('#resY'), recent=q('#recent');
+const boxEl=q('#box'), tvalEl=q('#tval'), phEl=q('#ph'), caretEl=q('#caret'), parseBtn=q('#parseBtn'), paneEl=q('#pane');
+const footEl=q('.wrap > footer');
+const mediaA=rA.querySelector('.media'), coverBtnA=rA.querySelector('.cover-btn');
+const achipsA=q('#achipsA'), chipsA=Array.from(achipsA.querySelectorAll('.qchip'));
+const progA=q('#progA'), pbarA=q('#pbarA'), ptxtA=q('#ptxtA'), ppctA=q('#ppctA'), audioGoA=q('#audioGoA'), audioGoTxtA=q('#audioGoTxtA');
+const themeBtn=app.querySelector('.theme-btn');
+const mlistX=q('#mlistX'), xM1=mlistX.querySelector('.mitem[data-mi="1"]');
+const xM1chips=Array.from(xM1.querySelectorAll('.qchip')), xGif1=xM1.querySelector('[data-act="gif"]'), xGifLbl=xGif1.querySelector('[data-lbl="gif"]'),
+      xVideo1=xM1.querySelector('[data-act="video"]'), xShare1=xM1.querySelector('[data-act="share"]'), xReveal1=xM1.querySelector('[data-act="reveal"]'),
+      xM1prog=xM1.querySelector('.prog'), xM1bar=xM1prog.querySelector('i'), xM1txt=xM1prog.querySelector('b'), xM1pct=xM1prog.querySelector('span'), xM1acts=xM1.querySelector('.mact');
+const xShareFlash=xM1.querySelector('.share-flash');
+const qchipsYEl=q('#qchipsY'), qchipsY=Array.from(qchipsYEl.querySelectorAll('.qchip'));
+const achipsY=Array.from(q('#achipsY').querySelectorAll('.qchip'));
+const progY=q('#progY'), pbarY=q('#pbarY'), ptxtY=q('#ptxtY'), ppctY=q('#ppctY'), ytGo=q('#ytGo'), ytGoTxt=q('#ytGoTxt'), audioGoY=q('#audioGoY'), yActs=ytGo.parentElement;
+const lbEl=q('#lightbox'), lbStage=q('#lbStage'), lbA=q('#lbImgA'), lbB=q('#lbImgB'), lbSzs=Array.from(q('#lbSizes').querySelectorAll('.lbsz')), lbClose=q('#lbClose');
+const spotEl=$('#spot'), spotLEl=$('#spotL'), ripples=q('#ripples'), lbRip=q('#lbRip'), dWrap=$('#appDark');
+
+/* ---------- 平台跑马灯 ---------- */
+const NAMES=["抖音","快手","小红书","哔哩哔哩","微博","微信视频号","腾讯视频","爱奇艺","优酷","西瓜视频","微视","美拍","皮皮虾","得物","虎牙","酷狗音乐","网易云音乐","剪映","即梦","可灵","TikTok","X"];
+const tickIn=document.getElementById('tickIn');
+tickIn.innerHTML=(NAMES.map(n=>`<span>${n}</span><i>·</i>`).join('')).repeat(2);
+let tickW=0;
+function measureTicker(){ tickW=tickIn.scrollWidth/2 || 0; }
+
+/* ---------- 相机：PCHIP 样条 [t, scale, tx, ty, rotateY, rotateX]（scale 为相对值，实际 = BASE×scale） ---------- */
+const CAM=[
+  [0.00, 1.00, 0,   0,  0.0, 3.0,  0.00],
+  [1.72, 1.00, 0,   0,  0.0, 3.0,  0.00],
+  [2.45, 1.00, 0,   0,  0.0, 3.0,  0.00],
+  [3.62, 1.02, 0,   0,  0.0, 0.0,  0.00],
+  [4.10, 1.00, 0,   0, -0.4, 0.3,  0.00],
+  [4.45, 1.03, 0,  -6, -1.6, 0.8, -0.20],
+  [5.10, 1.05, 0, -14, -3.0, 1.0, -0.40],
+  [5.70, 1.05, 0, -14, -3.0, 1.0, -0.40],
+  [6.16, 1.03, 0,  -4, -1.8, 0.8, -0.20],
+  [6.46, 1.00, 0,   0, -0.6, 0.5,  0.00],
+  [6.70, 1.01, 0,   2,  0.4, 0.4,  0.10],
+  [7.20, 1.02, 0,   2,  1.6, 0.3,  0.20],
+  [7.95, 1.03, 0,   0,  2.6, 0.5,  0.30],
+  [8.65, 1.05, 0,  -8,  3.0, 0.8,  0.35],
+  [9.80, 1.065,0, -16,  3.5, 1.0,  0.40],
+  [11.60,1.07, 0, -18,  3.8, 1.0,  0.45],
+  [13.20,1.07, 0, -18,  3.6, 1.0,  0.45],
+  [13.85,1.04, 0,  -4,  2.0, 0.6,  0.20],
+  [14.35,1.02, 0,   0,  0.6, 0.2,  0.00],
+  [15.20,1.03, 0,   0,  0.0, 0.0,  0.00],
+  [16.10,1.03, 0,   0, -0.6, 0.2, -0.10],
+  [16.65,1.03, 0,   0, -1.2, 0.4, -0.10],
+  [17.45,1.04, 0,  -2, -2.6, 0.6, -0.30],
+  [18.45,1.05, 0,  -4, -4.0, 0.6, -0.50],
+  [19.16,1.05, 0,  -4, -4.0, 0.4, -0.60],
+  [19.41,1.03, 0,  -2, -2.0, 0.2, -0.30],
+  [19.72,1.02, 0,   0,  0.0, 0.2,  0.00],
+  [20.45,1.04, 0,  -6,  1.6, 0.6,  0.10],
+  [21.35,1.06, 0, -12,  2.8, 0.8,  0.20],
+  [23.60,1.07, 0, -14,  3.2, 0.8,  0.20],
+  [25.60,1.07, 0, -14,  3.4, 0.8,  0.25],
+  [26.60,1.06, 0, -12,  3.2, 0.8,  0.20],
+  [27.05,1.03, 0,  -2,  1.6, 0.4,  0.10],
+  [27.45,1.03, 0,   0,  0.6, 0.3,  0.00],
+  [28.30,1.06, 0, -14, -1.6, 0.8, -0.20],
+  [29.20,1.08, 0, -24, -3.2, 1.0, -0.35],
+  [30.60,1.08, 0, -10, -3.6, 1.0, -0.40],
+  [32.40,1.08, 0,  -4, -3.8, 1.0, -0.45],
+  [33.20,1.08, 0,  -4, -3.6, 0.8, -0.40],
+  [33.60,1.05, 0,   0, -2.0, 0.5, -0.20]
+];
+function pchip(xs,ys){
+  const n=xs.length, h=[], d=[];
+  for(let i=0;i<n-1;i++){h.push(xs[i+1]-xs[i]); d.push((ys[i+1]-ys[i])/h[i]);}
+  const m=new Array(n).fill(0);
+  for(let i=1;i<n-1;i++){
+    if(d[i-1]*d[i]<=0){ m[i]=0; }
+    else{ const w1=2*h[i]+h[i-1], w2=h[i]+2*h[i-1]; m[i]=(w1+w2)/(w1/d[i-1]+w2/d[i]); }
+  }
+  const endSlope=(h0,h1,d0,d1)=>{
+    let s=((2*h0+h1)*d0-h0*d1)/(h0+h1);
+    if(s*d0<=0) s=0; else if(d0*d1<=0 && Math.abs(s)>3*Math.abs(d0)) s=3*d0;
+    return s;
+  };
+  m[0]=endSlope(h[0],h[1],d[0],d[1]);
+  m[n-1]=endSlope(h[n-2],h[n-3],d[n-2],d[n-3]);
+  return function(t){
+    if(t<=xs[0]) return ys[0];
+    if(t>=xs[n-1]) return ys[n-1];
+    let i=0; while(i<n-2 && t>xs[i+1]) i++;
+    const hh=h[i], u=(t-xs[i])/hh, u2=u*u, u3=u2*u;
+    const h00=2*u3-3*u2+1, h10=u3-2*u2+u, h01=-2*u3+3*u2, h11=u3-u2;
+    return h00*ys[i]+h10*hh*m[i]+h01*ys[i+1]+h11*hh*m[i+1];
+  };
+}
+const camCh=[1,2,3,4,5,6].map(k=>pchip(CAM.map(c=>c[0]),CAM.map(c=>c[k])));
+function camAt(t){
+  const c=clamp(t,0,DUR);
+  return [camCh[0](c), camCh[1](c), camCh[2](c), camCh[3](c), camCh[4](c), camCh[5](c)];
+}
+
+/* ---------- 量真实排版（滚动锚点 / 进度区高度 / 按钮宽度 / 涟漪落点 / 光标宽度） ---------- */
+let scrA=0, scrX=0, scrY=0, posterDy=-229, tbtnCx=372, tbtnCy=44, curScroll=0, xM1PadB=10, H0=407;
+const PG={ A:{prog:progA,bar:pbarA,h:0,mt:0,sec:'A'}, X:{prog:xM1prog,bar:xM1bar,h:0,mt:0,sec:'X'}, Y:{prog:progY,bar:pbarY,h:0,mt:0,sec:'Y'} };
+function offTo(el){ let x=0,y=0,n=el; while(n && n!==app){ x+=n.offsetLeft; y+=n.offsetTop; n=n.offsetParent; } return [x,y]; }
+function placeRecent(ch){ const act=ch==='A'?rA:ch==='X'?rX:rY; if(act.nextSibling!==recent) wrapEl.insertBefore(recent, act.nextSibling); }
+
+/* 点击事件：[时刻, 元素, 坐标空间('p'=页面内部 / 'w'=窗口内模态), ripple] */
+const PRESS=[
+  [5.44, parseBtn, 'p'], [8.70, audioGoA, 'p'], [13.70, coverBtnA, 'p'], [16.86, themeBtn, 'p'],
+  [21.02, xGif1, 'p'], [23.96, xShare1, 'p'], [28.06, qchipsY[1], 'p'], [28.82, ytGo, 'p'],
+  [14.70, lbSzs[1], 'w'], [16.22, lbClose, 'w']
+];
+
+function measure(){
+  /* 1) 内部滚动锚点：音频芯片落 435 / X 列表落 118 / YouTube 芯片落 300（窗口坐标，沿用 v6 落点） */
+  const showOnly=c=>{ rA.style.display=c==='A'?'block':'none'; rX.style.display=c==='X'?'block':'none'; rY.style.display=c==='Y'?'block':'none'; recent.style.display='block'; placeRecent(c); };
+  const maxSc=()=>Math.max(0, pg.offsetHeight-VIEWH);
+  /* 落点 = 目标块顶 − 留白带（A：result margin 30；X：mitem 间距 24 + padding 10；Y：qual margin 16 + 推近后余量），
+     这样推近（fy 58–62、scale≤1.08）后视口顶仍落在空白带里，不会切到上一块内容或图片 */
+  showOnly('A'); scrA=Math.min(Math.max(0, offTo(rA.querySelector('.card'))[1]-16), maxSc());
+  showOnly('X'); scrX=Math.min(Math.max(0, offTo(mlistX)[1]-16), maxSc());
+  showOnly('Y'); scrY=Math.min(Math.max(0, offTo(q('#resY .qual'))[1]-20), maxSc());
+  const PAGE={A:0,X:0,Y:0};
+  showOnly('A'); PAGE.A=pg.offsetHeight; showOnly('X'); PAGE.X=pg.offsetHeight; showOnly('Y'); PAGE.Y=pg.offsetHeight; showOnly('A');
+  xM1PadB=parseFloat(getComputedStyle(xM1).paddingBottom)||0;
+  /* 紧凑态卡片高度：hint 底 + 24（实测，不写死） */
+  { const he=q('.hint'); H0=Math.round(offTo(he)[1]+he.offsetHeight+24); }
+  /* 2) 进度区自然高度：按各状态文案取最大值（出现时高度 0→H 撑开，把下面按钮往下推） */
+  const vars=[
+    [PG.A,['下载源视频（用于提取音频） · 3.2 MB/s','转换成 MP3…','音频已保存 · 2.3 MB'],['19%','','100%']],
+    [PG.X,['下载原视频（用于转 GIF） · 3.0 MB/s','生成 GIF…（转码中）','GIF 已生成 · 8.4 MB'],['46% · 剩 0:11','100%','100%']],
+    [PG.Y,['下载视频轨 · 3.3 MB/s','下载音频轨 · 1.2 MB/s','合并画面与声音…','已合并完成 · 155.9 MB'],['38% · 剩 0:16','63% · 剩 0:05','','100%']]
+  ];
+  vars.forEach(([o,ts,ss])=>{
+    showOnly(o.sec);
+    const b=o.prog.querySelector('b'), s=o.prog.querySelector('span');
+    o.mt=0;
+    o.prog.style.height='auto'; o.prog.style.paddingTop='12px'; o.prog.style.paddingBottom='6px';
+    let h=0;
+    for(let i=0;i<ts.length;i++){ b.textContent=ts[i]; s.textContent=ss[i]; h=Math.max(h,o.prog.offsetHeight); }
+    o.h=h; b.textContent=ts[0]; s.textContent=ss[0];
+    o.prog.style.height='0px'; o.prog.style.paddingTop='0px'; o.prog.style.paddingBottom='0px';
+  });
+  /* 3) 文案会变的按钮：flex-basis 固定为最长文案宽度，换字不跳宽 */
+  const fixBtn=(btn,lblEl,labels)=>{
+    btn.style.flex='0 0 auto'; let mx=0;
+    for(const l of labels){ lblEl.textContent=l; mx=Math.max(mx,btn.offsetWidth); }
+    lblEl.textContent=labels[0];
+    btn.style.flex='1 1 '+mx+'px'; btn.style.minWidth=mx+'px';
+  };
+  showOnly('A'); fixBtn(audioGoA, audioGoTxtA, ['提取音频 MP3','提取中…','再次保存 MP3']);
+  showOnly('X'); fixBtn(xGif1, xGifLbl, ['生成 GIF','生成中…','再次保存 GIF']);
+  showOnly('Y'); fixBtn(ytGo, ytGoTxt, ['下载 1080P','下载 1440P','下载中…','再次保存到本机']);
+  /* 4) 涟漪落点（偏移链 = 未滚动坐标；页面内元素随滚动移动） */
+  const placeRip=(el,parent)=>{ const d=document.createElement('div'); d.className='rip'; parent.appendChild(d); return d; };
+  PRESS.forEach(p=>{
+    if(p[2]!=='p') return;
+    showOnly((p[1]===coverBtnA)?'A':(p[1]===xGif1?'X':(p[1]===ytGo||p[1]===qchipsY[1])?'Y':'A'));
+    const host=p[1].closest('.card')||ripples;                 /* 卡片内裁切（.card overflow:hidden） */
+    p[3]=placeRip(p[1],host); p[4]=host;
+  });
+  showOnly('A');
+  lbEl.style.display='flex';
+  PRESS.forEach(p=>{ if(p[2]==='w'){ p[3]=placeRip(p[1],lbRip); p[4]=lbRip; } });
+  lbEl.style.display='none';
+  /* 5) 封面大图“从海报位置放大出来”的起点偏移；深色擦除圆心 = 主题键中心 */
+  const pm=offTo(mediaA), ls=offTo(lbStage); posterDy=(pm[1]+mediaA.offsetHeight/2)-(ls[1]+lbStage.offsetHeight/2);
+  const tb=offTo(themeBtn); tbtnCx=tb[0]+themeBtn.offsetWidth/2; tbtnCy=tb[1]+themeBtn.offsetHeight/2;
+  window.__MEASURE={scrA:+scrA.toFixed(1),scrX:+scrX.toFixed(1),scrY:+scrY.toFixed(1),posterDy:+posterDy.toFixed(1),tbtn:[+tbtnCx.toFixed(1),+tbtnCy.toFixed(1)],HA:PG.A.h,HX:PG.X.h,HY:PG.Y.h,PAGE,xM1PadB,H0};
+}
+
+/* ---------- 高亮框 / 点击序列（按目标元素实时取矩形，随滚动/高度变化自动对齐） ---------- */
+const SP=[
+  /* 01 粘贴：输入框 → 解析按钮 */
+  {t:3.92,k:'box',a:0,r:24},{t:4.22,k:'box',a:1,r:24},{t:5.32,k:'box',a:1,r:24},
+  {t:5.48,k:'parseBtn',a:1,r:18},{t:5.66,k:'parseBtn',a:1,r:18},{t:5.76,k:'parseBtn',a:0,r:18},
+  /* 03 音频：MP3 / M4A → 提取音频 MP3 */
+  {t:7.90,k:'achipsA',a:0,r:16},{t:8.08,k:'achipsA',a:1,r:16},{t:8.52,k:'achipsA',a:1,r:16},
+  {t:8.64,k:'audioGoA',a:1,r:17},{t:8.74,k:'audioGoA',a:1,r:17},{t:8.84,k:'audioGoA',a:0,r:17},
+  /* 04 封面按钮 */
+  {t:13.24,k:'coverBtnA',a:0,r:20},{t:13.64,k:'coverBtnA',a:1,r:20},{t:13.72,k:'coverBtnA',a:1,r:20},{t:13.82,k:'coverBtnA',a:0,r:20},
+  /* 05 主题键 */
+  {t:16.46,k:'themeBtn',a:0,r:18},{t:16.66,k:'themeBtn',a:1,r:18},{t:16.82,k:'themeBtn',a:1,r:18},{t:16.92,k:'themeBtn',a:0,r:18},
+  /* 06 X：三张卡 → 第 2 张「生成 GIF」 */
+  {t:19.72,k:'xlist',a:0,r:24},{t:19.94,k:'xlist',a:1,r:24},{t:20.44,k:'xlist',a:1,r:24},
+  {t:20.56,k:'xGif1',a:1,r:16},{t:21.00,k:'xGif1',a:1,r:16},{t:21.10,k:'xGif1',a:0,r:16},
+  /* 06 完成：进度条 + 按钮 + 分享/文件夹 */
+  {t:23.22,k:'xdone',a:0,r:20},{t:23.42,k:'xdone',a:1,r:20},{t:24.98,k:'xdone',a:1,r:20},{t:25.10,k:'xdone',a:0,r:20},
+  /* 07 YouTube：4 档清晰度 → 1440P → 下载 → 进度 → 完成 */
+  {t:27.34,k:'ychips',a:0,r:18},{t:27.50,k:'ychips',a:1,r:18},{t:27.78,k:'ychips',a:1,r:18},
+  {t:27.88,k:'y1440',a:1,r:16},{t:28.06,k:'y1440',a:1,r:16},{t:28.14,k:'y1440',a:0,r:16},
+  {t:28.20,k:'ytGo',a:0,r:17},{t:28.36,k:'ytGo',a:1,r:17},{t:28.76,k:'ytGo',a:1,r:17},
+  {t:28.86,k:'yprog',a:1,r:14},{t:31.98,k:'yprog',a:1,r:14},
+  {t:32.12,k:'ydone',a:1,r:18},{t:32.98,k:'ydone',a:1,r:18},{t:33.10,k:'ydone',a:0,r:18}
+];
+const SPL=[
+  {t:14.28,k:'lbSz1',a:0,r:18},{t:14.42,k:'lbSz1',a:1,r:18},{t:14.70,k:'lbSz1',a:1,r:18},{t:14.84,k:'lbSz1',a:0,r:18}
+];
+const SPK={
+  box:[[boxEl],4], parseBtn:[[parseBtn],7], achipsA:[[achipsA],4], audioGoA:[[audioGoA],6], coverBtnA:[[coverBtnA],6], themeBtn:[[themeBtn],4],
+  xlist:[[mlistX],4], xGif1:[[xGif1],5], xdone:[[xM1prog,xM1acts],5],
+  ychips:[[qchipsYEl],4], y1440:[[qchipsY[1]],5], ytGo:[[ytGo],6], yprog:[[progY],4], ydone:[[progY,yActs],6],
+  lbSz1:[[lbSzs[1]],5]
+};
+function winRect(els,pad){
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const el of els){
+    const o=offTo(el); let yy=o[1]; if(pg.contains(el)) yy-=curScroll;
+    x0=Math.min(x0,o[0]); y0=Math.min(y0,yy); x1=Math.max(x1,o[0]+el.offsetWidth); y1=Math.max(y1,yy+el.offsetHeight);
+  }
+  return [x0-pad,y0-pad,(x1-x0)+2*pad,(y1-y0)+2*pad];
+}
+function spotEval(arr,t){
+  let i=0; while(i<arr.length-2 && t>arr[i+1].t) i++;
+  const a=arr[i], b=arr[i+1];
+  const u=eIO(clamp((t-a.t)/((b.t-a.t)||1),0,1));
+  const al=a.a+(b.a-a.a)*u;
+  if(al<=0.002) return null;
+  const ra=winRect(SPK[a.k][0],SPK[a.k][1]), rb=winRect(SPK[b.k][0],SPK[b.k][1]);
+  const g=j=>ra[j]+(rb[j]-ra[j])*u;
+  return [g(0),g(1),g(2),g(3),al,a.r+(b.r-a.r)*u];
+}
+
+/* ---------- 近身注解 #call + 指针 #ptr（以目标元素的实际屏幕矩形为准，随滚动/展开/相机缩放跟随） ---------- */
+const ptrEl=$('#ptr'), callEl=$('#call'), callTxt=$('#callTxt'), callTip=$('#callTip');
+let callIdx=-1, callDisp=false;
+function stageRect(el){
+  if(!el) return null;
+  const vr=vpEl.getBoundingClientRect(), kk=vr.width/1080||1;
+  const r=el.getBoundingClientRect();
+  if(r.width<1 || r.height<1) return null;
+  return [(r.left-vr.left)/kk, (r.top-vr.top)/kk, r.width/kk, r.height/kk];
+}
+/* [a,b]=淡入, [c,d]=淡出; 同一时刻只有一条 */
+const CALLS=[
+  {a:3.92,b:4.14,c:5.24,d:5.40, tx:'粘贴分享链接，或整段分享文案', tg:()=>boxEl},
+  {a:5.46,b:5.68,c:7.68,d:7.86, tx:'点解析，本机两秒出结果', tg:()=>parseBtn},
+  {a:7.94,b:8.16,c:8.50,d:8.66, below:1, tx:'点「提取音频 MP3」，只要声音', tg:()=>audioGoA},
+  {a:13.28,b:13.50,c:13.62,d:13.78, tx:'点封面，同一张图多个尺寸', tg:()=>coverBtnA},
+  {a:14.80,b:15.02,c:16.02,d:16.18, tx:'点尺寸，直接换一版', tg:()=>lbSzs[1]},
+  {a:16.52,b:16.74,c:18.96,d:19.14, tx:'点月亮，切深色', tg:()=>themeBtn},
+  {a:19.94,b:20.16,c:20.94,d:21.10, tx:'点「生成 GIF」，每张动图单独存', tg:()=>xGif1},
+  {a:27.52,b:27.74,c:28.02,d:28.18, tx:'选 1440P，再点下载', tg:()=>qchipsY[1]},
+  {a:28.22,b:28.44,c:28.62,d:28.80, tx:'选 1440P，再点下载', tg:()=>ytGo},
+  {a:29.00,b:29.22,c:32.76,d:32.92, tx:'本机合并：视频轨 + 音频轨', tg:()=>progY}
+];
+function callEval(t){
+  let k=-1;
+  for(let i=0;i<CALLS.length;i++){ const c=CALLS[i]; if(t>=c.a && t<c.d){ k=i; break; } }
+  if(k<0){ if(callDisp){ callEl.style.display='none'; callDisp=false; callIdx=-1; } window.__CALL=null; return; }
+  const c=CALLS[k], fin=eOut(S(t,c.a,c.b)), fout=eIO(S(t,c.c,c.d)), al=fin*(1-fout);
+  const r=stageRect(c.tg());
+  if(al<=0.002 || !r){ if(callDisp){ callEl.style.display='none'; callDisp=false; callIdx=-1; } window.__CALL=null; return; }
+  if(!callDisp){ callEl.style.display='block'; callDisp=true; }
+  if(callIdx!==k){ callTxt.textContent=c.tx; callIdx=k; }
+  const w=callEl.offsetWidth, h=callEl.offsetHeight;
+  const cx=r[0]+r[2]/2;
+  const x=Math.round(clamp(cx-w/2, 24, 1056-w));
+  /* 优先上方（与目标顶距 18px）；上方放不下（会压到顶部标题行 / 出画）→ 放下方（尖角朝上） */
+  let above=!c.below, y=above?r[1]-18-h:r[1]+r[3]+18;
+  if(above && y<128){ above=false; y=r[1]+r[3]+18; }
+  if(y<128) y=128;
+  if(y+h>1896) y=1896-h;
+  const tipX=clamp(cx-x-8, 20, w-36);
+  callTip.style.left=tipX.toFixed(1)+'px';
+  if(callTip.className!=='tip '+(above?'b':'t')) callTip.className='tip '+(above?'b':'t');
+  callEl.style.transform=`translate(${x}px,${(y+(1-fin)*8).toFixed(1)}px)`;
+  callEl.style.opacity=al.toFixed(3);
+  window.__CALL={k,tx:c.tx,x,y,w,h,above,tg:r.map(v=>+v.toFixed(1)),al:+al.toFixed(3)};
+}
+/* 指针：每次点击前 0.28–0.42s 从上一落点 eIO 缓动到目标右下角偏 8px 处（不遮按钮文字） */
+const PTR_OFF=[1136,1992];
+const ptrBR=el=>{ const r=stageRect(el); return r?[r[0]+r[2]-8, r[1]+r[3]-8]:null; };
+const PTR_STOPS=[
+  {t:4.12,  d:0.30, pt:()=>{ const r=stageRect(caretEl); return r?[r[0]+r[2]+9, r[1]+r[3]-3]:null; }},
+  {t:5.44,  d:0.34, pt:()=>ptrBR(parseBtn)},
+  {t:8.70,  d:0.36, pt:()=>ptrBR(audioGoA)},
+  {t:13.70, d:0.36, pt:()=>ptrBR(coverBtnA)},
+  {t:14.70, d:0.30, off:1, pt:()=>ptrBR(lbSzs[1])},
+  {t:16.84, d:0.30, off:1, pt:()=>ptrBR(themeBtn)},
+  {t:19.94, d:0.32, off:1, pt:()=>ptrBR(xGif1)},
+  {t:23.96, d:0.40, pt:()=>ptrBR(xShare1)},
+  {t:27.64, d:0.30, off:1, pt:()=>ptrBR(qchipsY[1])},
+  {t:28.82, d:0.40, pt:()=>ptrBR(ytGo)}
+];
+const PTR_PRESS=[5.44,8.70,13.70,14.70,16.86,21.02,23.96,28.06,28.82];
+/* 可见窗口 [淡入起, 淡出起, 淡出止]：翻章/换页/开合模态时随旧内容淡出，新场景第一拍从右下角外滑入 */
+const PTR_WIN=[[3.82,13.72,13.90],[14.30,16.22,16.40],[16.44,19.22,19.44],[19.60,26.86,27.06],[27.32,32.92,33.10]];
+function ptrEval(t){
+  let op=0;
+  for(const w of PTR_WIN){ if(t>=w[0] && t<w[2]) op=eOut(S(t,w[0],w[0]+0.12))*(1-eOut(S(t,w[1],w[2]))); }
+  if(op<=0.002){ if(ptrEl.style.opacity!=='0'){ ptrEl.style.opacity='0'; } window.__PTR=null; return; }
+  const n=PTR_STOPS.length; let i=0; while(i<n && t>=PTR_STOPS[i].t) i++;
+  let pos;
+  const prev=i>0?PTR_STOPS[i-1].pt(t):null;
+  if(i>=n){ pos=PTR_STOPS[n-1].pt(t)||prev||PTR_OFF; }
+  else {
+    const cur=PTR_STOPS[i];
+    if(t<cur.t-cur.d){ pos=prev||PTR_OFF; }                      /* 尚未起步：停在上一个落点 */
+    else {
+      const p0=(i>0 && !cur.off && prev)?prev:PTR_OFF;           /* cur.off：新场景第一拍，从画面右下角外滑入 */
+      const p1=cur.pt(t)||p0, k=eIO(clamp((t-(cur.t-cur.d))/cur.d,0,1));
+      pos=[p0[0]+(p1[0]-p0[0])*k, p0[1]+(p1[1]-p0[1])*k];
+    }
+  }
+  let pk=0;
+  for(const tt of PTR_PRESS){ if(t>=tt-0.05 && t<tt+0.16) pk=Math.max(pk, Math.min(eOut(S(t,tt-0.05,tt)), 1-eOut(S(t,tt+0.02,tt+0.16)))); }
+  ptrEl.style.transform=`translate(${(pos[0]-5).toFixed(1)}px,${(pos[1]-4).toFixed(1)}px) scale(${(1-0.08*pk).toFixed(3)})`;
+  ptrEl.style.opacity=op.toFixed(3);
+  window.__PTR={x:+pos[0].toFixed(1),y:+pos[1].toFixed(1),pk:+pk.toFixed(2),op:+op.toFixed(3)};
+}
+
+/* ---------- 小工具 ---------- */
+function setDis(el,on){ if(on){ if(!el.disabled) el.disabled=true; } else if(el.disabled) el.disabled=false; }
+function setTxt(el,v){ if(el.textContent!==v) el.textContent=v; }
+function setProg(o,exp,barPct,cls,t){
+  o.prog.style.paddingTop=(12*exp).toFixed(1)+'px';       /* 上 12px 安全留白，随 exp 从 0 展开 */
+  o.prog.style.paddingBottom=(6*exp).toFixed(1)+'px';
+  o.prog.style.height=(o.h*exp).toFixed(1)+'px';
+  o.prog.style.opacity=(exp>0?Math.min(1,exp*1.8):0).toFixed(3);
+  const cn='prog'+(cls.merge?' merge':'')+(cls.done?' done':'');
+  if(o.prog.className!==cn) o.prog.className=cn;
+  o.bar.style.width=barPct.toFixed(1)+'%';
+  if(cls.merge){ o.prog.style.setProperty('--pw',barPct.toFixed(1)+'%'); o.prog.style.setProperty('--bp',((t*40)%28).toFixed(1)+'px'); }
+}
+
+let lastCnt=-1;
+function setTime(t){
+  /* ================= 相机（只作用在 430×932 圆角卡片上：小幅、慢速、不晃） ================= */
+  const c0=camAt(t), c1=camAt(Math.max(0,t-0.016));
+  const cs0=c0[0], ctx0=c0[1], cty0=c0[2], cry0=c0[3], crx0=c0[4], crz0=c0[5];
+  const vT=Math.abs(cty0-c1[2])/0.016, vS=Math.abs(cs0-c1[0])/0.016, vR=(Math.abs(cry0-c1[3])+Math.abs(crx0-c1[4])+Math.abs(crz0-c1[5]))/0.016;
+  let blur=Math.min(3.0, vT/320 + vS*1.8 + vR*0.030);
+  const FOLD_T=19.41, SLIDE_T=27.05;
+  const kIn=eOut(S(t,1.72,2.45)), kHand=eIO(S(t,3.62,4.02)), kGrow=eIO(S(t,5.86,6.46)), kExit=eIO(S(t,32.90,33.42));
+  /* 收尾：32.90–33.42 卡片整张向下推离舞台（卡顶 2130 → 2830，全程在 33.3 前出画），32.98–33.26 淡出、33.30 起 visibility:hidden ⇒ 33.3 之后舞台无卡片像素 */
+  const exitOp=1-eOut(S(t,32.98,33.26));
+
+  /* 卡片高度：紧凑态 H0（实测 hint 底 + 24，四个圆角完整）→ 5.86–6.46「解析」后长到 932 */
+  const Ht=H0+(932-H0)*kGrow;
+  winEl.style.height=Ht.toFixed(1)+'px';
+  appEl.style.height=Ht.toFixed(1)+'px';
+  pg.style.minHeight=(t>=5.86?'932px':'');
+
+  let ry=cry0, rx=crx0, rz=crz0, dx=ctx0, sc=cs0*(1+0.03*kExit);
+  const S0=CS*sc;
+  /* 期望卡顶（stage px）：画外 2500 →（1.72–2.45）紧凑位 704 →（3.62–4.02）小幅归位 700 →（5.86–6.46）展开滑到 230 → 退场 */
+  const topDes=2500-(2500-704)*kIn-4*kHand-(700-230)*kGrow+2600*kExit;
+  const dy=cty0+topDes-(1036-466*S0);
+  camEl.style.transform=`translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg) rotateZ(${rz.toFixed(2)}deg) scale(${S0.toFixed(4)})`;
+  camEl.style.filter=blur>0.30?`blur(${Math.min(3,blur).toFixed(2)}px)`:'none';
+  camEl.style.opacity=exitOp<0.999?exitOp.toFixed(3):'';
+  camEl.style.visibility=t>=33.30?'hidden':'visible';
+  /* 卡片柔影随偏航/俯仰轻微偏移；地面椭圆投影随偏航左右滑 */
+  const shK=1-kExit;                                      /* 退场时阴影同步收掉，避免卡片出画后还留一片灰影 */
+  winEl.style.boxShadow=shK<0.02?'none':`${(8-ry*3).toFixed(1)}px ${(90+Math.abs(rx)*8).toFixed(0)}px 150px -60px rgba(18,18,28,${(0.42*shK).toFixed(3)}), ${(4-ry*1.5).toFixed(1)}px ${(40+Math.abs(rx)*4).toFixed(0)}px 76px -44px rgba(18,18,28,${(0.30*shK).toFixed(3)}), 0 10px 24px -14px rgba(18,18,28,${(0.16*shK).toFixed(3)})`;
+  gsEl.style.top=(Ht-36).toFixed(1)+'px';
+  gsEl.style.transform=`translate3d(${(ry*16).toFixed(1)}px,${(Math.abs(rx)*6).toFixed(1)}px,0) scale(${(1+Math.abs(rx)*0.02).toFixed(3)},${(1-Math.abs(rx)*0.01).toFixed(3)})`;
+  gsEl.style.opacity=(shK*(0.55+0.25*Math.min(1,Math.abs(ry)/4))).toFixed(3);
+  /* 背景纸面：极轻反向视差 */
+  bgEl.style.transform=`translate3d(${(-ry*6).toFixed(1)}px,${(-(cty0)*0.25).toFixed(1)}px,0) scale(1.05)`;
+  /* 换章：卡内换页（旧页在卡片内滑出淡出 → 新页滑入），0.5s，opacity ≥0.60，blur ≤1.5px */
+  let pgX=0, pgY=0, pgOp=1, pgBl=0;
+  if(t>=19.16 && t<FOLD_T){ const e=eIO(S(t,19.16,FOLD_T)); pgX=-190*e; pgOp=1-0.40*e; pgBl=1.5*e; }
+  else if(t>=FOLD_T && t<19.66){ const k=eOut(S(t,FOLD_T,19.66)); pgX=190*(1-k); pgOp=0.60+0.40*Math.min(1,S(t,FOLD_T,FOLD_T+0.12)); pgBl=1.5*(1-k); }
+  if(t>=26.80 && t<SLIDE_T){ const e=eIO(S(t,26.80,SLIDE_T)); pgY=-190*e; pgOp=1-0.40*e; pgBl=1.5*e; }
+  else if(t>=SLIDE_T && t<27.30){ const k=eOut(S(t,SLIDE_T,27.30)); pgY=190*(1-k); pgOp=0.60+0.40*Math.min(1,S(t,SLIDE_T,SLIDE_T+0.12)); pgBl=1.5*(1-k); }
+  appEl.style.transform=(pgX||pgY)?`translate3d(${pgX.toFixed(1)}px,${pgY.toFixed(1)}px,0)`:'';
+  appEl.style.opacity=pgOp<0.999?pgOp.toFixed(3):'';
+  appEl.style.filter=pgBl>0.05?`blur(${pgBl.toFixed(2)}px)`:'';
+
+  /* ================= 片头 logo ================= */
+  const lx=eIO(S(t,1.18,1.50));
+  const lo=$('#logoOpen');
+  lo.style.opacity=(S(t,0.02,0.32)*(1-lx)).toFixed(3);
+  const p0=eOut4(S(t,0.06,0.52)), p0b=eOut4(S(t,0.14,0.58));
+  const om=$('#oMark'); om.style.transform=`translateY(${((1-p0)*32-lx*36).toFixed(1)}px) scale(${((0.90+0.10*p0)*(1+0.03*lx)).toFixed(4)}) rotateY(${((1-p0)*-34).toFixed(1)}deg)`;
+  const ow=$('#oWord'); ow.style.opacity=p0b.toFixed(3);
+  ow.style.transform=`translateY(${((1-p0b)*28-lx*36).toFixed(1)}px)`;
+
+  /* ================= 标题 ================= */
+  const p1=eOut4(S(t,1.46,1.88)), p2=eOut4(S(t,1.56,1.98));
+  const q1=eIO(S(t,3.38,3.78));
+  $('#h1a').style.transform=`translateY(${((1-p1)*112-q1*108).toFixed(1)}%)`;
+  $('#h1b').style.transform=`translateY(${((1-p2)*112-q1*108).toFixed(1)}%)`;
+  const sub=$('#sub1');
+  sub.style.opacity=(eOut(S(t,1.90,2.24))*(1-q1)).toFixed(3);
+  sub.style.transform=`translateY(${(-q1*20).toFixed(1)}px)`;
+  const hn=$('#hnote'); const phn=eOut(S(t,2.32,2.68));
+  hn.style.opacity=(phn*(1-q1)).toFixed(3); hn.style.transform=`translateY(${((1-phn)*16).toFixed(1)}px)`;
+
+  /* ================= 章节与内部滚动（#page translateY） ================= */
+  const ch = t<FOLD_T ? 'A' : (t<27.08 ? 'X' : 'Y');
+  let scroll = 0;
+  if(ch==='A') scroll = scrA*(eIO(S(t,6.50,7.10))-eIO(S(t,15.96,16.40)));
+  else if(ch==='X') scroll = scrX;
+  else scroll = scrY;
+  scroll=Math.max(0,scroll); curScroll=scroll;
+  pg.style.transform=`translateY(${(-scroll).toFixed(1)}px)`;
+  /* 滚动区上下柔和渐隐 12px：只在内容确实被裁切 / 有滚动时出现 */
+  const rest=pg.offsetHeight-scroll-Ht;
+  const mtK=eOut(clamp((scroll-4)/30,0,1)), mbK=eOut(clamp((rest-16)/36,0,1));
+  paneEl.style.setProperty('--mt',(12*mtK).toFixed(1)+'px');
+  paneEl.style.setProperty('--mb',(12*mbK).toFixed(1)+'px');
+
+  const act = ch==='A'?rA : ch==='X'?rX : rY;
+  if(act.nextSibling!==recent) wrapEl.insertBefore(recent, act.nextSibling);
+
+  const isHome = ch==='A' && t<5.78;
+  const dA=(ch==='A'&&!isHome)?'block':'none', dX=ch==='X'?'block':'none', dY=ch==='Y'?'block':'none';
+  if(rA.style.display!==dA) rA.style.display=dA;
+  if(rX.style.display!==dX) rX.style.display=dX;
+  if(rY.style.display!==dY) rY.style.display=dY;
+  const dR=(ch==='A'&&t<5.86)?'none':'block';
+  if(recent.style.display!==dR) recent.style.display=dR;
+  /* footer：紧凑态不占高（隐藏），展开时 5.94–6.34 淡入 */
+  { const fd=t<5.86?'none':''; if(footEl.style.display!==fd) footEl.style.display=fd; }
+  footEl.style.opacity=(t<6.34?eOut(S(t,5.94,6.34)):1).toFixed(3);
+  const pRise=eOut(S(t,5.84,6.24));                       /* 05.84–06.24 结果卡淡入上浮（与窗口长高同步） */
+  rA.style.opacity=(ch==='A'?pRise:1).toFixed(3);
+  rA.style.transform=`translateY(${((1-pRise)*14).toFixed(1)}px)`;
+  recent.style.opacity=(ch==='A'?eOut(S(t,6.55,6.90)):1).toFixed(3);
+
+  /* ================= 01 粘贴：聚焦 / 逐字打字 / 光标 ================= */
+  const fo = t>=4.06 && t<5.56;
+  if(boxEl.classList.contains('fo')!==fo) boxEl.classList.toggle('fo',fo);
+  const nt=Math.round(clamp((t-4.34)/(5.22-4.34),0,1)*LINK.length);
+  setTxt(tvalEl, LINK.slice(0,nt));                      /* 文本走正常文档流，光标是紧跟其后的 inline-block */
+  if(phEl.style.opacity!==(nt===0?'1':'0')) phEl.style.opacity=nt===0?'1':'0';
+  const typing = t>=4.34 && t<=5.24;
+  const blink = ((t-4.06)%0.55)<0.34;                    /* 0.55s 闪烁 */
+  caretEl.style.opacity=(t>=4.06 && t<5.48 && (typing||blink))?'1':'0';
+
+  /* ================= 03 只要声音 ================= */
+  const aShown=t>=8.72, aMerge=t>=10.88&&t<11.96, aDone=t>=11.96;
+  const aP=clamp(46*S(t,8.72,9.80)+46*S(t,9.80,10.88),0,92);
+  const aExp=aShown?eOut(S(t,8.72,8.90)):0;
+  setProg(PG.A, aExp, aDone?100:(aMerge?100:aP), {merge:aMerge,done:aDone}, t);
+  setTxt(ptxtA, aDone?'音频已保存 · 2.3 MB' : aMerge?'转换成 MP3…' : '下载源视频（用于提取音频） · 3.2 MB/s');
+  setTxt(ppctA, aDone?'100%' : aMerge?'':Math.round(aP)+'%');
+  const aTxtK=ss(clamp((t-(8.72+0.16*0.33))/0.12,0,1));            /* 高度展开到 70% 后文字才 0.12s 淡入，不出现半截字 */
+  const aDip=(dip(t,[10.88,11.96],0.085)*aTxtK).toFixed(3);
+  ptxtA.style.opacity=aDip; ppctA.style.opacity=aDip;
+  const aRun=t>=8.72&&t<11.96;
+  setTxt(audioGoTxtA, t<8.78?'提取音频 MP3' : t<11.96?'提取中…' : '再次保存 MP3');
+  audioGoTxtA.style.opacity=dip(t,[8.78,11.96],0.085).toFixed(3);
+  setDis(audioGoA,aRun); setDis(chipsA[0],aRun); setDis(chipsA[1],aRun);
+
+  /* ================= 04 封面大图模态（从海报位置放大出来 + Z 抬升） ================= */
+  const lbOn=t>=13.70&&t<16.44;
+  if(lbEl.style.display!==(lbOn?'flex':'none')) lbEl.style.display=lbOn?'flex':'none';
+  if(lbOn){
+    const oIn=eOut4(S(t,13.70,14.04)), cOut=eIO(S(t,16.22,16.44));
+    lbEl.style.opacity=(S(t,13.70,13.84)*(1-S(t,16.22,16.42))).toFixed(3);
+    const st=posterDy*((1-oIn)*(1-cOut)+cOut*0.95);
+    const sk=(0.56+0.44*oIn)*(1-0.42*cOut);
+    const lift=oIn*(1-cOut);
+    lbStage.style.transform=`translate3d(0,${st.toFixed(1)}px,${(70*lift).toFixed(1)}px) scale(${sk.toFixed(4)})`;
+    const sb=eOut(S(t,14.70,14.86));
+    const shA=(0.50+0.16*lift).toFixed(2), shPx=(30+14*lift).toFixed(0), shBl=(90+30*lift).toFixed(0);
+    lbA.style.opacity=(1-sb).toFixed(3); lbA.style.transform=`translate(-50%,-50%) scale(${(1-0.05*sb).toFixed(3)})`;
+    lbB.style.opacity=sb.toFixed(3);    lbB.style.transform=`translate(-50%,-50%) scale(${(0.94+0.06*sb).toFixed(3)})`;
+    lbA.style.boxShadow=`0 ${shPx}px ${shBl}px rgba(0,0,0,${shA})`;
+    lbB.style.boxShadow=`0 ${shPx}px ${shBl}px rgba(0,0,0,${shA})`;
+    lbSzs[0].classList.toggle('on', t<14.70); lbSzs[1].classList.toggle('on', t>=14.70);
+  }
+
+  /* ================= 05 深色：整屏入夜（16.90–17.95 软边径向展开，以主题键为圆心）；19.16 起随横向推移退回浅色 ================= */
+  const NW0=16.90, NW1=17.95, RMAX=1700, FE=20;
+  const wipe=S(t,NW0,NW1);
+  const nightIn=t>=NW0 && t<NW1, nightStable=t>=NW1 && t<19.16, nightOut=t>=19.16 && t<19.30;
+  const nightOn=t>=NW0 && t<19.30;
+  const darkApp=t>=NW1 && t<19.26;                      /* 界面本体深色到 19.26（推移中翻回浅色，避免在一帧上闪） */
+  const darkNow=nightOn || darkApp;
+  { const th=darkApp?'dark':'light';
+    if(app.dataset.theme!==th) app.dataset.theme=th;
+    themeBtn.dataset.mode=darkApp?'dark':'light';
+    winEl.style.background=darkApp?'#0F1013':'#F4F2ED';
+  }
+  if(nightIn){
+    const vr=vpEl.getBoundingClientRect(), kk=vr.width/1080;
+    const tr=themeBtn.getBoundingClientRect();
+    const cx=(tr.left+tr.width/2-vr.left)/kk, cy=(tr.top+tr.height/2-vr.top)/kk;
+    const R=Math.max(0.5, eIO(wipe)*RMAX);
+    const m=`radial-gradient(circle at ${cx.toFixed(1)}px ${cy.toFixed(1)}px, rgba(0,0,0,1) 0px, rgba(0,0,0,1) ${Math.max(0,R-FE).toFixed(1)}px, rgba(0,0,0,0) ${(R+FE).toFixed(1)}px, rgba(0,0,0,0) 3400px)`;
+    nightEl.style.display='block'; nightEl.style.opacity='1'; nightEl.style.webkitMaskImage=m; nightEl.style.maskImage=m;
+    txtDEl.style.display='block'; txtDEl.style.webkitMaskImage=m; txtDEl.style.maskImage=m;
+    dWrap.style.display='block';
+    const rw=R/S0, fw=FE/S0;                       /* 屏幕半径 → 卡片内 CSS 半径（克隆层在 #win 内，随卡 1.73× 放大） */
+    const dm=`radial-gradient(circle at ${tbtnCx.toFixed(1)}px ${tbtnCy.toFixed(1)}px, rgba(0,0,0,1) 0px, rgba(0,0,0,1) ${Math.max(0,rw-fw).toFixed(1)}px, rgba(0,0,0,0) ${(rw+fw).toFixed(1)}px, rgba(0,0,0,0) 4400px)`;
+    dWrap.style.webkitMaskImage=dm; dWrap.style.maskImage=dm;
+  } else if(nightStable){
+    nightEl.style.display='block'; nightEl.style.opacity='1'; nightEl.style.webkitMaskImage='none'; nightEl.style.maskImage='none';
+    txtDEl.style.display='block'; txtDEl.style.webkitMaskImage='none'; txtDEl.style.maskImage='none';
+    dWrap.style.display='none';
+  } else if(nightOut){
+    nightEl.style.display='block'; nightEl.style.opacity=(1-eOut(S(t,19.16,19.30))).toFixed(3); nightEl.style.webkitMaskImage='none'; nightEl.style.maskImage='none';
+    if(t<19.18){ txtDEl.style.display='block'; txtDEl.style.webkitMaskImage='none'; txtDEl.style.maskImage='none'; } else txtDEl.style.display='none';
+    dWrap.style.display='none';
+  } else {
+    nightEl.style.display='none'; nightEl.style.opacity='0';
+    txtDEl.style.display='none';
+    dWrap.style.display='none';
+  }
+
+  /* ================= 06 X 多图帖（第 2 张卡转 GIF → 依次点亮 → 分享气泡） ================= */
+  const xRun=t>=21.06&&t<23.22, xDone=t>=23.22, xMerge=t>=22.14&&t<23.22;
+  const xExp=t>=21.06?eOut(S(t,21.06,21.22)):0;
+  const xP=clamp(46*S(t,21.06,22.14)+54*S(t,22.14,23.22),0,100);
+  const xEta=Math.max(0,Math.round(22-11*(Math.min(xP,46)/46)));
+  setProg(PG.X, xExp, xDone?100:xP, {merge:false,done:xDone}, t);
+  setTxt(xM1txt, xDone?'GIF 已生成 · 8.4 MB' : xMerge?'生成 GIF…（转码中）' : '下载原视频（用于转 GIF） · 3.0 MB/s');
+  setTxt(xM1pct, xDone?'100%' : xMerge?Math.round(xP)+'%' : Math.round(xP)+'% · 剩 0:'+String(xEta).padStart(2,'0'));
+  const xTxtK=ss(clamp((t-(21.06+0.16*0.33))/0.12,0,1));
+  const xDip=(dip(t,[22.14,23.22],0.085)*xTxtK).toFixed(3);
+  xM1txt.style.opacity=xDip; xM1pct.style.opacity=xDip;
+  setTxt(xGifLbl, t<21.12?'生成 GIF' : t<23.22?'生成中…' : '再次保存 GIF');
+  xGifLbl.style.opacity=dip(t,[21.12,23.22],0.085).toFixed(3);
+  setDis(xGif1,xRun); setDis(xVideo1,xRun);
+  xM1chips.forEach(c=>setDis(c,xRun));
+  [xShare1,xReveal1].forEach(el=>{ if(xDone){ if(el.disabled) el.disabled=false; } else if(!el.disabled) el.disabled=true; });
+  /* 分享：23.96 按下（缩放+涟漪由 PRESS 表负责）→ 24.02 气泡弹出 0.16s → 保持到 26.52 → 26.52–26.72 收起 */
+  const shareAct=t>=23.96&&t<26.72;
+  if(xShare1.classList.contains('act')!==shareAct) xShare1.classList.toggle('act', shareAct);
+  const bubIn=eOut(S(t,24.02,24.18))*(1-eIO(S(t,26.52,26.72)));
+  const bPad=(xM1PadB+54*bubIn).toFixed(1)+'px';
+  if(xM1.style.paddingBottom!==bPad) xM1.style.paddingBottom=bPad;      /* 气泡只压在自己卡片的临时留白区，不遮芯片 */
+  if(t>=24.02 && t<26.72){
+    const fi=eOut(S(t,24.02,24.18)), fo=eIO(S(t,26.52,26.72));
+    xShareFlash.style.opacity=(fi*(1-fo)).toFixed(3);
+    xShareFlash.style.transform=`translateY(${((1-fi)*6-3*fo).toFixed(2)}px) scale(${(0.92+0.08*fi).toFixed(3)})`;
+  } else if(xShareFlash.style.opacity!=='0'){ xShareFlash.style.opacity='0'; }
+
+  /* ================= 07 清晰度 + 本机合并 ================= */
+  const ySel = t>=28.06 ? 1 : 2;
+  qchipsY.forEach((c,i)=>{ const on=i===ySel; if(c.classList.contains('on')!==on) c.classList.toggle('on',on); });
+  setTxt(ytGoTxt, t<28.16?'下载 1080P' : t<28.90?'下载 1440P' : t<32.04?'下载中…' : '再次保存到本机');
+  ytGoTxt.style.opacity=dip(t,[28.16,28.90,32.04],0.085).toFixed(3);
+  const yRun=t>=28.86&&t<32.04, yDone=t>=32.04, yMerge=t>=31.06&&t<32.04;
+  setDis(ytGo,yRun); setDis(audioGoY,yRun); qchipsY.forEach(c=>setDis(c,yRun)); achipsY.forEach(c=>setDis(c,yRun));
+  const yExp=t>=28.86?eOut(S(t,28.86,29.02)):0;
+  const yP=clamp(38*S(t,28.86,29.96)+25*S(t,29.96,31.06)+36.5*S(t,31.06,32.04),0,99.5);
+  const yPh = t<29.96?0 : t<31.06?1 : 2;
+  const e1=Math.max(0,Math.round(26-10*(Math.min(yP,38)/38))), e2=Math.max(0,Math.round(12-7*((yP-38)/25)));
+  setTxt(ptxtY, yDone?'已合并完成 · 155.9 MB' : yMerge?'合并画面与声音…' : yPh===0?'下载视频轨 · 3.3 MB/s' : '下载音频轨 · 1.2 MB/s');
+  setTxt(ppctY, yDone?'100%' : yMerge?'' : Math.round(yP)+'% · 剩 0:'+String(yPh===0?e1:e2).padStart(2,'0'));
+  const yTxtK=ss(clamp((t-(28.86+0.16*0.33))/0.12,0,1));
+  const yDip=(dip(t,[29.96,31.06,32.04],0.085)*yTxtK).toFixed(3);
+  ptxtY.style.opacity=yDip; ppctY.style.opacity=yDip;
+  setProg(PG.Y, yExp, yDone?100:yP, {merge:yMerge,done:yDone}, t);
+
+  /* ================= 高亮框 ================= */
+  const sp=spotEval(SP,t);
+  if(sp){
+    spotEl.style.left=(sp[0]*K).toFixed(1)+'px'; spotEl.style.top=(sp[1]*K).toFixed(1)+'px';
+    spotEl.style.width=(sp[2]*K).toFixed(1)+'px'; spotEl.style.height=(sp[3]*K).toFixed(1)+'px';
+    spotEl.style.borderRadius=(sp[5]*K).toFixed(1)+'px'; spotEl.style.opacity=sp[4].toFixed(3);
+  } else spotEl.style.opacity='0';
+  spotEl.classList.toggle('dk', darkNow);
+  const sl=spotEval(SPL,t);
+  if(sl){
+    spotLEl.style.left=(sl[0]*K).toFixed(1)+'px'; spotLEl.style.top=(sl[1]*K).toFixed(1)+'px';
+    spotLEl.style.width=(sl[2]*K).toFixed(1)+'px'; spotLEl.style.height=(sl[3]*K).toFixed(1)+'px';
+    spotLEl.style.borderRadius=(sl[5]*K).toFixed(1)+'px'; spotLEl.style.opacity=sl[4].toFixed(3);
+  } else spotLEl.style.opacity='0';
+
+  /* ================= 近身注解 #call + 指针 #ptr ================= */
+  callEval(t);
+  ptrEval(t);
+
+  /* ================= 点击：按下 0.96 缩放 + DOM 涟漪（位置按当时排版实时取） ================= */
+  PRESS.forEach(p=>{
+    const tt=p[0], el=p[1], rip=p[3]; if(!rip) return;
+    const pk=Math.min(eOut(S(t,tt-0.05,tt)), 1-eOut(S(t,tt+0.02,tt+0.16)));
+    if(pk>0.001){ const tf=`scale(${(1-0.04*pk).toFixed(4)})`; if(el.style.transform!==tf) el.style.transform=tf; }
+    else if(el.style.transform) el.style.transform='';
+    const u=(t-tt)/0.34;
+    if(t>=tt && t<tt+0.34){
+      const o=offTo(el), hh=offTo(p[4]);                       /* 涟漪在按钮所在卡片内、以按钮中心为圆心 */
+      const bw=el.offsetWidth, bh=el.offsetHeight, dd=Math.min(Math.min(bw,bh)*0.94,44);   /* 涟漪缩小：最大半径 44×1.9/2 = 41.8px ≤ 42px */
+      rip.style.width=dd.toFixed(1)+'px'; rip.style.height=dd.toFixed(1)+'px';
+      rip.style.left=(o[0]-hh[0]+bw/2-dd/2).toFixed(1)+'px'; rip.style.top=(o[1]-hh[1]+bh/2-dd/2).toFixed(1)+'px';
+      rip.style.background=darkNow?'rgba(255,255,255,.12)':'rgba(22,23,27,.12)';
+      rip.style.opacity=((1-u)).toFixed(3); rip.style.transform=`scale(${(0.5+u*1.4).toFixed(3)})`;
+    }
+    else if(rip.style.opacity!=='0') rip.style.opacity='0';
+  });
+
+  /* ================= X 完成后的“依次点亮”：再次保存 GIF → 分享 → 文件夹（23.22 / 23.34 / 23.46，缩放 0.94→1，透明度 0.45→1） ================= */
+  if(t>=23.22 && t<27.06){
+    const pkShare=Math.min(eOut(S(t,23.91,23.96)), 1-eOut(S(t,23.98,24.12)));
+    [xGif1,xShare1,xReveal1].forEach((el,i)=>{
+      const a=23.22+i*0.12, p=eOut(S(t,a,a+0.32));
+      const pr=(el===xShare1)?(1-0.04*pkShare):1;
+      el.style.opacity=(0.45+0.55*p).toFixed(3);
+      el.style.transform=`scale(${((0.94+0.06*p)*pr).toFixed(4)})`;
+    });
+  } else {
+    [xGif1,xShare1,xReveal1].forEach(el=>{ if(el.style.opacity){ el.style.opacity=''; el.style.transform=''; } });
+  }
+
+  /* ================= 分步说明 ================= */
+  const cap=(sel,a,b,c,d)=>{ const e=$(sel); const pin=eOut4(S(t,a,b)), pout=eIO(S(t,c,d));
+    e.style.opacity=(pin*(1-pout)).toFixed(3); e.style.transform=`translateY(${((1-eOut(S(t,a,b)))*22).toFixed(1)}px)`; };
+  cap('#c1',3.84,4.14,5.60,5.86); cap('#c2',5.92,6.22,7.68,7.94);
+  cap('#c3',7.98,8.28,13.16,13.42); cap('#c4',13.48,13.78,16.26,16.52);
+  cap('#c5',16.58,16.88,18.94,19.20); cap('#c6',19.80,20.10,26.44,26.72);
+  cap('#c7',27.42,27.72,32.90,33.18);
+
+  /* ================= 卖点（v1.7 能力墙） ================= */
+  const out6=eIO(S(t,36.36,36.60));
+  const f6=$('#f6'); f6.style.opacity=(S(t,33.60,33.80)*(1-out6)).toFixed(3);
+  f6.style.transform=`translateY(${(-out6*44).toFixed(1)}px) rotateX(${(out6*7).toFixed(2)}deg)`;
+  $('#f6e').style.opacity=eOut(S(t,33.66,33.92)).toFixed(3);
+  const h6=eOut4(S(t,33.72,34.10));
+  $('#f6h1').style.transform=`translateY(${((1-h6)*112).toFixed(1)}%)`;
+  const t6=eOut(S(t,33.92,34.20));
+  $('#f6t').style.opacity=t6.toFixed(3); $('#f6t').style.transform=`translateY(${((1-t6)*18).toFixed(1)}px)`;
+  document.querySelectorAll('#f6 .fcell').forEach((el,i)=>{
+    const a=33.96+i*0.085;
+    const p=eOut(S(t,a,a+0.34));
+    el.style.opacity=p.toFixed(3);
+    el.style.transform=`translateY(${((1-p)*26).toFixed(1)}px) rotateX(${((1-p)*14).toFixed(1)}deg)`;
+  });
+  $('#tick').style.opacity=eOut(S(t,34.08,34.38)).toFixed(3);
+  if(tickW>0){ const off=(((Math.max(0,t-33.60))*82)%tickW); tickIn.style.transform=`translateX(${(-off).toFixed(1)}px)`; }
+  $('#f6note').style.opacity=eOut(S(t,34.94,35.28)).toFixed(3);
+
+  /* ================= 开始 ================= */
+  const out7=eIO(S(t,39.46,39.70));
+  [['#s7a',36.66],['#s7b',36.78],['#s7c',36.90]].forEach(([sel,a])=>{
+    const p=eOut4(S(t,a,a+0.40));
+    $(sel).style.transform=`translateY(${((1-p)*112-out7*108).toFixed(1)}%)`;
+  });
+  const f7=(sel,a)=>{ const e=$(sel); const p=eOut(S(t,a,a+0.34)); e.style.opacity=(p*(1-out7)).toFixed(3); e.style.transform=`translateY(${((1-p)*20).toFixed(1)}px)`; };
+  f7('#s7sub',37.16); f7('#addr',37.36); f7('#s7note',37.58);
+  addrTxtEl.style.transform=`translateY(${((1-eOut4(S(t,37.36,37.71)))*112).toFixed(1)}%)`;
+  endWrapEl.style.transform=`scale(${(1+0.02*eIO(S(t,38.80,39.70))).toFixed(4)})`;
+
+  /* ================= 片尾 logo ================= */
+  const pA=eOut4(S(t,39.72,40.32)), pB=eOut4(S(t,39.82,40.38));
+  $('#logoEnd').style.opacity=S(t,39.72,40.06).toFixed(3);
+  const holdK=eOut(S(t,40.38,42.90));
+  $('#logoEnd').style.transform=`scale(${(1+0.014*holdK).toFixed(4)})`;
+  const em=$('#eMark'); em.style.transform=`translateY(${((1-pA)*34).toFixed(1)}px) scale(${(0.90+0.10*pA).toFixed(4)}) rotateY(${((1-pA)*-34).toFixed(1)}deg)`;
+  const ew=$('#eWord'); ew.style.opacity=pB.toFixed(3); ew.style.transform=`translateY(${((1-pB)*30).toFixed(1)}px)`;
+
+  /* 深色文字层：与浅色层同一圆心/软边遮罩，逐帧镜像内联样式 */
+  if(txtDEl.style.display!=='none'){
+    txtDEl.style.transform=txtEl.style.transform;
+    const ta=txtEl.children, tb=txtDEl.children;
+    for(let i=0;i<ta.length;i++) tb[i].style.cssText=ta[i].style.cssText;
+  }
+
+  window.__t=t;
+}
+window.setTime=setTime; window.DUR=DUR;
+
+/* ---------- 启动：等字体 → 定格“深色前”状态克隆深色层 → 回到 0 秒 ---------- */
+const isRender=new URLSearchParams(location.search).has('render');
+const aud=document.getElementById('aud');
+let booted=false, previewStarted=false;
+function boot(){
+  if(booted) return; booted=true;
+  try{ boot1(); }catch(e){ window.__ERR=String(e&&e.stack||e); }
+}
+function boot1(){
+  measureTicker();
+  setTime(0);                    /* 初始内联状态（进度区高度 0 等） */
+  measure();                     /* 量真实排版 */
+  setTime(16.86);                /* 定格在“即将切深色”的静态状态 */
+  const cl=app.cloneNode(true);  /* 同一套 DOM 的深色克隆层（克隆保留 textarea 当前值） */
+  cl.removeAttribute('id'); cl.setAttribute('data-theme','dark');
+  const tbc=cl.querySelector('.theme-btn'); if(tbc) tbc.dataset.mode='dark';
+  dWrap.appendChild(cl);
+  txtDEl.innerHTML=txtEl.innerHTML; txtDEl.className='dk';
+  setTime(0);
+  if(isRender){
+    document.body.classList.add('render');
+    const m=location.hash.match(/t=([\d.]+)/); setTime(m?parseFloat(m[1]):0);
+    window.__READY=true;
+  } else startPreview();
+}
+
+/* ---------- 预演播放器（含配乐同步） ---------- */
+function startPreview(){
+  if(previewStarted) return; previewStarted=true;
+  function fit(){
+    const h=window.innerHeight-64, w=window.innerWidth;
+    const s=Math.min(w/1080, h/1920);
+    $('#viewport').style.transform=`scale(${s})`;
+    document.body.style.paddingTop=Math.max(0,(h-1920*s)/2)+'px';
+  }
+  fit(); window.addEventListener('resize',fit);
+  let t=0, playing=true, audioOn=false, last=performance.now();
+  const se=$('#se'), tc=$('#tc'), pp=$('#pp'), snd=$('#snd');
+  const stamp=t=>{ const s=Math.floor(t), d=Math.floor((t-s)*10); return String(s).padStart(2,'0')+'.'+d; };
+  function unlock(){
+    if(audioOn) return; audioOn=true; snd.textContent='声音已开启';
+    try{ aud.currentTime=t; if(playing) aud.play().catch(()=>{}); }catch(e){}
+  }
+  snd.addEventListener('click',unlock);
+  window.addEventListener('pointerdown',e=>{ if(e.target!==snd) unlock(); },{once:true});
+  window.addEventListener('keydown',()=>unlock(),{once:true});
+  function loop(now){
+    const dt=Math.min(0.1,(now-last)/1000); last=now;
+    if(playing){ t+=dt; if(t>=DUR){ t=0; if(audioOn){ aud.currentTime=0; } } }
+    setTime(t); se.value=Math.round(t*100); tc.textContent=stamp(t)+' / '+DUR.toFixed(1);
+    if(audioOn){
+      if(playing){ if(aud.paused) aud.play().catch(()=>{}); if(Math.abs(aud.currentTime-t)>0.14) aud.currentTime=t; }
+      else if(!aud.paused) aud.pause();
+    }
+    requestAnimationFrame(loop);
+  }
+  se.addEventListener('input',()=>{ t=+se.value/100; setTime(t); if(audioOn) aud.currentTime=t; });
+  pp.addEventListener('click',()=>{ playing=!playing; if(playing) unlock(); pp.textContent=playing?'暂停':'播放'; if(!playing&&audioOn) aud.pause(); });
+  $('#rs').addEventListener('click',()=>{ t=0; setTime(0); if(audioOn){ aud.pause(); aud.currentTime=0; if(playing) aud.play().catch(()=>{}); } });
+  window.addEventListener('keydown',e=>{
+    if(e.code==='Space'){ e.preventDefault(); pp.click(); }
+    if(e.code==='ArrowLeft'||e.code==='ArrowRight'){ e.preventDefault(); playing=false; pp.textContent='播放'; t=clamp(t+(e.code==='ArrowRight'?1:-1)*(e.shiftKey?1:0.1),0,DUR); setTime(t); if(audioOn){ aud.pause(); aud.currentTime=t; } }
+  });
+  requestAnimationFrame(loop);
+}
+
+if(document.fonts && document.fonts.ready) document.fonts.ready.then(boot, boot); else boot();
+setTimeout(()=>{ if(!booted) boot(); }, 1500);
+</script>
+</body>
+</html>

@@ -1,0 +1,1621 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F4F2ED" id="metaTheme">
+<title>清影 · 本地去水印解析</title>
+<script>
+  /* 尽早确定深浅色，避免刷新时闪一下 */
+  try {
+    var _t = localStorage.getItem('qingying.theme') || 'auto';
+    var _dark = _t === 'dark' || (_t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+    if (_dark) document.documentElement.dataset.theme = 'dark';
+    document.documentElement.dataset.themeMode = _t;
+  } catch (e) {}
+</script>
+<style>
+  :root{
+    --bg:#F4F2ED; --card:#FFFFFF; --ink:#16171B; --ink-2:#3A3C44; --muted:#777A84;
+    --line:rgba(22,23,27,.08); --line-2:rgba(22,23,27,.14);
+    --accent:#FF5A2A; --green:#0E9F6E;
+    --shadow:0 24px 60px -28px rgba(22,23,27,.35), 0 2px 6px rgba(22,23,27,.04);
+    --radius:22px;
+    /* 主题色板（深色模式只换这些变量） */
+    --on-ink:#FFFFFF; --sheet:#FBFAF6; --soft:rgba(255,255,255,.72); --glass:rgba(255,255,255,.6);
+    --surface:#FFFFFF; --chip:#F3F1EC; --chip-2:#ECE9E2; --track:#ECE9E3; --track-2:#F6F4EF;
+    --hover:rgba(22,23,27,.05); --hover-2:rgba(22,23,27,.07);
+    --place:#A3A6AE; --faint:#9A9DA6; --sk1:#ECE9E3; --sk2:#F6F4EF; --dot:#C6C8CE;
+    --err-bg:#FFF1EC; --err-bd:#FFD9CC; --err-fg:#9A3512;
+    --warn-bg:rgba(255,90,42,.075); --warn-fg:#8A3A1C;
+    --ver-bg:rgba(255,90,42,.12); --ver-fg:#C7420E;
+    --accent-soft:rgba(255,90,42,.12);
+    --tab-bg:rgba(22,23,27,.055);
+    --media-bg:#111; --mask:rgba(16,17,22,.52); --thumb-bg:#EEE;
+    --line-strong:rgba(22,23,27,.28); --line-hover:rgba(22,23,27,.32);
+    --ink-shadow:rgba(22,23,27,.8); --ink-shadow2:rgba(22,23,27,.9);
+  }
+  [data-theme="dark"] .mark{background:linear-gradient(140deg,#2B2D34 0%,#2B2D34 45%,var(--accent) 120%)}
+  [data-theme="dark"]{
+    --bg:#0F1013; --card:#17181C; --ink:#F2F1EC; --ink-2:#C7C9D1; --muted:#8B8E99;
+    --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.16);
+    --accent:#FF6B3D; --green:#23B07E;
+    --shadow:0 24px 60px -30px rgba(0,0,0,.75), 0 2px 6px rgba(0,0,0,.3);
+    --on-ink:#101114; --sheet:#16171B; --soft:rgba(255,255,255,.045); --glass:rgba(255,255,255,.06);
+    --surface:#1E2026; --chip:#23252B; --chip-2:#2B2D34; --track:#26282E; --track-2:#30333A;
+    --hover:rgba(255,255,255,.06); --hover-2:rgba(255,255,255,.10);
+    --place:#6C6F79; --faint:#7F828C; --sk1:#22242A; --sk2:#2C2F36; --dot:#4A4D55;
+    --err-bg:rgba(255,90,42,.13); --err-bd:rgba(255,90,42,.32); --err-fg:#FFB7A0;
+    --warn-bg:rgba(255,90,42,.12); --warn-fg:#FFB7A0;
+    --ver-bg:rgba(255,90,42,.2); --ver-fg:#FF9E7C;
+    --accent-soft:rgba(255,90,42,.2);
+    --tab-bg:rgba(255,255,255,.07);
+    --media-bg:#0A0A0C; --mask:rgba(0,0,0,.62); --thumb-bg:#22242A;
+    --line-strong:rgba(255,255,255,.3); --line-hover:rgba(255,255,255,.36);
+    --ink-shadow:rgba(0,0,0,.55); --ink-shadow2:rgba(0,0,0,.6);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(900px 480px at 85% -10%, rgba(255,90,42,.10), transparent 60%),
+      radial-gradient(700px 420px at 0% 0%, rgba(20,159,110,.08), transparent 55%),
+      var(--bg);
+    color:var(--ink);
+    font-family:"SF Pro Display",-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    min-height:100vh;
+  }
+  .wrap{max-width:780px;margin:0 auto;padding:26px 20px 90px}
+
+  /* 顶栏 */
+  .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:44px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:.01em}
+  .mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(140deg,#16171B 0%,#16171B 45%,var(--accent) 120%);position:relative;overflow:hidden}
+  .mark::after{content:"";position:absolute;right:-6px;bottom:-6px;width:16px;height:16px;border-radius:50%;background:var(--accent)}
+  .brand em{font-style:normal;font-weight:500;font-size:12px;color:var(--muted);margin-left:2px;letter-spacing:.06em}
+  .pill{font-size:12px;color:var(--ink-2);border:1px solid var(--line-2);padding:6px 11px;border-radius:999px;background:var(--glass);backdrop-filter:blur(6px)}
+  .top-right{display:flex;align-items:center;gap:10px}
+  .about-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-2);background:var(--glass);backdrop-filter:blur(6px);border-radius:999px;padding:7px 12px;font:inherit;font-size:12.5px;font-weight:600;color:var(--ink-2);cursor:pointer;transition:background .15s,color .15s}
+  .about-btn:hover{background:var(--surface);color:var(--ink)}
+  .about-btn svg{width:14px;height:14px}
+  .theme-btn{width:33px;height:33px;border-radius:50%;border:1px solid var(--line-2);background:var(--glass);color:var(--ink-2);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;transition:background .15s,color .15s}
+  .theme-btn:hover{background:var(--surface);color:var(--ink)}
+  .theme-btn svg{width:15px;height:15px}
+  .theme-btn .i-sun{display:none}
+  .theme-btn[data-mode="dark"] .i-moon{display:none}
+  .theme-btn[data-mode="dark"] .i-sun{display:inline}
+
+  /* 关于清影 */
+  .about-mask{position:fixed;inset:0;background:var(--mask);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;z-index:60;padding:20px}
+  .about-mask.show{display:flex}
+  .about-sheet{position:relative;width:min(560px,100%);max-height:84vh;overflow:auto;background:var(--sheet);border-radius:24px;padding:28px 28px 20px;box-shadow:0 40px 100px rgba(0,0,0,.45);border:1px solid var(--line);animation:aboutin .22s ease;scrollbar-width:none;-ms-overflow-style:none}
+  .about-sheet::-webkit-scrollbar{display:none;width:0;height:0}
+  /* 页面滚动条：细一点、跟主题走（Windows 默认滚动条太粗太亮） */
+  html{scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:999px;border:3px solid transparent;background-clip:padding-box}
+  ::-webkit-scrollbar-thumb:hover{background:var(--muted);border:3px solid transparent;background-clip:padding-box}
+  @keyframes aboutin{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+  .about-close{position:absolute;right:14px;top:14px;width:32px;height:32px;border:0;border-radius:50%;background:var(--hover-2);color:var(--ink-2);font-size:14px;cursor:pointer}
+  .about-close:hover{background:var(--line-2);color:var(--ink)}
+  .about-head{display:flex;align-items:center;gap:13px}
+  .about-mark{width:48px;height:48px;border-radius:15px;flex:none}
+  .about-mark::after{right:-11px;bottom:-11px;width:29px;height:29px}
+  .about-head b{font-size:25px;font-weight:800;letter-spacing:.01em}
+  .about-head em{font-style:normal;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.14em;margin-left:8px}
+  .about-sub{margin:11px 0 15px;font-size:13px;color:var(--ink-2)}
+  .about-meta{display:flex;flex-wrap:wrap;gap:6px 8px;margin-bottom:18px}
+  .about-meta span{font-size:11.5px;color:var(--muted);border:1px solid var(--line);background:var(--soft);border-radius:999px;padding:4px 9px}
+  .about-rule{height:1px;background:var(--line);margin:0 0 16px}
+  .about-h{margin:0 0 12px;font-size:12px;font-weight:650;letter-spacing:.08em;color:var(--muted)}
+  .log{display:flex;flex-direction:column;gap:15px}
+  .logv-h{display:flex;align-items:baseline;gap:8px;margin-bottom:5px}
+  .logv-h b{font-size:13.5px;font-weight:700;color:var(--ink)}
+  .logv-h span{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .logv ul{margin:0;padding-left:17px;display:flex;flex-direction:column;gap:3px}
+  .logv li{font-size:12.5px;line-height:1.62;color:var(--ink-2)}
+  .about-foot{margin-top:20px;padding-top:12px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}
+  .atabs{display:inline-flex;gap:4px;padding:4px;border-radius:12px;background:var(--tab-bg);margin:0 0 14px;flex-wrap:wrap;max-width:100%}
+  .hintline{margin-top:12px;font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap;line-height:1.5}
+  .hintline[hidden]{display:none}
+  .atab{border:0;background:transparent;border-radius:9px;padding:7px 12px;font:inherit;font-size:12px;font-weight:650;color:var(--muted);cursor:pointer;white-space:nowrap}
+  .atab.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(20,20,30,.10)}
+  .apane{display:none}
+  .apane.on{display:block}
+  .nlist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px}
+  .nlist li{font-size:12.5px;line-height:1.62;color:var(--ink-2);padding-left:14px;position:relative}
+  .nlist li::before{content:"";position:absolute;left:0;top:8px;width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.72}
+  .nlist b{color:var(--ink);font-weight:650}
+  .note-warn{margin-top:11px;padding:9px 11px;border-radius:10px;background:var(--warn-bg);font-size:12px;line-height:1.6;color:var(--warn-fg)}
+  .foot-link{border:0;background:none;padding:0;font:inherit;color:var(--ink-2);text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:2px;cursor:pointer}
+  .foot-link:hover{color:var(--ink)}
+  .about-ver{display:inline-block;margin-right:8px;padding:2px 8px;border-radius:999px;background:var(--ver-bg);color:var(--ver-fg);font-size:11.5px;font-weight:700;letter-spacing:.02em}
+  button:focus-visible{outline:2px solid rgba(255,90,42,.6);outline-offset:2px}
+
+  /* 关于里的交互面板：登录状态 / 存储与诊断 */
+  .stat-list{display:flex;flex-direction:column;gap:9px}
+  .stat-row{border:1px solid var(--line);background:var(--soft);border-radius:14px;padding:12px 13px}
+  .stat-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .stat-name{font-size:13px;font-weight:700;color:var(--ink)}
+  .stat-badge{font-size:11px;font-weight:650;border-radius:999px;padding:2px 8px;background:var(--track);color:var(--muted)}
+  .stat-badge.on{background:rgba(14,159,110,.14);color:var(--green)}
+  .stat-badge.off{background:var(--hover-2);color:var(--muted)}
+  .stat-hint{font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.55}
+  .stat-act{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px;align-items:center}
+  .mini-btn{border:1px solid var(--line-2);background:var(--surface);border-radius:10px;padding:7px 11px;font:inherit;font-size:12px;font-weight:650;color:var(--ink-2);cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:background .15s,border-color .15s}
+  .mini-btn:hover{background:var(--chip);color:var(--ink)}
+  .mini-btn[disabled]{opacity:.5;cursor:default}
+  .mini-btn.warm{background:var(--accent);border-color:var(--accent);color:#fff}
+  .mini-btn.warm:hover{background:#F04E1F;color:#fff}
+  .stat-msg{font-size:11.5px;color:var(--muted);flex-basis:100%;line-height:1.5;white-space:pre-line}
+  .ck-all{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 2px}
+  .ck-all .stat-msg{flex:1 1 100%;min-width:0}
+  .stat-msg.ok{color:var(--green)}
+  .stat-msg.bad{color:var(--err-fg)}
+  .cookie-edit{display:none;margin-top:8px}
+  .cookie-edit.show{display:block}
+  .cookie-edit textarea{min-height:58px;border:1px solid var(--line-2);border-radius:10px;padding:8px 10px;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--surface);color:var(--ink);width:100%;resize:vertical}
+  .maint-card{border:1px solid var(--line);background:var(--soft);border-radius:14px;padding:12px 13px;margin-bottom:9px}
+  .maint-title{font-size:13px;font-weight:700;color:var(--ink);display:flex;align-items:center;gap:7px}
+  .maint-sub{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.55}
+  .maint-card .stat-act{margin-top:8px}
+  .about-tip{font-size:11.5px;color:var(--muted);line-height:1.55;margin:0 0 10px}
+
+  /* 自定义确认弹窗（不用浏览器默认 confirm） */
+  .confirm-mask{z-index:70}
+  .confirm-sheet{width:min(400px,100%);max-height:none;padding:26px 24px 20px;border-radius:22px}
+  .confirm-ic{width:42px;height:42px;border-radius:14px;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;margin-bottom:14px}
+  .confirm-sheet h4{margin:0 0 6px;font-size:17px;font-weight:750;color:var(--ink);letter-spacing:-.01em}
+  .confirm-sheet p{margin:0;font-size:13px;line-height:1.65;color:var(--ink-2)}
+  .confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}
+  .confirm-actions .btn{height:40px;padding:0 16px;font-size:13px;border-radius:12px;box-shadow:none}
+  .confirm-actions .confirm-danger{background:#D9480F;color:#fff}
+  .confirm-actions .confirm-danger:hover{background:#BF3D0C}
+
+  /* Hero */
+  .hero h1{font-size:clamp(30px,5.2vw,42px);line-height:1.12;letter-spacing:-.035em;margin:0 0 10px;font-weight:800}
+  .hero h1 span{color:var(--accent)}
+  .sub{margin:0 0 26px;color:var(--muted);font-size:14.5px;letter-spacing:.01em}
+
+  /* 输入卡 */
+  .box{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;transition:border-color .2s, box-shadow .2s}
+  .box:focus-within{border-color:var(--line-strong)}
+  textarea{
+    display:block;width:100%;border:0;outline:0;resize:none;background:transparent;
+    padding:18px 20px 6px;font:inherit;font-size:16.5px;line-height:1.55;color:var(--ink);min-height:92px;
+  }
+  textarea::placeholder{color:var(--place)}
+  .box-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px 14px 16px}
+  .ghost{border:0;background:transparent;color:var(--muted);font:inherit;font-size:13.5px;padding:9px 8px;border-radius:10px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:color .15s,background .15s}
+  .ghost:hover{color:var(--ink);background:var(--hover)}
+  .primary{
+    border:0;cursor:pointer;font:inherit;font-weight:650;font-size:15.5px;color:var(--on-ink);background:var(--ink);
+    padding:12px 22px;border-radius:14px;display:inline-flex;align-items:center;gap:9px;
+    transition:transform .12s ease, box-shadow .2s, opacity .2s;
+    box-shadow:0 10px 22px -12px var(--ink-shadow);
+  }
+  .primary:hover{transform:translateY(-1px)}
+  .primary:active{transform:translateY(0) scale(.985)}
+  .primary[disabled]{opacity:.55;cursor:default;transform:none}
+  .primary .arrow{transition:transform .2s}
+  .primary:hover .arrow{transform:translateX(3px)}
+  .hint{margin:12px 4px 0;font-size:12.5px;color:var(--muted)}
+  kbd{font:inherit;font-size:11.5px;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:6px;padding:1px 5px;background:var(--surface);color:var(--ink-2)}
+
+  .err{margin:14px 0 0;padding:12px 15px;border-radius:14px;background:var(--err-bg);border:1px solid var(--err-bd);color:var(--err-fg);font-size:13.5px;line-height:1.6;display:none}
+  .err.show{display:block;animation:shake .28s ease}
+  .err .err-act{margin-top:9px;display:flex;gap:8px;flex-wrap:wrap}
+  .err .mini-btn{background:transparent;border-color:var(--err-bd);color:var(--err-fg)}
+  .err .mini-btn:hover{background:var(--accent-soft);color:var(--err-fg)}
+  @keyframes shake{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+
+  /* 结果卡 */
+  .result{margin-top:30px;display:none}
+  .result.show{display:block;animation:rise .35s cubic-bezier(.2,.7,.2,1)}
+  @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+  .media{position:relative;background:var(--media-bg);aspect-ratio:16/9;max-height:420px;width:100%;overflow:hidden}
+  .media.tall{aspect-ratio:4/5;max-height:520px}
+  .media img{width:100%;height:100%;object-fit:cover;display:block}
+  .media .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.28) 0%,transparent 28%,transparent 62%,rgba(0,0,0,.45) 100%)}
+  .badge{position:absolute;top:14px;left:14px;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650;letter-spacing:.02em;padding:6px 11px;border-radius:999px;color:#fff;background:rgba(18,18,22,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  .badge i{width:7px;height:7px;border-radius:50%;background:var(--dot,#fff);display:inline-block}
+  .kindtag{position:absolute;top:14px;right:14px;font-size:12px;font-weight:600;padding:6px 11px;border-radius:999px;background:rgba(255,255,255,.9);color:#16171B}
+  .play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:62px;height:62px;border-radius:50%;background:rgba(255,255,255,.94);display:grid;place-items:center;box-shadow:0 12px 30px rgba(0,0,0,.35);pointer-events:none}
+  .play svg{margin-left:3px}
+
+  .body{padding:20px 22px 22px}
+  .title{margin:0 0 10px;font-size:20px;line-height:1.38;letter-spacing:-.01em;font-weight:750;word-break:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .meta{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:13.5px;margin-bottom:6px}
+  .avatar{width:26px;height:26px;border-radius:50%;object-fit:cover;background:var(--track);flex:none}
+  .meta .name{color:var(--ink-2);font-weight:600}
+  .meta .sep{width:3px;height:3px;border-radius:50%;background:var(--dot)}
+  .desc{margin:10px 0 0;font-size:13.5px;line-height:1.65;color:var(--muted);white-space:pre-wrap;word-break:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+
+  .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+  .btn{border:0;cursor:pointer;font:inherit;font-size:14.5px;font-weight:620;border-radius:13px;padding:12px 18px;display:inline-flex;align-items:center;gap:8px;text-decoration:none;transition:transform .12s, background .15s, box-shadow .2s}
+  .btn:active{transform:scale(.985)}
+  .btn-main{background:var(--ink);color:var(--on-ink);box-shadow:0 12px 24px -14px var(--ink-shadow2)}
+  .btn-main:hover{transform:translateY(-1px)}
+  .btn-sub{background:var(--chip);color:var(--ink);border:1px solid var(--line)}
+  .btn-sub:hover{background:var(--chip-2)}
+  .btn-ghost{background:transparent;color:var(--muted);border:1px dashed var(--line-2)}
+  .btn-ghost:hover{color:var(--ink);border-color:var(--line-2);background:var(--glass)}
+  .btn[disabled]{opacity:.55;cursor:default;transform:none}
+
+  /* 清晰度 + 合并进度 */
+  .qual{margin-top:16px}
+  .qlabel{font-size:12px;font-weight:650;letter-spacing:.08em;color:var(--muted);margin-bottom:9px;display:flex;align-items:center;gap:9px}
+  .qlabel span{font-weight:500;letter-spacing:0;font-size:12px;color:var(--faint)}
+  .qchips{display:flex;flex-wrap:wrap;gap:8px}
+  .qchip{border:1px solid var(--line-2);background:var(--surface);border-radius:12px;padding:8px 12px;font:inherit;font-size:14px;font-weight:650;color:var(--ink-2);cursor:pointer;display:inline-flex;align-items:baseline;gap:6px;transition:background .15s,border-color .15s,color .15s}
+  .qchip em{font-style:normal;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.02em}
+  .qchip:hover{border-color:var(--line-hover)}
+  .qchip.on{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
+  .qchip.on em{color:var(--on-ink);opacity:.62}
+  .qchip[disabled]{opacity:.55;cursor:default}
+  .qmeta{margin-top:9px;font-size:12px;line-height:1.6;color:var(--faint)}
+  .prog{margin-top:13px;display:none}
+  .prog.show{display:block}
+  .pbar{height:8px;border-radius:999px;background:var(--track);overflow:hidden}
+  .pbar i{display:block;height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,var(--accent),#FF8A5C);transition:width .25s ease}
+  .prog.merge .pbar i{width:100%!important;opacity:.55;background:repeating-linear-gradient(-45deg,var(--accent) 0 10px,#FFD0BE 10px 20px);background-size:28px 28px;animation:mg .7s linear infinite}
+  @keyframes mg{to{background-position:28px 0}}
+  .ptxt{margin-top:8px;font-size:12.5px;color:var(--ink-2);display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums}
+  .ptxt b{font-weight:650}
+  .ptxt span{color:var(--muted)}
+  .prog.done .pbar i{background:var(--green)}
+  .prog.err .pbar i{background:#D9480F;width:100%!important}
+  .prog.err .ptxt b{color:var(--err-fg);font-weight:600}
+  .gif-act{display:none;gap:8px;margin-top:10px;flex-wrap:wrap;justify-content:flex-end}
+  .icon-btn{width:38px;height:38px;flex:none;border:1px solid var(--line-2);background:var(--surface);border-radius:12px;color:var(--ink-2);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;transition:background .15s,color .15s,opacity .15s}
+  .icon-btn svg{width:16px;height:16px}
+  .icon-btn:hover{background:var(--chip);color:var(--ink)}
+  .icon-btn:disabled{opacity:.36;cursor:not-allowed;background:var(--surface);color:var(--ink-2)}
+  .mact{position:relative}
+  .mact .spacer{flex:1;min-width:0}
+  .share-flash{position:absolute;right:0;bottom:48px;background:var(--ink);color:var(--on-ink);font-size:11.5px;font-weight:600;padding:7px 11px;border-radius:10px;white-space:nowrap;box-shadow:0 10px 24px -12px rgba(0,0,0,.45);opacity:0;transform:translateY(4px);transition:opacity .18s,transform .18s;pointer-events:none;z-index:6}
+  .share-flash.show{opacity:1;transform:none}
+
+  /* 图集 */
+  .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px;margin-top:18px}
+  .thumb{position:relative;display:block;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--thumb-bg);aspect-ratio:1/1;padding:0;margin:0;font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .35s ease}
+  .thumb:hover img{transform:scale(1.045)}
+  .thumb .dl{position:absolute;inset:auto 0 0 0;padding:22px 10px 8px;background:linear-gradient(transparent,rgba(0,0,0,.62));color:#fff;font-size:12px;font-weight:600;opacity:0;transition:opacity .2s;display:flex;align-items:center;gap:5px}
+  .thumb:hover .dl{opacity:1}
+  .thumb .live{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;font-weight:600;padding:3px 7px;border-radius:999px;backdrop-filter:blur(6px)}
+  .sec-label{margin:22px 2px 0;font-size:12px;font-weight:650;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+  .sec-row{display:flex;align-items:center;justify-content:space-between;margin-top:20px}
+  .sec-row .sec-label{margin:0}
+  .link-btn{border:0;background:transparent;font:inherit;color:var(--accent);font-size:13px;font-weight:650;cursor:pointer;padding:4px 2px}
+  .link-btn:hover{text-decoration:underline}
+
+  /* 骨架屏 */
+  .skeleton{display:none}
+  .skeleton.show{display:block}
+  .sk-line{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--sk1) 25%,var(--sk2) 37%,var(--sk1) 63%);background-size:400% 100%;animation:sh 1.3s ease infinite;margin:10px 0}
+  .sk-media{width:100%;aspect-ratio:16/9;background:linear-gradient(90deg,var(--sk1) 25%,var(--sk2) 37%,var(--sk1) 63%);background-size:400% 100%;animation:sh 1.3s ease infinite}
+  @keyframes sh{0%{background-position:100% 0}100%{background-position:0 0}}
+
+  /* 多条媒体（一条链接多个 GIF/视频） */
+  .mlist{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+  .mitem{border:1px solid var(--line);border-radius:16px;padding:10px;background:var(--soft)}
+  .mtop{display:flex;gap:12px}
+  .mthumb{position:relative;width:138px;height:92px;border-radius:10px;overflow:hidden;background:var(--track);flex:none}
+  .mthumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .mtag{position:absolute;left:6px;top:6px;background:rgba(18,19,24,.78);color:#fff;font-size:10.5px;font-weight:650;border-radius:999px;padding:3px 7px;letter-spacing:.02em}
+  .minfo{flex:1;min-width:0}
+  .mtitle{font-size:13.5px;font-weight:650;color:var(--ink);line-height:1.45;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .minfo em{display:inline-block;font-style:normal;font-size:11px;color:var(--muted);margin-top:3px}
+  .mitem .qlabel{margin:11px 0 8px}
+  .mitem .qchips{gap:7px}
+  .mitem .qchip{font-size:13px;padding:7px 11px;border-radius:11px}
+  .mact{display:flex;gap:7px;margin-top:10px;flex-wrap:wrap;align-items:center}
+  .mitem .btn.btn-sm{padding:0 12px;font-size:12.5px}
+  .mitem .icon-btn{width:34px;height:34px;border-radius:11px}
+  .btn.btn-sm{height:40px;padding:0 14px;font-size:13px;border-radius:12px;box-shadow:none}
+  .mitem .prog{margin-top:10px}
+  .mitem .gif-act{margin-top:10px}
+
+  /* 最近 */
+  .recent{margin-top:34px;display:none}
+  .recent.show{display:block}
+  .recent-head{display:flex;align-items:baseline;justify-content:space-between;margin:0 0 12px}
+  .recent h3{margin:0;font-size:12px;font-weight:650;letter-spacing:.08em;color:var(--muted)}
+  .clear-hist{border:0;background:transparent;font:inherit;font-size:12px;color:var(--muted);cursor:pointer;padding:2px 0}
+  .clear-hist:hover{color:var(--ink)}
+  .hlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  @media (max-width:640px){.hlist{grid-template-columns:1fr}}
+  .hitem{display:flex;align-items:center;gap:11px;border:1px solid var(--line);background:var(--soft);border-radius:14px;padding:7px 8px;cursor:pointer;min-width:0;transition:background .15s,border-color .15s,box-shadow .15s}
+  .hitem:hover{background:var(--surface);border-color:var(--line-2);box-shadow:0 8px 20px -12px rgba(18,18,28,.28)}
+  .hthumb{width:62px;height:44px;border-radius:9px;overflow:hidden;flex:none;background:var(--track);position:relative;display:block}
+  .hthumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .hthumb .hdot{position:absolute;left:5px;bottom:5px;width:7px;height:7px;border-radius:50%;background:var(--dot,#B9BBC2);box-shadow:0 0 0 2px rgba(255,255,255,.86)}
+  .htxt{flex:1;min-width:0}
+  .htitle{display:block;font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hsub{display:block;font-style:normal;font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hdel{flex:none;width:26px;height:26px;border-radius:50%;border:0;background:transparent;color:var(--place);font:inherit;font-size:14px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;margin-right:1px}
+  .hdel:hover{background:var(--hover-2);color:var(--ink)}
+
+  footer{margin-top:56px;text-align:center;color:var(--faint);font-size:12px;line-height:1.9}
+  footer code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--hover);padding:1px 6px;border-radius:6px}
+
+  /* 预览（点封面看视频 / 点缩略图看大图，点蒙层关闭） */
+  .media{cursor:pointer}
+  .media img{transition:transform .5s ease}
+  .media:hover img{transform:scale(1.025)}
+  .play{transition:transform .2s ease}
+  .media:hover .play{transform:translate(-50%,-50%) scale(1.07)}
+  .cover-btn{position:absolute;right:14px;bottom:14px;z-index:2;border:0;cursor:pointer;font:inherit;font-size:12.5px;font-weight:600;color:#fff;background:rgba(18,18,22,.6);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);padding:7px 12px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;transition:background .15s,transform .15s}
+  .cover-btn:hover{background:rgba(18,18,22,.82);transform:translateY(-1px)}
+  .cover-btn svg{width:14px;height:14px}
+  .lightbox{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;opacity:0;visibility:hidden;transition:opacity .22s ease,visibility .22s}
+  .lightbox.show{opacity:1;visibility:visible}
+  .lb-backdrop{position:absolute;inset:0;background:rgba(10,10,12,.88);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+  .lb-stage{position:relative;z-index:1;max-width:92vw;max-height:82vh;display:flex;align-items:center;justify-content:center;pointer-events:none}
+  .lb-stage>*{pointer-events:auto}
+  .lb-stage video{max-width:92vw;max-height:82vh;border-radius:16px;background:#000;box-shadow:0 30px 90px rgba(0,0,0,.55);outline:none}
+  .lb-stage img{max-width:92vw;max-height:82vh;border-radius:14px;object-fit:contain;background:#111;box-shadow:0 30px 90px rgba(0,0,0,.55);display:block}
+  .lb-close{position:absolute;top:20px;right:22px;z-index:3;width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;cursor:pointer;display:grid;place-items:center;transition:background .15s,transform .15s}
+  .lb-close:hover{background:rgba(255,255,255,.24);transform:scale(1.06)}
+  .lb-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;font-size:24px;line-height:1;cursor:pointer;display:none;place-items:center;padding-bottom:4px;transition:background .15s}
+  .lb-nav:hover{background:rgba(255,255,255,.24)}
+  .lightbox.multi .lb-nav{display:grid}
+  .lb-prev{left:20px}
+  .lb-next{right:20px}
+  .lb-bar{position:absolute;left:0;right:0;bottom:24px;z-index:3;display:flex;align-items:center;justify-content:center;gap:14px;color:#fff}
+  .lb-count{font-size:13px;letter-spacing:.06em;color:rgba(255,255,255,.78);font-variant-numeric:tabular-nums;display:none}
+  .lightbox.multi .lb-count{display:inline}
+  .lb-dl{border:0;cursor:pointer;font:inherit;font-size:13.5px;font-weight:650;border-radius:999px;padding:10px 18px;background:#fff;color:#16171B;display:inline-flex;align-items:center;gap:7px;box-shadow:0 10px 30px rgba(0,0,0,.35);transition:transform .15s}
+  .lb-dl:hover{transform:translateY(-1px)}
+  .lb-sizes{display:none;align-items:center;gap:8px}
+  .lbsz{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.10);color:rgba(255,255,255,.82);font:inherit;font-size:12.5px;font-weight:650;border-radius:999px;padding:8px 13px;cursor:pointer;letter-spacing:.01em;transition:background .15s,color .15s,border-color .15s}
+  .lbsz:hover{background:rgba(255,255,255,.2)}
+  .lbsz.on{background:#fff;color:#16171B;border-color:#fff}
+  .lb-hint{position:absolute;left:0;right:0;top:24px;z-index:2;text-align:center;color:rgba(255,255,255,.45);font-size:12px;letter-spacing:.04em;pointer-events:none}
+
+  @media (max-width:640px){
+    .wrap{padding:18px 16px 70px}
+    .top{margin-bottom:30px}
+    .pill{display:none}
+    .about-btn{padding:8px}
+    .about-btn span{display:none}
+    .body{padding:16px 16px 18px}
+    .title{font-size:18px}
+    .media{max-height:none}
+    .btn{flex:1 1 auto;justify-content:center}
+    .lb-prev{left:10px}
+    .lb-next{right:10px}
+    .lb-close{top:14px;right:14px}
+    .lb-hint{display:none}
+  }
+  @media (hover:none){
+    .thumb .dl{opacity:1}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><span class="mark"></span><span>清影</span><em>LOCAL</em></div>
+    <div class="top-right">
+      <div class="pill">仅本机运行 · 无广告 · 不限次数</div>
+      <button class="theme-btn" id="themeBtn" type="button" title="切换深浅色" aria-label="切换深浅色">
+        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z"/></svg>
+        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg>
+      </button>
+      <button class="about-btn" id="aboutBtn" type="button" title="关于清影" aria-label="关于清影">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.2"/></svg>
+        <span>关于清影</span>
+      </button>
+    </div>
+  </header>
+
+  <section class="hero">
+    <h1>粘贴链接，<span>直接拿原片。</span></h1>
+    <p class="sub">抖音 · 小红书 · 快手 · B站 · 视频号 · 微博 等 50+ 平台，无水印视频、图集、实况、封面一次拿全</p>
+
+    <div class="box">
+      <textarea id="input" rows="3" spellcheck="false" autocomplete="off" placeholder="在这里粘贴分享链接，或整段分享文案…"></textarea>
+      <div class="box-foot">
+        <button class="ghost" id="pasteBtn" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+          从剪贴板粘贴
+        </button>
+        <button class="primary" id="parseBtn" type="button">解析 <span class="arrow">→</span></button>
+      </div>
+    </div>
+    <div class="hint">粘贴后会自动开始解析，也可以按 <kbd id="kMod">⌘</kbd> + <kbd>Enter</kbd></div>
+    <div class="err" id="err"></div>
+  </section>
+
+  <!-- 骨架 -->
+  <section class="skeleton" id="skeleton">
+    <div class="card">
+      <div class="sk-media"></div>
+      <div class="body">
+        <div class="sk-line" style="width:72%;height:18px"></div>
+        <div class="sk-line" style="width:38%"></div>
+        <div class="sk-line" style="width:90%"></div>
+        <div class="sk-line" style="width:54%;margin-top:18px;height:40px;border-radius:13px"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="result" id="result"></section>
+
+  <section class="recent" id="recent">
+    <div class="recent-head"><h3>最近解析</h3><button class="clear-hist" id="clearHist" type="button">清空全部</button></div>
+    <div class="hlist" id="chips"></div>
+  </section>
+
+  <footer>
+    解析引擎：本机 <code>media-parser</code> · 所有请求只经过 127.0.0.1<br>
+    <button class="foot-link" type="button" data-about-tab="maint">更新与诊断</button> · <button class="foot-link" type="button" data-about-tab="legal">免责声明</button> · 下载内容版权归原作者所有，仅限个人使用
+  </footer>
+</div>
+
+<!-- 关于清影 -->
+<div class="about-mask" id="aboutMask">
+  <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
+    <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
+    <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.7</span>本地去水印解析 · 2026-12-26</p>
+    <div class="about-meta">
+      <span>仅本机运行 · 127.0.0.1:8070</span>
+      <span>解析引擎 media-parser（MIT）</span>
+      <span>yt-dlp · ffmpeg · quickjs</span>
+    </div>
+    <div class="about-rule"></div>
+    <div class="atabs" role="tablist" aria-label="关于清影">
+      <button class="atab on" type="button" role="tab" data-tab="log">更新日志</button>
+      <button class="atab" type="button" role="tab" data-tab="cookie">本地与隐私</button>
+      <button class="atab" type="button" role="tab" data-tab="maint">更新与诊断</button>
+      <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
+    </div>
+    <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.7</b><span>2026-12-26</span></div><ul>
+        <li>音频提取：YouTube / X / 抖音 / B 站等视频可只存声音 —— MP3（192 kbps）或 M4A（AAC 直取，体积更小）</li>
+        <li>封面尺寸选择扩展到抖音、B 站、小红书：封面预览里列出实测像素版本（原封面、首帧等）</li>
+        <li>深色模式：右上角太阳 / 月亮一键切换（默认跟随系统）</li>
+        <li>「更新与诊断」：缓存占用可视并一键清空、检查新版本、一键复制诊断信息</li>
+      </ul></div>
+      <div class="logv"><div class="logv-h"><b>v1.6</b><span>2026-12-26</span></div><ul>
+        <li>右上角新增「关于清影」，可查看 logo 与更新日志</li>
+        <li>一条链接多个媒体（X 多个 GIF / 视频、小红书多图多实况）按条列出，逐条下载、分享</li>
+        <li>弹窗统一为自定义样式：清空/确认类操作不再调用浏览器原生 confirm，焦点环也换成品牌橙色</li>
+        <li>B 站接入多档清晰度（按 qn 逐档取直链）；多卡片里的「分享 GIF」按钮常显（生成前禁用、生成后可用）</li>
+      </ul></div>
+      <div class="logv"><div class="logv-h"><b>v1.5</b><span>2026-12-26</span></div><ul>
+        <li>x.com 推文 GIF 解析：本地还原真正 .gif，四档清晰度（原画 / 720P / 540P / 480P）</li>
+        <li>「分享 GIF」走系统分享面板；不支持的浏览器自动打开文件夹并复制地址兜底</li>
+        <li>最近解析改版：缩略图、单条删除、清空全部；快捷键提示按系统显示 ⌘ / Ctrl</li>
+      </ul></div>
+      <div class="logv"><div class="logv-h"><b>v1.4</b><span>2026-12-26</span></div><ul>
+        <li>多平台清晰度选择：解析器返回多档时统一出现清晰度按钮（抖音多码率已接入）</li>
+        <li>小红书：GIF 动图保留原 .gif，实况照片提取并标记</li>
+      </ul></div>
+      <div class="logv"><div class="logv-h"><b>v1.3</b><span>2026-12-26</span></div><ul>
+        <li>YouTube 封面尺寸选择：大图页切换 1280×720 / 320×180 等实测可用尺寸</li>
+      </ul></div>
+      <div class="logv"><div class="logv-h"><b>v1.2</b><span>2026-12-26</span></div><ul>
+        <li>YouTube 接入：内置 quickjs 运行时解决 403，支持代理与 cookies.txt</li>
+        <li>清晰度选择 + 视频/音频分轨下载 + 本地 ffmpeg 合并 + 实时进度条</li>
+      </ul></div>
+      <div class="logv"><div class="logv-h"><b>v1.0</b><span>2026-12-25</span></div><ul>
+        <li>清影首个版本（macOS 启动器 + Windows 免安装包）</li>
+        <li>50+ 平台本地解析：无水印视频、图集、实况、封面、音频；视频与图片预览；历史记录</li>
+      </ul></div>
+    </div></div>
+    <div class="apane" id="apane-cookie" role="tabpanel">
+      <ul class="nlist">
+        <li><b>Cookie 只在本机使用：</b>需要登录态的平台（如小红书图文、B 站 1080P+ / 4K、需登录的 YouTube 视频），把浏览器 Cookie 填在 <code>vendor-media-parser/.env</code> 里（YouTube 是 <code>vendor-media-parser/cookies.txt</code>），只用于你本机发出的解析请求，不会上传到任何第三方，也不会写进历史记录或日志。</li>
+        <li><b>不填也能用：</b>大部分公开视频（抖音、B 站默认 720P/360P、YouTube 公开视频、X 公开推文）不需要 Cookie；解析失败并提示需要 Cookie 时再补。</li>
+        <li><b>Cookie 等于登录凭证：</b>只填在本人电脑上，不要把 <code>.env</code> 发给别人或截图外传；过期后在浏览器重新复制即可，不用时直接清空该行。</li>
+        <li><b>代理：</b>访问 YouTube 需要可用的网络出口，在 <code>.env</code> 写 <code>QINGYING_PROXY=http://127.0.0.1:7890</code>（或系统环境变量 <code>HTTPS_PROXY</code>）；代理只影响联网，解析、合并、转 GIF 仍在本地完成。</li>
+        <li><b>所有请求只走 127.0.0.1：</b>清影（8070）和解析引擎（8051）都只监听本机回环地址，局域网/外网访问不到；链接与文件不上传服务器。</li>
+        <li><b>临时文件：</b>原视频/音频分轨、合并后的 MP4、生成的 GIF 都在 <code>cache/</code> 下，默认保留 24 小时后自动清理；关掉清影后也可以直接删除 <code>cache/</code> 释放空间。</li>
+        <li><b>性能：</b>下载走本机带宽（10 分钟 4K 约 2 GB）；MP4 合并是 <code>ffmpeg -c copy</code>，通常 1–2 秒，几乎不占 CPU；转 GIF 最吃 CPU（几秒到几十秒，4K/高帧率更慢），建议一次转一条；平台短时间高频解析可能触发限流，等几十秒再试。</li>
+        <li><b>分享：</b>「分享 GIF」优先调系统分享面板（Windows Chrome/Edge、macOS Safari）；浏览器不支持时会打开文件夹并复制地址，直接拖进聊天窗口即可。</li>
+      </ul>
+      <div class="note-warn">提示：单条任务在后台线程里执行，下载/合并/转 GIF 时可以继续浏览页面，但不要关闭黑窗口（服务）或重复点击同一任务。</div>
+    </div>
+    <div class="apane" id="apane-maint" role="tabpanel">
+      <div class="maint-card">
+        <div class="maint-title">缓存占用</div>
+        <div class="maint-sub" id="cacheSub">正在读取…</div>
+        <div class="stat-act"><button class="mini-btn" id="cacheClear" type="button">清空缓存</button><span class="stat-msg" id="cacheMsg"></span></div>
+      </div>
+      <div class="maint-card">
+        <div class="maint-title">版本与更新</div>
+        <div class="maint-sub" id="verSub">当前 v1.7 · 2026-12-26</div>
+        <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><span class="stat-msg" id="updMsg"></span></div>
+      </div>
+      <div class="maint-card">
+        <div class="maint-title">诊断信息</div>
+        <div class="maint-sub">版本、系统、端口、代理是否生效、ffmpeg / yt-dlp、Cookie 状态、缓存占用，加最后几行日志（Cookie 值会自动打码）。</div>
+        <div class="stat-act"><button class="mini-btn warm" id="diagCopy" type="button">复制诊断信息</button><span class="stat-msg" id="diagMsg"></span></div>
+      </div>
+      <div class="note-warn">把诊断信息发给别人排查前，先扫一眼里面有没有不想外传的本地路径或链接。</div>
+    </div>
+
+    <div class="apane" id="apane-legal" role="tabpanel">
+      <ul class="nlist">
+        <li><b>工具定位：</b>清影是本地解析与格式转换工具，不存储、不分发、不代理任何平台的内容；视频、图片、音频的版权归原作者与平台所有。</li>
+        <li><b>使用范围：</b>请只下载你拥有版权、已获授权，或平台明确允许保存的内容（例如自己的作品、已购买/已获下载权限的内容），并遵守对应平台的服务条款；不得用于商业转载、二次分发或规避付费与权限限制。</li>
+        <li><b>不破解：</b>本工具不破解加密、不绕过付费墙和 DRM；部分内容因平台策略、地区或登录限制无法解析，属于正常情况。</li>
+        <li><b>平台条款：</b>YouTube 等平台的服务条款原则上不允许下载（官方功能除外），部分平台也明确限制未授权抓取；使用前请自行确认所在地区的法律与平台规则，风险由使用者自行承担。</li>
+        <li><b>开源组件：</b>解析引擎 media-parser（MIT）、yt-dlp、ffmpeg、quickjs 等版权归各自作者，本项目仅做本地集成，不代表这些项目认可本工具的使用方式。</li>
+        <li><b>按“现状”提供：</b>本工具不附带任何明示或暗示的担保，因使用或无法使用本工具造成的任何直接或间接损失，作者不承担责任。</li>
+      </ul>
+    </div>
+    <div class="about-foot">© 2026 清影 · 所有解析与合并都在本机完成，文件不上传</div>
+  </div>
+</div>
+
+<!-- 确认弹窗 -->
+<div class="about-mask confirm-mask" id="confirmMask">
+  <div class="about-sheet confirm-sheet" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="confirm-ic">!</div>
+    <h4 id="confirmTitle">清空全部最近解析记录？</h4>
+    <p id="confirmText">只会删除历史列表，不会删除已经保存到本机的文件。</p>
+    <div class="confirm-actions">
+      <button class="btn btn-sub" id="confirmCancel" type="button">取消</button>
+      <button class="btn btn-main confirm-danger" id="confirmOk" type="button">清空全部</button>
+    </div>
+  </div>
+</div>
+
+<!-- 预览层 -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="预览">
+  <div class="lb-backdrop" data-close></div>
+  <div class="lb-hint" id="lbHint">点击空白处或按 Esc 关闭</div>
+  <div class="lb-stage" id="lbStage"></div>
+  <button class="lb-close" type="button" data-close aria-label="关闭预览">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+  <button class="lb-nav lb-prev" id="lbPrev" type="button" aria-label="上一张">‹</button>
+  <button class="lb-nav lb-next" id="lbNext" type="button" aria-label="下一张">›</button>
+  <div class="lb-bar">
+    <div class="lb-sizes" id="lbSizes"></div>
+    <span class="lb-count" id="lbCount"></span>
+    <button class="lb-dl" id="lbDl" type="button"></button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const input = $('#input'), parseBtn = $('#parseBtn'), resultEl = $('#result'),
+        errEl = $('#err'), skel = $('#skeleton'), recentEl = $('#recent'), chipsEl = $('#chips');
+
+  const PLATFORM_DOT = {
+    '抖音':'#25F4EE','小红书':'#FF2442','快手':'#FF4906','哔哩哔哩':'#FB7299','微博':'#E6162D',
+    '微信视频号':'#07C160','微信':'#07C160','知乎':'#0066FF','今日头条':'#F04142','西瓜视频':'#F04142'
+  };
+  let busy = false;
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const svg = {
+    dl: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>',
+    img: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L7 20"/></svg>',
+    music: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>',
+    play: '<svg width="24" height="24" viewBox="0 0 24 24" fill="#16171B"><path d="M6 4.5v15a.8.8 0 0 0 1.2.7l12.4-7.5a.8.8 0 0 0 0-1.4L7.2 3.8A.8.8 0 0 0 6 4.5Z"/></svg>',
+    live: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 18.4a9 9 0 0 0 0-12.8"/></svg>',
+    gif: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="3.2"/><path d="M9.4 10.6H7.3a1.7 1.7 0 0 0 0 3.4h1.2v-1.3"/><path d="M12.5 10.5v4"/><path d="M15.4 14.5v-4h2.5M15.4 12.5h2"/></svg>',
+    share: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4"/><path d="m8 7.5 4-3.5 4 3.5"/><path d="M5 12.5V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5.5"/></svg>',
+    folder: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2 2 0 0 1 5 5.5h3.6l2 2H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>'
+  };
+
+  function showError(msg, action){
+    errEl.innerHTML = '';
+    const span = document.createElement('span'); span.textContent = msg; errEl.appendChild(span);
+    if (action) {
+      const row = document.createElement('div'); row.className = 'err-act';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'mini-btn'; b.textContent = action.label;
+      b.addEventListener('click', () => action.onClick(b));
+      row.appendChild(b); errEl.appendChild(row);
+    }
+    errEl.classList.add('show');
+  }
+  function clearError(){ errEl.classList.remove('show'); errEl.textContent=''; }
+
+  function setBusy(v){
+    busy = v;
+    parseBtn.disabled = v;
+    parseBtn.innerHTML = v ? '解析中 <span class="arrow">…</span>' : '解析 <span class="arrow">→</span>';
+    skel.classList.toggle('show', v);
+    if (v) resultEl.classList.remove('show');
+  }
+
+  function trigger(url){
+    const a = document.createElement('a');
+    a.href = url; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  function renderResult(d){
+    const dot = PLATFORM_DOT[d.platform] || '#B9BBC2';
+    let html = '';
+
+    if (d.kind === 'video' && d.videos.length){
+      const v = d.videos[0];
+      html += `
+      <div class="card">
+        <div class="media" data-pv="0" role="button" tabindex="0" aria-label="预览视频">
+          ${d.cover ? `<img src="${esc(d.cover)}" alt="" onerror="this.style.display='none'">` : ''}
+          <div class="shade"></div>
+          <div class="badge"><i style="--dot:${dot}"></i>${esc(d.platform || '视频')}</div>
+          <div class="kindtag">视频</div>
+          <div class="play">${svg.play}</div>
+          ${d.cover ? `<button class="cover-btn" type="button" data-cover-preview aria-label="预览封面">${svg.img} 封面</button>` : ''}
+        </div>
+        <div class="body">
+          <h2 class="title">${esc(d.title)}</h2>
+          <div class="meta">
+            ${d.author.avatar ? `<img class="avatar" src="${esc(d.author.avatar)}" alt="">` : ''}
+            ${d.author.name ? `<span class="name">${esc(d.author.name)}</span><span class="sep"></span>` : ''}
+            <span>${esc(d.platform || '')}</span>
+            ${v.quality ? `<span class="sep"></span><span>${esc(v.quality)}</span>` : ''}
+          </div>
+          ${d.desc && d.desc !== d.title ? `<p class="desc">${esc(d.desc)}</p>` : ''}
+          ${d.yt ? ((d.yt.items && d.yt.items.length > 1) ? multiBlock(d) : ytBlock(d)) : ''}
+          ${!d.yt && d.qualities && d.qualities.length > 1 ? qualBlock(d) : ''}
+          ${!d.yt ? audioBlock('下载源视频后在本机抽出音轨') : ''}
+          <div class="actions">
+            ${d.yt
+              ? ((d.yt.items && d.yt.items.length > 1) ? ''
+              : (d.yt.xgif
+                  ? `<button class="btn btn-main" id="gifGo" type="button">${svg.gif} <span id="gifGoTxt">生成 GIF 图</span></button>`
+                  : `<button class="btn btn-main" id="ytGo" type="button">${svg.dl} <span id="ytGoTxt">下载 ${esc(d.yt.formats[d.yt.default].label)}</span></button>`
+                    + (d.yt.gif ? `<button class="btn btn-sub" id="gifGo" type="button">${svg.gif} <span id="gifGoTxt">生成 GIF</span></button>` : '')
+                    + `<button class="btn btn-sub" id="audioGo" type="button">${svg.music} <span id="audioGoTxt">提取音频 MP3</span></button>`))
+              : `<button class="btn btn-main" id="dlMain" data-dl="${esc((d.qualities && d.qualities.length > 1 ? d.qualities[0] : v).download)}">${svg.dl} <span id="dlMainTxt">${d.qualities && d.qualities.length > 1 ? '下载 ' + esc(d.qualities[0].label) : '下载无水印视频'}</span></button>`
+                + `<button class="btn btn-sub" id="audioGo" type="button">${svg.music} <span id="audioGoTxt">提取音频 MP3</span></button>`}
+            ${d.cover_dl ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
+            ${d.music ? `<button class="btn btn-sub" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
+          </div>
+          ${d.videos.length > 1 ? `<div class="sec-label">更多视频</div><div class="actions">` + d.videos.slice(1).map(vv => `<button class="btn btn-sub" data-dl="${esc(vv.download)}">${svg.dl} ${esc(vv.label)}</button>`).join('') + `</div>` : ''}
+        </div>
+      </div>`;
+    } else if (d.kind === 'images' && d.images.length){
+      html += `
+      <div class="card">
+        <div class="body">
+          <h2 class="title">${esc(d.title)}</h2>
+          <div class="meta">
+            ${d.author.avatar ? `<img class="avatar" src="${esc(d.author.avatar)}" alt="">` : ''}
+            ${d.author.name ? `<span class="name">${esc(d.author.name)}</span><span class="sep"></span>` : ''}
+            <span>${esc(d.platform || '')}</span><span class="sep"></span><span>${d.images.length} 张图</span>
+          </div>
+          ${d.desc && d.desc !== d.title ? `<p class="desc">${esc(d.desc)}</p>` : ''}
+          <div class="actions">
+            <button class="btn btn-main" id="dlAll">${svg.dl} 下载全部 ${d.images.length} 张</button>
+            ${d.cover_dl ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
+            ${d.music ? `<button class="btn btn-sub" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
+          </div>
+          <div class="thumbs">
+            ${d.images.map((im, i) => `
+              <button class="thumb" type="button" data-img="${i}" aria-label="预览图 ${i+1}">
+                <img loading="lazy" src="${esc(im.src)}" alt="图 ${i+1}">
+                ${im.gif ? `<span class="live">GIF</span>` : (im.live ? `<span class="live">${svg.live} 实况</span>` : '')}
+                <span class="dl">${svg.img} 点击预览</span>
+              </button>`).join('')}
+          </div>
+        </div>
+      </div>`;
+    } else {
+      html = `<div class="card"><div class="body"><h2 class="title">没有找到可下载的内容</h2><p class="desc">这条链接可能是纯文字或已被删除，换一条试试。</p></div></div>`;
+    }
+
+    resultEl.innerHTML = html;
+    resultEl.classList.add('show');
+
+    resultEl.querySelectorAll('[data-dl]').forEach(b => b.addEventListener('click', () => trigger(b.dataset.dl)));
+    const dlAll = $('#dlAll');
+    if (dlAll) dlAll.addEventListener('click', () => {
+      d.images.forEach((im, i) => setTimeout(() => trigger(im.download), i * 380));
+      d.images.filter(im => im.live).forEach((im, i) => setTimeout(() => trigger(im.live), (d.images.length + i) * 380));
+    });
+
+    // 预览入口：点封面看视频，点缩略图看大图
+    const pv = resultEl.querySelector('[data-pv]');
+    if (pv) {
+      pv.addEventListener('click', () => openVideo(d.videos[0]));
+      pv.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openVideo(d.videos[0]); } });
+    }
+    resultEl.querySelectorAll('[data-img]').forEach(el => {
+      el.addEventListener('click', () => openImages(d.images, Number(el.dataset.img)));
+    });
+    const coverBtn = resultEl.querySelector('[data-cover-preview]');
+    if (coverBtn) {
+      coverBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        if (d.covers && d.covers.length) {
+          openCover(d.covers.map(c => ({label: c.label, src: c.url, download: c.download})), d.cover_default || 0, '下载封面',
+            s => { d.cover_dl = s.download; d.cover = s.src; });
+        } else if (d.cover) {
+          openImages([{src: d.cover, download: d.cover_dl || ''}], 0, '下载封面');
+        }
+      });
+    }
+    if (d.yt) { (d.yt.items && d.yt.items.length > 1) ? wireMulti(d) : wireYt(d); }
+    if (!d.yt && d.qualities && d.qualities.length > 1) wireQual(d);
+    if (!d.yt) wireAudioN(d);
+  }
+
+  /* 音频提取区块：MP3（192 kbps）/ M4A（AAC，体积更小）两个选项 + 进度条 */
+  function audioBlock(note){
+    return `<div class="qual" id="audioq">
+        <div class="qlabel">只要声音<span>${esc(note || '原声直取 · 本机转成 MP3 / M4A')}</span></div>
+        <div class="qchips" id="achips">
+          <button type="button" class="qchip on" data-a="mp3">MP3 <em>192 kbps</em></button>
+          <button type="button" class="qchip" data-a="m4a">M4A <em>AAC · 体积更小</em></button>
+        </div>
+        <div class="prog" id="prog">
+          <div class="pbar"><i id="pbar"></i></div>
+          <div class="ptxt"><b id="ptxt">准备中…</b><span id="ppct"></span></div>
+        </div>
+      </div>`;
+  }
+
+  function qualBlock(d){
+    return `<div class="qual">
+      <div class="qlabel">清晰度<span>${d.qualities.length} 档可选 · 选好再点下载</span></div>
+      <div class="qchips" id="dlChips">
+        ${d.qualities.map((q, i) => `<button type="button" class="qchip ${i === 0 ? 'on' : ''}" data-i="${i}">${esc(q.label)} <em>${esc(q.codec || 'MP4')}${q.size ? ' · ' + fmtSize(q.size) : ''}</em></button>`).join('')}
+      </div>
+    </div>`;
+  }
+  function wireQual(d){
+    const chips = [...resultEl.querySelectorAll('#dlChips .qchip')];
+    const main = $('#dlMain'), txt = $('#dlMainTxt');
+    chips.forEach(c => c.addEventListener('click', () => {
+      const i = Number(c.dataset.i);
+      chips.forEach((x, k) => x.classList.toggle('on', k === i));
+      if (main) main.dataset.dl = d.qualities[i].download;
+      if (txt) txt.textContent = '下载 ' + d.qualities[i].label;
+    }));
+  }
+
+  /* 非 YouTube 平台的音频提取：先下载源视频到本机缓存，再由 ffmpeg 抽音轨 */
+  function wireAudioN(d){
+    const achips = [...resultEl.querySelectorAll('#achips .qchip')];
+    const audioGo = $('#audioGo'), audioGoTxt = $('#audioGoTxt');
+    const prog = $('#prog'), pbar = $('#pbar'), ptxt = $('#ptxt'), ppct = $('#ppct');
+    if (!audioGo || !achips.length || !prog) return;
+    let asel = 'mp3', running = false, done = null, taskId = null, timer = null;
+    const setChips = on => achips.forEach(c => c.disabled = on);
+    function fail(msg){
+      clearTimeout(timer); running = false; setChips(false); audioGo.disabled = false;
+      prog.classList.add('show', 'err'); prog.classList.remove('merge', 'done');
+      ptxt.textContent = msg || '任务失败，稍后再试'; ppct.textContent = '';
+      if (audioGoTxt) audioGoTxt.textContent = '重试提取 ' + asel.toUpperCase();
+    }
+    function finish(t){
+      clearTimeout(timer); done = t.file; running = false; setChips(false); audioGo.disabled = false;
+      prog.classList.add('show', 'done'); prog.classList.remove('err', 'merge'); pbar.style.width = '100%';
+      ptxt.textContent = '音频已保存 · ' + fmtSize(t.file.size); ppct.textContent = '100%';
+      if (audioGoTxt) audioGoTxt.textContent = '再次保存 ' + asel.toUpperCase();
+      trigger(t.file.download);
+    }
+    function paint(t){
+      if (t.state !== 'running') return;
+      prog.classList.add('show'); prog.classList.remove('err', 'done');
+      const pct = Math.max(0, Math.min(100, t.percent || 0));
+      pbar.style.width = pct.toFixed(1) + '%';
+      if (t.phase === 'converting') {
+        prog.classList.add('merge');
+        ptxt.textContent = asel === 'mp3' ? '转换成 MP3…' : '封装成 M4A…'; ppct.textContent = '';
+        return;
+      }
+      prog.classList.remove('merge');
+      ptxt.textContent = '下载源视频（用于提取音频）' + (t.speed ? ' · ' + fmtSize(t.speed) + '/s' : '');
+      ppct.textContent = pct ? pct.toFixed(0) + '%' : '';
+    }
+    async function poll(){
+      try {
+        const t = await (await fetch('/api/yt/task/' + taskId)).json();
+        if (!t.ok) throw new Error(t.error || '任务不见了');
+        paint(t);
+        if (t.state === 'done') finish(t);
+        else if (t.state === 'error') fail(t.error || '任务失败');
+        else timer = setTimeout(poll, 300);
+      } catch (e) { fail('连接中断：' + (e.message || '稍后重试')); }
+    }
+    achips.forEach(c => c.addEventListener('click', () => {
+      if (running || done) return;
+      asel = c.dataset.a;
+      achips.forEach(x => x.classList.toggle('on', x.dataset.a === asel));
+      if (audioGoTxt) audioGoTxt.textContent = '提取音频 ' + asel.toUpperCase();
+    }));
+    audioGo.addEventListener('click', async () => {
+      if (running) return;
+      if (done) { trigger(done.download); return; }
+      running = true; setChips(true); audioGo.disabled = true;
+      prog.classList.add('show'); prog.classList.remove('err', 'done', 'merge');
+      pbar.style.width = '0%'; ptxt.textContent = '正在准备…'; ppct.textContent = '';
+      if (audioGoTxt) audioGoTxt.textContent = '提取中…';
+      try {
+        const v0 = (d.videos && d.videos[0]) || {};
+        const res = await fetch('/api/audio/start', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({url: v0.url || '', title: d.title || 'video', codec: asel})
+        });
+        const j = await res.json();
+        if (!j.ok) { fail(j.error || '启动失败'); return; }
+        taskId = j.taskId; poll();
+      } catch (e) { fail('连不上本机服务，稍后再试'); }
+    });
+  }
+
+  /* ---- 清晰度选择 + 本地下载/合并 + 进度 ---- */
+  const fmtSize = n => {
+    n = Number(n) || 0;
+    if (n >= 1 << 30) return (n / (1 << 30)).toFixed(2) + ' GB';
+    if (n >= 1 << 20) return (n / (1 << 20)).toFixed(1) + ' MB';
+    return Math.max(1, Math.round(n / 1024)) + ' KB';
+  };
+  const fmtDur = s => {
+    s = Math.max(0, Math.round(Number(s) || 0));
+    const m = Math.floor(s / 60), r = s % 60;
+    return m + ':' + String(r).padStart(2, '0');
+  };
+
+  const webShareOK = (() => {
+    try { return !!(navigator.canShare && navigator.canShare({files: [new File(['gif'], 'q.gif', {type: 'image/gif'})]})); }
+    catch { return false; }
+  })();
+  const isWinOS = /Win/i.test(navigator.platform || navigator.userAgent || '');
+
+  /* 分享 GIF：优先系统分享面板；浏览器不支持时退化为「打开所在文件夹 + 复制文件地址」，按钮始终保留 */
+  async function shareGif(file, title, btn){
+    if (!file || !file.download) return;
+    const orig = btn ? btn.innerHTML : '';
+    const flash = txt => {
+      if (!btn) return;
+      if (btn.classList.contains('icon-btn')) {
+        // 图标按钮不换文字：在按钮上方弹一个小气泡
+        const host = btn.closest('.mact, .actions, .body, .card') || btn.parentElement;
+        if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+        let tip = host.querySelector('.share-flash');
+        if (!tip) { tip = document.createElement('div'); tip.className = 'share-flash'; host.appendChild(tip); }
+        tip.textContent = txt; tip.classList.add('show');
+        clearTimeout(btn._ft); btn._ft = setTimeout(() => tip.classList.remove('show'), 2600);
+        return;
+      }
+      btn.textContent = txt;
+      setTimeout(() => { if (btn) btn.innerHTML = orig; }, 2600);
+    };
+    if (webShareOK) {
+      try {
+        const blob = await (await fetch(file.download)).blob();
+        const f = new File([blob], file.name || 'qingying.gif', {type: blob.type || 'image/gif'});
+        await navigator.share({files: [f], title: title || '清影 GIF'});
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+      }
+    }
+    try {
+      await fetch('/api/reveal', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({f: file.f || ''})});
+    } catch (e) {}
+    try { await navigator.clipboard.writeText(location.origin + file.download); } catch (e) {}
+    flash('已打开文件夹，可直接拖拽分享');
+  }
+
+  function multiBlock(d){
+    const items = d.yt.items;
+    return `<div class="mlist">` + items.map((it, i) => {
+      const gifRow = it.gif ? `
+        <div class="qlabel">GIF 清晰度<span>生成 .gif · 无声音</span></div>
+        <div class="qchips" data-mg="${i}">
+          <button type="button" class="qchip on" data-g="orig">原画 <em>≤24fps</em></button>
+          <button type="button" class="qchip" data-g="720">高清 <em>720P · 20fps</em></button>
+          <button type="button" class="qchip" data-g="540">中等 <em>540P · 15fps</em></button>
+          <button type="button" class="qchip" data-g="480">轻量 <em>480P · 12fps</em></button>
+        </div>` : '';
+      const mp4Row = (!it.xgif && it.formats.length > 1) ? `
+        <div class="qlabel">MP4 清晰度</div>
+        <div class="qchips" data-mq="${i}">
+          ${it.formats.map((f, k) => `<button type="button" class="qchip ${k === it.default ? 'on' : ''}" data-i="${k}">${esc(f.label)} <em>${esc(f.codec)}${f.size ? ' · ' + fmtSize(f.size) : ''}</em></button>`).join('')}
+        </div>` : '';
+      return `<div class="mitem" data-mi="${i}">
+        <div class="mtop">
+          <div class="mthumb"><img src="${esc(it.cover || '')}" alt="" loading="lazy"><span class="mtag">${it.xgif ? 'GIF' : '视频'} ${i + 1}</span></div>
+          <div class="minfo"><b class="mtitle">${esc(it.title || ('媒体 ' + (i + 1)))}</b>${it.duration ? `<em>时长 ${fmtDur(it.duration)}</em>` : ''}</div>
+        </div>
+        ${gifRow}${mp4Row}
+        <div class="mact">
+          ${it.gif ? `<button class="btn btn-main btn-sm" type="button" data-act="gif" data-i="${i}">${svg.gif} <span data-lbl="gif">生成 GIF</span></button>` : ''}
+          <button class="btn btn-sub btn-sm" type="button" data-act="video" data-i="${i}">${svg.dl} <span data-lbl="video">下载 MP4</span></button>
+          ${it.xgif ? '' : `<button class="btn btn-sub btn-sm" type="button" data-act="audio" data-i="${i}">${svg.music} <span data-lbl="audio">提取音频 MP3</span></button>`}
+          <span class="spacer"></span>
+          <button class="icon-btn" type="button" data-act="share" data-i="${i}" disabled title="分享 GIF" aria-label="分享 GIF">${svg.share}</button>
+          <button class="icon-btn" type="button" data-act="reveal" data-i="${i}" disabled title="${isWinOS ? '在资源管理器中显示' : '在访达中显示'}" aria-label="在文件夹中显示">${svg.folder}</button>
+        </div>
+        <div class="prog" data-prog="${i}"><div class="pbar"><i></i></div><div class="ptxt"><b></b><span></span></div></div>
+      </div>`;
+    }).join('') + `</div>`;
+  }
+
+  function wireMulti(d){
+    const items = d.yt.items;
+    resultEl.querySelectorAll('.mitem').forEach((root, i) => {
+      const it = items[i];
+      const gchips = [...root.querySelectorAll(`[data-mg="${i}"] .qchip`)];
+      const vchips = [...root.querySelectorAll(`[data-mq="${i}"] .qchip`)];
+      const btnGif = root.querySelector('[data-act="gif"]'), btnVid = root.querySelector('[data-act="video"]'), btnAudio = root.querySelector('[data-act="audio"]');
+      const lblGif = root.querySelector('[data-lbl="gif"]'), lblVid = root.querySelector('[data-lbl="video"]'), lblAudio = root.querySelector('[data-lbl="audio"]');
+      const prog = root.querySelector(`[data-prog="${i}"]`), pbar = prog.querySelector('.pbar i'), ptxt = prog.querySelector('.ptxt b'), ppct = prog.querySelector('.ptxt span');
+      const gact = root.querySelector(`[data-gact="${i}"]`);
+      const shareBtn = root.querySelector('[data-act="share"]'), revealBtn = root.querySelector('[data-act="reveal"]');
+      let gsel = 'orig', vsel = it.default, running = false, mode = null, taskId = null, timer = null, doneGif = null, doneVid = null, doneAudio = null;
+      if (shareBtn) shareBtn.disabled = true;
+      if (revealBtn) revealBtn.disabled = true;
+
+      function lock(on){
+        running = on;
+        [...gchips, ...vchips].forEach(c => c.disabled = on);
+        if (btnGif) btnGif.disabled = on;
+        if (btnVid) btnVid.disabled = on;
+        if (btnAudio) btnAudio.disabled = on;
+      }
+      function showRunning(){ prog.classList.add('show'); prog.classList.remove('err', 'done', 'merge'); pbar.style.width = '0%'; ptxt.textContent = '正在获取视频地址…'; ppct.textContent = ''; }
+      function paint(t){
+        if (t.state !== 'running') return;
+        const phase = t.phase || '';
+        if (mode === 'gif' && phase === 'gif') {
+          prog.classList.remove('merge');
+          const pct = Math.max(0, Math.min(100, t.percent || 0));
+          pbar.style.width = pct.toFixed(1) + '%';
+          ptxt.textContent = '生成 GIF…' + (t.percent ? '（转码中）' : '');
+          ppct.textContent = t.percent ? pct.toFixed(0) + '%' : '';
+          return;
+        }
+        if (mode === 'audio' && (phase === 'converting' || phase === 'merging' || phase === 'finalizing')) {
+          prog.classList.add('merge'); prog.classList.remove('err', 'done');
+          ptxt.textContent = '转换成 MP3…'; ppct.textContent = ''; return;
+        }
+        if (phase === 'merging' || phase === 'finalizing') {
+          prog.classList.add('merge'); prog.classList.remove('err', 'done');
+          ptxt.textContent = mode === 'gif' ? '准备生成 GIF…' : (phase === 'merging' ? '合并画面与声音…' : '收尾中…');
+          ppct.textContent = ''; return;
+        }
+        prog.classList.remove('merge');
+        const pct = Math.max(0, Math.min(100, t.percent || 0));
+        pbar.style.width = pct.toFixed(1) + '%';
+        const name = phase === 'audio' ? '下载音频轨' : (phase === 'video' ? (mode === 'gif' ? '下载原视频（用于转 GIF）' : '下载视频轨') : '正在获取视频地址…');
+        ptxt.textContent = name + (t.speed ? ' · ' + fmtSize(t.speed) + '/s' : '');
+        ppct.textContent = pct ? pct.toFixed(0) + '%' + (t.eta ? ' · 剩 ' + fmtDur(t.eta) : '') : '';
+      }
+      function fail(msg){
+        clearTimeout(timer); lock(false);
+        prog.classList.add('show', 'err'); prog.classList.remove('merge', 'done');
+        ptxt.textContent = msg || '任务失败，稍后再试'; ppct.textContent = '';
+        if (mode === 'gif' && lblGif) lblGif.textContent = '重试生成 GIF';
+        else if (mode === 'audio' && lblAudio) lblAudio.textContent = '重试提取 MP3';
+        else if (lblVid) lblVid.textContent = '重试下载 MP4';
+        mode = null;
+      }
+      function finishGif(t){
+        clearTimeout(timer); doneGif = t.file; mode = null;
+        prog.classList.add('done'); prog.classList.remove('merge', 'err'); pbar.style.width = '100%';
+        ptxt.textContent = 'GIF 已生成 · ' + fmtSize(t.file.size); ppct.textContent = '100%';
+        lock(false); if (lblGif) lblGif.textContent = '再次保存 GIF';
+        if (gact) gact.style.display = 'flex';
+        if (shareBtn) shareBtn.disabled = false;
+        if (revealBtn) revealBtn.disabled = false;
+        trigger(t.file.download);
+      }
+      function finishVid(t){
+        clearTimeout(timer); doneVid = t.file; mode = null;
+        prog.classList.add('done'); prog.classList.remove('merge', 'err'); pbar.style.width = '100%';
+        ptxt.textContent = '已保存 · ' + fmtSize(t.file.size); ppct.textContent = '100%';
+        lock(false); if (lblVid) lblVid.textContent = '再次保存 MP4';
+        trigger(t.file.download);
+      }
+      function finishAudio(t){
+        clearTimeout(timer); doneAudio = t.file; mode = null;
+        prog.classList.add('done'); prog.classList.remove('merge', 'err'); pbar.style.width = '100%';
+        ptxt.textContent = '音频已保存 · ' + fmtSize(t.file.size); ppct.textContent = '100%';
+        lock(false); if (lblAudio) lblAudio.textContent = '再次保存 MP3';
+        trigger(t.file.download);
+      }
+      async function poll(){
+        try {
+          const r = await fetch('/api/yt/task/' + taskId); const t = await r.json();
+          if (!t.ok) throw new Error(t.error || '任务不见了');
+          paint(t);
+          if (t.state === 'done') { if (mode === 'gif') finishGif(t); else if (mode === 'audio') finishAudio(t); else finishVid(t); }
+          else if (t.state === 'error') fail(t.error || '任务失败');
+          else timer = setTimeout(poll, 300);
+        } catch (e) { fail('连接中断：' + (e.message || '稍后重试')); }
+      }
+      async function start(m){
+        if (running) return;
+        if (m === 'gif' && doneGif) { trigger(doneGif.download); return; }
+        if (m === 'video' && doneVid) { trigger(doneVid.download); return; }
+        if (m === 'audio' && doneAudio) { trigger(doneAudio.download); return; }
+        mode = m; lock(true); showRunning();
+        const lab = m === 'gif' ? lblGif : (m === 'audio' ? lblAudio : lblVid);
+        if (lab) lab.textContent = m === 'gif' ? '生成中…' : (m === 'audio' ? '提取中…' : '下载中…');
+        try {
+          const payload = {sid: d.yt.sid, item: i, index: vsel};
+          if (m === 'gif') payload.gif = gsel;
+          if (m === 'audio') { payload.mode = 'audio'; payload.codec = 'mp3'; }
+          const res = await fetch('/api/yt/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+          const j = await res.json();
+          if (!j.ok) { fail(j.error || '启动失败'); return; }
+          taskId = j.taskId; poll();
+        } catch (e) { fail('连不上本机服务，稍后再试'); }
+      }
+      gchips.forEach(c => c.addEventListener('click', () => {
+        if (running || doneGif) return;
+        gsel = c.dataset.g; gchips.forEach(x => x.classList.toggle('on', x === c));
+      }));
+      vchips.forEach(c => c.addEventListener('click', () => {
+        if (running || doneVid) return;
+        vsel = Number(c.dataset.i); vchips.forEach((x, k) => x.classList.toggle('on', k === vsel));
+      }));
+      if (btnGif) btnGif.addEventListener('click', () => start('gif'));
+      if (btnVid) btnVid.addEventListener('click', () => start('video'));
+      if (btnAudio) btnAudio.addEventListener('click', () => start('audio'));
+      if (shareBtn) shareBtn.addEventListener('click', () => { if (doneGif) shareGif(doneGif, it.title || d.title || '清影 GIF', shareBtn); });
+      if (revealBtn) revealBtn.addEventListener('click', async () => {
+        const f = (doneGif || doneVid || {}).f;
+        if (!f) return;
+        try { await fetch('/api/reveal', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({f})}); } catch {}
+      });
+    });
+  }
+
+  function ytBlock(d){
+    const fs = d.yt.formats, def = d.yt.default, xgif = !!d.yt.xgif, isX = !!d.yt.gif;
+    const q = (xgif || fs.length < 2) ? '' : `
+      <div class="qual">
+        <div class="qlabel">清晰度${d.yt.duration ? `<span>时长 ${fmtDur(d.yt.duration)}</span>` : ''}</div>
+        <div class="qchips" id="qchips">
+          ${fs.map((f, i) => `<button type="button" class="qchip ${i === def ? 'on' : ''}" data-i="${i}">${esc(f.label)} <em>${esc(f.codec)}${f.size ? ' · ' + fmtSize(f.size) : ''}</em></button>`).join('')}
+        </div>
+        <div class="qmeta">${esc(d.yt.hint || '')}</div>
+      </div>`;
+    const g = isX ? `
+      <div class="qual" id="gifq">
+        <div class="qlabel">GIF 动图<span>${xgif ? '这条推文是动图：还原成本地 .gif，循环播放、无声音' : '转成本地 .gif（真实 GIF 文件），循环播放、无声音'}</span></div>
+        <div class="qchips" id="gchips">
+          <button type="button" class="qchip on" data-g="orig">原画 <em>≤24fps</em></button>
+          <button type="button" class="qchip" data-g="720">高清 <em>720P · 20fps</em></button>
+          <button type="button" class="qchip" data-g="540">中等 <em>540P · 15fps</em></button>
+          <button type="button" class="qchip" data-g="480">轻量 <em>480P · 12fps</em></button>
+        </div>
+      </div>` : '';
+    const au = xgif ? '' : `
+      <div class="qual" id="audioq">
+        <div class="qlabel">只要声音<span>原声直取 · 本机转成 MP3 / M4A</span></div>
+        <div class="qchips" id="achips">
+          <button type="button" class="qchip on" data-a="mp3">MP3 <em>192 kbps</em></button>
+          <button type="button" class="qchip" data-a="m4a">M4A <em>AAC · 体积更小</em></button>
+        </div>
+      </div>`;
+    return `${q}${g}${au}
+      <div class="prog" id="prog">
+        <div class="pbar"><i id="pbar"></i></div>
+        <div class="ptxt"><b id="ptxt">准备中…</b><span id="ppct"></span></div>
+      </div>
+      ${isX ? `<div class="gif-act" id="gifAct" style="display:flex"><span class="spacer" style="flex:1"></span><button class="icon-btn" id="gifShare" type="button" disabled title="分享 GIF" aria-label="分享 GIF">${svg.share}</button><button class="icon-btn" id="gifReveal" type="button" disabled title="在文件夹中显示" aria-label="在文件夹中显示">${svg.folder}<span id="gifRevealTxt" hidden></span></button></div>` : ''}`;
+  }
+
+  function wireYt(d){
+    const vchips = [...resultEl.querySelectorAll('#qchips .qchip')];
+    const gchips = [...resultEl.querySelectorAll('#gchips .qchip')];
+    const achips = [...resultEl.querySelectorAll('#achips .qchip')];
+    const ytGo = $('#ytGo'), ytGoTxt = $('#ytGoTxt');
+    const gifGo = $('#gifGo'), gifGoTxt = $('#gifGoTxt');
+    const audioGo = $('#audioGo'), audioGoTxt = $('#audioGoTxt');
+    const prog = $('#prog'), pbar = $('#pbar'), ptxt = $('#ptxt'), ppct = $('#ppct');
+    const gifAct = $('#gifAct'), shareBtn = $('#gifShare'), revealBtn = $('#gifReveal'), revealTxt = $('#gifRevealTxt');
+    if (shareBtn) shareBtn.disabled = true;
+    if (revealBtn) revealBtn.disabled = true;
+    let sel = d.yt.default, gsel = 'orig', asel = 'mp3', running = false, mode = null, taskId = null, timer = null;
+    let doneVideo = null, doneGif = null, doneAudio = null;
+
+    /* 分享按钮始终显示；不支持系统分享时由 shareGif 兜底 */
+    const isWin = /Win/i.test(navigator.platform || navigator.userAgent);
+    if (revealTxt) revealTxt.textContent = isWin ? '在资源管理器中显示' : '在访达中显示';
+
+    function setLocked(on){
+      running = on;
+      [...vchips, ...gchips, ...achips].forEach(c => c.disabled = on);
+      if (ytGo) ytGo.disabled = on;
+      if (gifGo) gifGo.disabled = on;
+      if (audioGo) audioGo.disabled = on;
+    }
+    function paint(t){
+      if (t.state !== 'running') return;
+      const phase = t.phase || '';
+      if (mode === 'gif' && phase === 'gif') {
+        prog.classList.remove('merge');
+        const pct = Math.max(0, Math.min(100, t.percent || 0));
+        pbar.style.width = pct.toFixed(1) + '%';
+        ptxt.textContent = '生成 GIF…' + (t.percent ? '（转码中）' : '');
+        ppct.textContent = t.percent ? pct.toFixed(0) + '%' : '';
+        return;
+      }
+      if (mode === 'audio' && (phase === 'converting' || phase === 'merging' || phase === 'finalizing')) {
+        prog.classList.add('merge'); prog.classList.remove('err', 'done');
+        ptxt.textContent = asel === 'mp3' ? '转换成 MP3…' : '封装成 M4A…';
+        ppct.textContent = '';
+        return;
+      }
+      if (phase === 'merging' || phase === 'finalizing') {
+        prog.classList.add('merge'); prog.classList.remove('err', 'done');
+        ptxt.textContent = mode === 'gif' ? '准备生成 GIF…' : (phase === 'merging' ? '合并画面与声音…' : '收尾中…');
+        ppct.textContent = '';
+        return;
+      }
+      prog.classList.remove('merge');
+      const pct = Math.max(0, Math.min(100, t.percent || 0));
+      pbar.style.width = pct.toFixed(1) + '%';
+      const name = phase === 'audio' ? '下载音频轨'
+        : (phase === 'video' ? (mode === 'gif' ? '下载原视频（用于转 GIF）' : '下载视频轨') : '正在获取视频地址…');
+      ptxt.textContent = name + (t.speed ? ' · ' + fmtSize(t.speed) + '/s' : '');
+      ppct.textContent = pct ? pct.toFixed(0) + '%' + (t.eta ? ' · 剩 ' + fmtDur(t.eta) : '') : '';
+    }
+    function fail(msg){
+      clearTimeout(timer); running = false; setLocked(false);
+      prog.classList.add('show', 'err'); prog.classList.remove('merge', 'done');
+      ptxt.textContent = msg || '任务失败，稍后再试'; ppct.textContent = '';
+      if (mode === 'gif' && gifGoTxt) gifGoTxt.textContent = '重试生成 GIF';
+      else if (mode === 'audio' && audioGoTxt) audioGoTxt.textContent = '重试提取 ' + asel.toUpperCase();
+      else if (ytGoTxt) ytGoTxt.textContent = '重试下载';
+      mode = null;
+    }
+    function finishVideo(t){
+      clearTimeout(timer); doneVideo = t.file; mode = null;
+      prog.classList.add('done'); prog.classList.remove('merge', 'err'); pbar.style.width = '100%';
+      ptxt.textContent = '已合并完成 · ' + fmtSize(t.file.size); ppct.textContent = '100%';
+      running = false; setLocked(false);
+      if (ytGoTxt) ytGoTxt.textContent = '再次保存到本机';
+      d.videos[0] = {label: '原片', quality: d.yt.formats[sel].label, url: '', preview: t.file.inline, download: t.file.download};
+      trigger(t.file.download);
+    }
+    function finishGif(t){
+      clearTimeout(timer); doneGif = t.file; mode = null;
+      prog.classList.add('done'); prog.classList.remove('merge', 'err'); pbar.style.width = '100%';
+      ptxt.textContent = 'GIF 已生成 · ' + fmtSize(t.file.size); ppct.textContent = '100%';
+      running = false; setLocked(false);
+      if (gifGoTxt) gifGoTxt.textContent = '再次保存 GIF';
+      if (gifAct) gifAct.style.display = 'flex';
+      if (shareBtn) shareBtn.disabled = false;
+      if (revealBtn) revealBtn.disabled = false;
+      trigger(t.file.download);
+    }
+    function finishAudio(t){
+      clearTimeout(timer); doneAudio = t.file; mode = null;
+      prog.classList.add('done'); prog.classList.remove('merge', 'err'); pbar.style.width = '100%';
+      ptxt.textContent = '音频已保存 · ' + fmtSize(t.file.size); ppct.textContent = '100%';
+      running = false; setLocked(false);
+      if (audioGoTxt) audioGoTxt.textContent = '再次保存 ' + asel.toUpperCase();
+      trigger(t.file.download);
+    }
+    async function poll(){
+      try {
+        const r = await fetch('/api/yt/task/' + taskId);
+        const t = await r.json();
+        if (!t.ok) throw new Error(t.error || '任务不见了');
+        paint(t);
+        if (t.state === 'done') { if (mode === 'gif') finishGif(t); else if (mode === 'audio') finishAudio(t); else finishVideo(t); }
+        else if (t.state === 'error') fail(t.error || '任务失败');
+        else timer = setTimeout(poll, 300);
+      } catch (e) {
+        fail('连接中断：' + (e.message || '稍后重试'));
+      }
+    }
+    async function start(m){
+      if (running) return;
+      if (m === 'video' && doneVideo) { trigger(doneVideo.download); return; }
+      if (m === 'gif' && doneGif) { trigger(doneGif.download); return; }
+      if (m === 'audio' && doneAudio) { trigger(doneAudio.download); return; }
+      mode = m; running = true; setLocked(true);
+      prog.classList.add('show'); prog.classList.remove('err', 'done', 'merge'); pbar.style.width = '0%';
+      ptxt.textContent = m === 'audio' ? '正在准备音频…' : '正在获取视频地址…'; ppct.textContent = '';
+      const btnTxt = m === 'gif' ? gifGoTxt : (m === 'audio' ? audioGoTxt : ytGoTxt);
+      if (btnTxt) btnTxt.textContent = m === 'gif' ? '生成中…' : (m === 'audio' ? '提取中…' : '下载中…');
+      try {
+        const payload = {sid: d.yt.sid, index: sel};
+        if (m === 'gif') payload.gif = gsel;
+        if (m === 'audio') { payload.mode = 'audio'; payload.codec = asel; }
+        const res = await fetch('/api/yt/start', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+        const j = await res.json();
+        if (!j.ok) { fail(j.error || '启动失败'); return; }
+        taskId = j.taskId;
+        poll();
+      } catch (e) {
+        fail('连不上本机服务，稍后再试');
+      }
+    }
+    vchips.forEach(c => c.addEventListener('click', () => {
+      if (running || doneVideo) return;
+      sel = Number(c.dataset.i);
+      vchips.forEach((x, i) => x.classList.toggle('on', i === sel));
+      if (ytGoTxt) ytGoTxt.textContent = '下载 ' + d.yt.formats[sel].label;
+    }));
+    gchips.forEach(c => c.addEventListener('click', () => {
+      if (running || doneGif) return;
+      gsel = c.dataset.g;
+      gchips.forEach(x => x.classList.toggle('on', x === c));
+    }));
+    achips.forEach(c => c.addEventListener('click', () => {
+      if (running || doneAudio) return;
+      asel = c.dataset.a;
+      achips.forEach(x => x.classList.toggle('on', x === c));
+      if (audioGoTxt) audioGoTxt.textContent = '提取音频 ' + asel.toUpperCase();
+    }));
+    if (ytGo) ytGo.addEventListener('click', () => start('video'));
+    if (gifGo) gifGo.addEventListener('click', () => start('gif'));
+    if (audioGo) audioGo.addEventListener('click', () => start('audio'));
+    if (shareBtn) shareBtn.addEventListener('click', () => { if (doneGif) shareGif(doneGif, d.title || '清影 GIF', shareBtn); });
+    if (revealBtn) revealBtn.addEventListener('click', async () => {
+      if (!doneGif) return;
+      try {
+        await fetch('/api/reveal', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({f: doneGif.f || ''})});
+      } catch {}
+    });
+  }
+
+  /* ---- 预览层（视频 / 图片，点蒙层或 Esc 关闭） ---- */
+  const lb = $('#lightbox'), lbStage = $('#lbStage'), lbCount = $('#lbCount'),
+        lbPrev = $('#lbPrev'), lbNext = $('#lbNext'), lbDl = $('#lbDl');
+  let viewer = {type: null, images: [], index: 0, dlLabel: '', sizes: null, sizeIdx: 0, onSize: null};
+
+  function setScrollLock(on){ document.documentElement.style.overflow = on ? 'hidden' : ''; }
+
+  function openVideo(v){
+    if (!v || !v.preview) return;
+    viewer = {type:'video', images: [], index: 0};
+    lbStage.innerHTML = `<video src="${esc(v.preview)}" controls autoplay playsinline></video>`;
+    lb.classList.remove('multi');
+    lbDl.innerHTML = `${svg.dl} 下载视频`;
+    lbDl.onclick = () => trigger(v.download);
+    lb.classList.add('show');
+    setScrollLock(true);
+    const vid = lbStage.querySelector('video');
+    if (vid) vid.play().catch(() => {});
+  }
+
+  function renderImage(){
+    const {images, index} = viewer;
+    const im = images[index];
+    if (!im) return;
+    lbStage.innerHTML = `<img src="${esc(im.src)}" alt="图 ${index+1}">`;
+    lbCount.textContent = `${index+1} / ${images.length}`;
+    lbDl.innerHTML = `${svg.dl} ${viewer.dlLabel || '下载这张'}`;
+    lbDl.onclick = () => trigger(im.download);
+    lb.classList.toggle('multi', images.length > 1);
+    const szEl = $('#lbSizes');
+    if (viewer.sizes && viewer.sizes.length > 1) {
+      szEl.innerHTML = viewer.sizes.map((s, i) => `<button type="button" class="lbsz ${i === viewer.sizeIdx ? 'on' : ''}" data-i="${i}">${esc(s.label)}</button>`).join('');
+      szEl.style.display = 'flex';
+      szEl.querySelectorAll('.lbsz').forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); setCoverSize(Number(b.dataset.i)); }));
+    } else {
+      szEl.innerHTML = '';
+      szEl.style.display = 'none';
+    }
+  }
+
+  function setCoverSize(i) {
+    const s = viewer.sizes && viewer.sizes[i];
+    if (!s) return;
+    viewer.sizeIdx = i;
+    viewer.images[0] = {src: s.src, download: s.download};
+    if (viewer.onSize) viewer.onSize(s);
+    renderImage();
+  }
+
+  function openCover(sizes, index, dlLabel, onSize) {
+    const s0 = sizes[index] || sizes[0];
+    viewer = {type: 'image', images: [{src: s0.src, download: s0.download}], index: 0, dlLabel: dlLabel || '',
+              sizes, sizeIdx: index, onSize: onSize || null};
+    renderImage();
+    lb.classList.add('show');
+    setScrollLock(true);
+  }
+
+  function openImages(images, index, dlLabel){
+    viewer = {type:'image', images, index, dlLabel: dlLabel || ''};
+    renderImage();
+    lb.classList.add('show');
+    setScrollLock(true);
+  }
+
+  function step(dir){
+    if (viewer.type !== 'image' || viewer.images.length < 2) return;
+    const n = viewer.images.length;
+    viewer.index = (viewer.index + dir + n) % n;
+    renderImage();
+  }
+
+  function closeLightbox(){
+    if (!lb.classList.contains('show')) return;
+    const vid = lbStage.querySelector('video');
+    if (vid) { vid.pause(); vid.removeAttribute('src'); try { vid.load(); } catch (e) {} }
+    lb.classList.remove('show');
+    setScrollLock(false);
+    viewer = {type:null, images: [], index: 0};
+    setTimeout(() => { if (!lb.classList.contains('show')) lbStage.innerHTML = ''; }, 260);
+  }
+
+  lb.addEventListener('click', e => { if (e.target.closest('[data-close]')) closeLightbox(); });
+  lbPrev.addEventListener('click', e => { e.stopPropagation(); step(-1); });
+  lbNext.addEventListener('click', e => { e.stopPropagation(); step(1); });
+  document.addEventListener('keydown', e => {
+    if (!lb.classList.contains('show')) return;
+    if (e.key === 'Escape') closeLightbox();
+    else if (e.key === 'ArrowLeft') step(-1);
+    else if (e.key === 'ArrowRight') step(1);
+  });
+
+  async function parse(text){
+    if (busy) return;
+    text = (text ?? input.value).trim();
+    if (!text) { showError('先粘贴一条分享链接或文案'); input.focus(); return; }
+    clearError();
+    setBusy(true);
+    try {
+      const res = await fetch('/api/parse', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({text})
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        showError(data.error || '解析失败，换个链接试试');
+        return;
+      }
+      renderResult(data);
+      saveHistory(text, data);
+      requestAnimationFrame(() => resultEl.scrollIntoView({behavior:'smooth', block:'start'}));
+    } catch (e) {
+      showError('连不上本机服务：确认已双击过「清影」的启动脚本（Windows 是 start.bat，Mac 是 start.command）');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /* ---- 历史 ---- */
+  const KEY = 'qingying.history.v1';
+  function loadHistory(){ try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } }
+  function storeHistory(list){ try { localStorage.setItem(KEY, JSON.stringify(list)); } catch {} }
+  function fmtAgo(ts){
+    const s = Math.max(0, (Date.now() - (ts || Date.now())) / 1000);
+    if (s < 60) return '刚刚';
+    if (s < 3600) return Math.floor(s / 60) + ' 分钟前';
+    if (s < 86400) return Math.floor(s / 3600) + ' 小时前';
+    if (s < 86400 * 7) return Math.floor(s / 86400) + ' 天前';
+    const d = new Date(ts || Date.now());
+    return (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日';
+  }
+  function saveHistory(text, d){
+    let list = loadHistory().filter(x => x.text !== text);
+    list.unshift({text, title: d.title || '', platform: d.platform || '', cover: d.cover || '', ts: Date.now()});
+    list = list.slice(0, 12);
+    storeHistory(list);
+    renderHistory();
+  }
+  function delHistory(i){
+    const list = loadHistory();
+    list.splice(i, 1);
+    storeHistory(list);
+    renderHistory();
+  }
+  function renderHistory(){
+    const list = loadHistory();
+    recentEl.classList.toggle('show', list.length > 0);
+    chipsEl.innerHTML = list.map((x, i) => {
+      const dot = PLATFORM_DOT[x.platform] || '#B9BBC2';
+      const pic = x.cover ? `<img src="${esc(x.cover)}" alt="" loading="lazy" onerror="this.remove()">` : '';
+      return `<div class="hitem" data-i="${i}" role="button" tabindex="0">
+        <span class="hthumb" style="--dot:${dot}">${pic}<i class="hdot"></i></span>
+        <span class="htxt"><b class="htitle">${esc(x.title || x.text).slice(0, 42)}</b><em class="hsub">${esc(x.platform || '链接')} · ${fmtAgo(x.ts)}</em></span>
+        <button class="hdel" type="button" data-del="${i}" title="删除这条" aria-label="删除这条">✕</button>
+      </div>`;
+    }).join('');
+    chipsEl.querySelectorAll('.hitem').forEach(el => {
+      el.addEventListener('click', ev => {
+        if (ev.target.closest('.hdel')) return;
+        const item = loadHistory()[Number(el.dataset.i)];
+        if (!item) return;
+        input.value = item.text;
+        parse(item.text);
+      });
+    });
+    chipsEl.querySelectorAll('.hdel').forEach(b => b.addEventListener('click', ev => {
+      ev.stopPropagation(); delHistory(Number(b.dataset.del));
+    }));
+  }
+  function askConfirm(opts){
+    return new Promise(resolve => {
+      const mask = $('#confirmMask'), title = $('#confirmTitle'), text = $('#confirmText');
+      const ok = $('#confirmOk'), cancel = $('#confirmCancel');
+      if (!mask) { resolve(false); return; }
+      title.textContent = opts.title || '确认操作？';
+      text.textContent = opts.text || '';
+      ok.textContent = opts.okText || '确定';
+      cancel.textContent = opts.cancelText || '取消';
+      ok.classList.toggle('confirm-danger', opts.danger !== false);
+      const onKey = e => {
+        if (e.key === 'Escape') { e.preventDefault(); done(false); }
+        if (e.key === 'Enter') { e.preventDefault(); done(true); }
+      };
+      const done = v => {
+        mask.classList.remove('show');
+        document.removeEventListener('keydown', onKey, true);
+        ok.onclick = cancel.onclick = mask.onclick = null;
+        resolve(v);
+      };
+      ok.onclick = () => done(true);
+      cancel.onclick = () => done(false);
+      mask.onclick = e => { if (e.target === mask) done(false); };
+      document.addEventListener('keydown', onKey, true);
+      mask.classList.add('show');
+      setTimeout(() => cancel.focus(), 30);
+    });
+  }
+  const clearBtn = $('#clearHist');
+  if (clearBtn) clearBtn.addEventListener('click', async () => {
+    if (!loadHistory().length) return;
+    const yes = await askConfirm({
+      title: '清空全部最近解析记录？',
+      text: '只会删除历史列表，不会删除已经保存到本机的文件。',
+      okText: '清空全部', cancelText: '取消', danger: true
+    });
+    if (!yes) return;
+    storeHistory([]); renderHistory();
+  });
+
+  /* ---- 关于清影 ---- */
+  const aboutMask = $('#aboutMask');
+  function setAboutTab(name){
+    if (!aboutMask) return;
+    aboutMask.querySelectorAll('.atab').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+    aboutMask.querySelectorAll('.apane').forEach(p => p.classList.toggle('on', p.id === 'apane-' + name));
+    if (name === 'maint') maintRefresh();
+  }
+  function openAbout(tab){ if (!aboutMask) return; setAboutTab(tab || 'log'); aboutMask.classList.add('show'); document.body.style.overflow = 'hidden'; }
+  function closeAbout(){ if (!aboutMask) return; aboutMask.classList.remove('show'); document.body.style.overflow = ''; }
+  if (aboutMask) {
+    const ab = $('#aboutBtn'); if (ab) ab.addEventListener('click', () => openAbout('log'));
+    const ac = $('#aboutClose'); if (ac) ac.addEventListener('click', closeAbout);
+    aboutMask.addEventListener('click', e => { if (e.target === aboutMask) closeAbout(); });
+    aboutMask.querySelectorAll('.atab').forEach(b => b.addEventListener('click', () => setAboutTab(b.dataset.tab)));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && aboutMask.classList.contains('show')) closeAbout(); });
+    document.querySelectorAll('[data-about-tab]').forEach(b => b.addEventListener('click', () => openAbout(b.dataset.aboutTab)));
+  }
+
+  /* ---- 深色模式：跟随系统 → 浅色 → 深色 循环 ---- */
+  const themeBtn = $('#themeBtn'), metaTheme = $('#metaTheme');
+  const THEME_KEY = 'qingying.theme';
+  const themeMQ = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  const THEME_TIP = {
+    auto: '外观：跟随系统（点击切到浅色）',
+    light: '外观：浅色（点击切到深色）',
+    dark: '外观：深色（点击切到跟随系统）'
+  };
+  function themePref(){ try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch (e) { return 'auto'; } }
+  function applyTheme(pref){
+    const dark = pref === 'dark' || (pref === 'auto' && themeMQ && themeMQ.matches);
+    if (dark) document.documentElement.dataset.theme = 'dark';
+    else document.documentElement.removeAttribute('data-theme');
+    document.documentElement.dataset.themeMode = pref;
+    if (themeBtn) { themeBtn.dataset.mode = dark ? 'dark' : 'light'; themeBtn.title = THEME_TIP[pref] || THEME_TIP.auto; themeBtn.setAttribute('aria-label', THEME_TIP[pref] || ''); }
+    if (metaTheme) metaTheme.setAttribute('content', dark ? '#0F1013' : '#F4F2ED');
+  }
+  applyTheme(themePref());
+  if (themeBtn) themeBtn.addEventListener('click', () => {
+    const cur = themePref();
+    const next = cur === 'auto' ? 'light' : (cur === 'light' ? 'dark' : 'auto');
+    try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
+    applyTheme(next);
+  });
+  if (themeMQ) {
+    const onScheme = () => { if (themePref() === 'auto') applyTheme('auto'); };
+    if (themeMQ.addEventListener) themeMQ.addEventListener('change', onScheme); else if (themeMQ.addListener) themeMQ.addListener(onScheme);
+  }
+
+  /* ---- 更新与诊断：缓存占用 / 清空、检查更新、复制诊断 ---- */
+  async function maintRefresh(){
+    const sub = $('#cacheSub'); if (!sub) return;
+    try {
+      const c = await (await fetch('/api/cache')).json();
+      sub.textContent = `已用 ${fmtSize(c.bytes)} · ${c.files} 个文件 · 保留 ${c.ttl_hours} 小时后自动清理` + (c.bytes ? '' : '（现在是空的）');
+    } catch (e) { sub.textContent = '读取失败：本机服务没响应'; }
+    try {
+      const d = await (await fetch('/api/diag')).json();
+      if (d.version) {
+        const v = $('#aboutVer'); if (v) v.textContent = 'v' + d.version;
+        const vs = $('#verSub'); if (vs) vs.textContent = '当前 v' + d.version;
+      }
+    } catch (e) {}
+  }
+  async function copyText(t){
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = t; ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy'); ta.remove(); return ok;
+    } catch (e) { return false; }
+  }
+  const cacheClearBtn = $('#cacheClear');
+  if (cacheClearBtn) cacheClearBtn.addEventListener('click', async () => {
+    const m = $('#cacheMsg'); cacheClearBtn.disabled = true; m.textContent = '清空中…'; m.className = 'stat-msg';
+    try {
+      const r = await (await fetch('/api/cache/clear', {method: 'POST'})).json();
+      await maintRefresh();
+      m.textContent = `已释放 ${fmtSize(r.freed)}（删除 ${r.removed} 个文件${r.skipped ? '，' + r.skipped + ' 个正在使用未删' : ''}）`;
+      m.className = 'stat-msg ok';
+    } catch (e) { m.textContent = '清空失败'; m.className = 'stat-msg bad'; }
+    cacheClearBtn.disabled = false;
+  });
+  const updBtn = $('#updCheck');
+  if (updBtn) updBtn.addEventListener('click', async () => {
+    const m = $('#updMsg'); updBtn.disabled = true; m.textContent = '检查中…'; m.className = 'stat-msg';
+    try {
+      const r = await (await fetch('/api/update/check')).json();
+      if (!r.ok) { m.textContent = r.error || '检查失败'; m.className = 'stat-msg bad'; }
+      else if (r.has_update) {
+        m.textContent = `发现新版本 v${r.latest}（当前 v${r.current}）` + (r.notes ? '：' + r.notes : '') + (r.url ? ' · ' + r.url : '');
+        m.className = 'stat-msg ok';
+      } else if (r.configured) { m.textContent = `已是最新版本 v${r.current}`; m.className = 'stat-msg ok'; }
+      else { m.textContent = `当前 v${r.current}，本机没有配置在线更新源（QINGYING_UPDATE_URL）；换新版时用新安装包覆盖即可`; }
+    } catch (e) { m.textContent = '连不上本机服务'; m.className = 'stat-msg bad'; }
+    updBtn.disabled = false;
+  });
+  const diagBtn = $('#diagCopy');
+  if (diagBtn) diagBtn.addEventListener('click', async () => {
+    const m = $('#diagMsg'); diagBtn.disabled = true; m.textContent = '整理中…'; m.className = 'stat-msg';
+    try {
+      const r = await (await fetch('/api/diag')).json();
+      const ok = await copyText(r.text || '');
+      m.textContent = ok ? '已复制，直接粘贴给对方即可' : '复制失败：浏览器没给剪贴板权限，可再点一次';
+      m.className = 'stat-msg ' + (ok ? 'ok' : 'bad');
+    } catch (e) { m.textContent = '连不上本机服务'; m.className = 'stat-msg bad'; }
+    diagBtn.disabled = false;
+  });
+
+  const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
+  if (!isMac) { const km = $('#kMod'); if (km) km.textContent = 'Ctrl'; }
+
+  /* ---- 事件 ---- */
+  parseBtn.addEventListener('click', () => parse());
+
+  input.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); parse(); }
+  });
+  input.addEventListener('paste', () => {
+    setTimeout(() => { if (/https?:\/\//.test(input.value)) parse(input.value); }, 120);
+  });
+
+  $('#pasteBtn').addEventListener('click', async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (!t) { showError('剪贴板是空的'); return; }
+      input.value = t;
+      parse(t);
+    } catch {
+      input.focus();
+      showError('浏览器没给剪贴板权限，直接按 ' + (isMac ? '⌘V' : 'Ctrl+V') + ' 粘贴就好');
+    }
+  });
+
+  renderHistory();
+})();
+</script>
+</body>
+</html>

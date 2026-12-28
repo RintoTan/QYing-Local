@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F4F2ED">
+<title>清影 · 本地去水印解析</title>
+<style>
+  :root{
+    --bg:#F4F2ED; --card:#FFFFFF; --ink:#16171B; --ink-2:#3A3C44; --muted:#777A84;
+    --line:rgba(22,23,27,.08); --line-2:rgba(22,23,27,.14);
+    --accent:#FF5A2A; --green:#0E9F6E;
+    --shadow:0 24px 60px -28px rgba(22,23,27,.35), 0 2px 6px rgba(22,23,27,.04);
+    --radius:22px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(900px 480px at 85% -10%, rgba(255,90,42,.10), transparent 60%),
+      radial-gradient(700px 420px at 0% 0%, rgba(20,159,110,.08), transparent 55%),
+      var(--bg);
+    color:var(--ink);
+    font-family:"SF Pro Display",-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    min-height:100vh;
+  }
+  .wrap{max-width:780px;margin:0 auto;padding:26px 20px 90px}
+
+  /* 顶栏 */
+  .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:44px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:.01em}
+  .mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(140deg,#16171B 0%,#16171B 45%,var(--accent) 120%);position:relative;overflow:hidden}
+  .mark::after{content:"";position:absolute;right:-6px;bottom:-6px;width:16px;height:16px;border-radius:50%;background:var(--accent)}
+  .brand em{font-style:normal;font-weight:500;font-size:12px;color:var(--muted);margin-left:2px;letter-spacing:.06em}
+  .pill{font-size:12px;color:var(--ink-2);border:1px solid var(--line-2);padding:6px 11px;border-radius:999px;background:rgba(255,255,255,.6);backdrop-filter:blur(6px)}
+
+  /* Hero */
+  .hero h1{font-size:clamp(30px,5.2vw,42px);line-height:1.12;letter-spacing:-.035em;margin:0 0 10px;font-weight:800}
+  .hero h1 span{color:var(--accent)}
+  .sub{margin:0 0 26px;color:var(--muted);font-size:14.5px;letter-spacing:.01em}
+
+  /* 输入卡 */
+  .box{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;transition:border-color .2s, box-shadow .2s}
+  .box:focus-within{border-color:rgba(22,23,27,.28)}
+  textarea{
+    display:block;width:100%;border:0;outline:0;resize:none;background:transparent;
+    padding:18px 20px 6px;font:inherit;font-size:16.5px;line-height:1.55;color:var(--ink);min-height:92px;
+  }
+  textarea::placeholder{color:#A3A6AE}
+  .box-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px 14px 16px}
+  .ghost{border:0;background:transparent;color:var(--muted);font:inherit;font-size:13.5px;padding:9px 8px;border-radius:10px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:color .15s,background .15s}
+  .ghost:hover{color:var(--ink);background:rgba(22,23,27,.05)}
+  .primary{
+    border:0;cursor:pointer;font:inherit;font-weight:650;font-size:15.5px;color:#fff;background:var(--ink);
+    padding:12px 22px;border-radius:14px;display:inline-flex;align-items:center;gap:9px;
+    transition:transform .12s ease, box-shadow .2s, opacity .2s;
+    box-shadow:0 10px 22px -12px rgba(22,23,27,.8);
+  }
+  .primary:hover{transform:translateY(-1px)}
+  .primary:active{transform:translateY(0) scale(.985)}
+  .primary[disabled]{opacity:.55;cursor:default;transform:none}
+  .primary .arrow{transition:transform .2s}
+  .primary:hover .arrow{transform:translateX(3px)}
+  .hint{margin:12px 4px 0;font-size:12.5px;color:var(--muted)}
+  kbd{font:inherit;font-size:11.5px;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:6px;padding:1px 5px;background:#fff;color:var(--ink-2)}
+
+  .err{margin:14px 0 0;padding:12px 15px;border-radius:14px;background:#FFF1EC;border:1px solid #FFD9CC;color:#9A3512;font-size:13.5px;line-height:1.6;display:none}
+  .err.show{display:block;animation:shake .28s ease}
+  @keyframes shake{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+
+  /* 结果卡 */
+  .result{margin-top:30px;display:none}
+  .result.show{display:block;animation:rise .35s cubic-bezier(.2,.7,.2,1)}
+  @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+  .media{position:relative;background:#111;aspect-ratio:16/9;max-height:420px;width:100%;overflow:hidden}
+  .media.tall{aspect-ratio:4/5;max-height:520px}
+  .media img{width:100%;height:100%;object-fit:cover;display:block}
+  .media .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.28) 0%,transparent 28%,transparent 62%,rgba(0,0,0,.45) 100%)}
+  .badge{position:absolute;top:14px;left:14px;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650;letter-spacing:.02em;padding:6px 11px;border-radius:999px;color:#fff;background:rgba(18,18,22,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  .badge i{width:7px;height:7px;border-radius:50%;background:var(--dot,#fff);display:inline-block}
+  .kindtag{position:absolute;top:14px;right:14px;font-size:12px;font-weight:600;padding:6px 11px;border-radius:999px;background:rgba(255,255,255,.9);color:var(--ink)}
+  .play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:62px;height:62px;border-radius:50%;background:rgba(255,255,255,.94);display:grid;place-items:center;box-shadow:0 12px 30px rgba(0,0,0,.35);pointer-events:none}
+  .play svg{margin-left:3px}
+
+  .body{padding:20px 22px 22px}
+  .title{margin:0 0 10px;font-size:20px;line-height:1.38;letter-spacing:-.01em;font-weight:750;word-break:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .meta{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:13.5px;margin-bottom:6px}
+  .avatar{width:26px;height:26px;border-radius:50%;object-fit:cover;background:#E8E6E0;flex:none}
+  .meta .name{color:var(--ink-2);font-weight:600}
+  .meta .sep{width:3px;height:3px;border-radius:50%;background:#C6C8CE}
+  .desc{margin:10px 0 0;font-size:13.5px;line-height:1.65;color:var(--muted);white-space:pre-wrap;word-break:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+
+  .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+  .btn{border:0;cursor:pointer;font:inherit;font-size:14.5px;font-weight:620;border-radius:13px;padding:12px 18px;display:inline-flex;align-items:center;gap:8px;text-decoration:none;transition:transform .12s, background .15s, box-shadow .2s}
+  .btn:active{transform:scale(.985)}
+  .btn-main{background:var(--ink);color:#fff;box-shadow:0 12px 24px -14px rgba(22,23,27,.9)}
+  .btn-main:hover{transform:translateY(-1px)}
+  .btn-sub{background:#F3F1EC;color:var(--ink);border:1px solid var(--line)}
+  .btn-sub:hover{background:#ECE9E2}
+  .btn-ghost{background:transparent;color:var(--muted);border:1px dashed var(--line-2)}
+  .btn-ghost:hover{color:var(--ink);border-color:var(--line-2);background:rgba(255,255,255,.6)}
+
+  /* 图集 */
+  .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px;margin-top:18px}
+  .thumb{position:relative;display:block;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#EEE;aspect-ratio:1/1;padding:0;margin:0;font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .35s ease}
+  .thumb:hover img{transform:scale(1.045)}
+  .thumb .dl{position:absolute;inset:auto 0 0 0;padding:22px 10px 8px;background:linear-gradient(transparent,rgba(0,0,0,.62));color:#fff;font-size:12px;font-weight:600;opacity:0;transition:opacity .2s;display:flex;align-items:center;gap:5px}
+  .thumb:hover .dl{opacity:1}
+  .thumb .live{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;font-weight:600;padding:3px 7px;border-radius:999px;backdrop-filter:blur(6px)}
+  .sec-label{margin:22px 2px 0;font-size:12px;font-weight:650;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+  .sec-row{display:flex;align-items:center;justify-content:space-between;margin-top:20px}
+  .sec-row .sec-label{margin:0}
+  .link-btn{border:0;background:transparent;font:inherit;color:var(--accent);font-size:13px;font-weight:650;cursor:pointer;padding:4px 2px}
+  .link-btn:hover{text-decoration:underline}
+
+  /* 骨架屏 */
+  .skeleton{display:none}
+  .skeleton.show{display:block}
+  .sk-line{height:14px;border-radius:7px;background:linear-gradient(90deg,#ECE9E3 25%,#F6F4EF 37%,#ECE9E3 63%);background-size:400% 100%;animation:sh 1.3s ease infinite;margin:10px 0}
+  .sk-media{width:100%;aspect-ratio:16/9;background:linear-gradient(90deg,#ECE9E3 25%,#F6F4EF 37%,#ECE9E3 63%);background-size:400% 100%;animation:sh 1.3s ease infinite}
+  @keyframes sh{0%{background-position:100% 0}100%{background-position:0 0}}
+
+  /* 最近 */
+  .recent{margin-top:34px;display:none}
+  .recent.show{display:block}
+  .recent h3{margin:0 0 10px;font-size:12px;font-weight:650;letter-spacing:.08em;color:var(--muted)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{border:1px solid var(--line);background:rgba(255,255,255,.7);border-radius:999px;padding:7px 13px 7px 10px;font-size:13px;color:var(--ink-2);cursor:pointer;display:inline-flex;align-items:center;gap:7px;max-width:100%;transition:background .15s,border-color .15s}
+  .chip:hover{background:#fff;border-color:var(--line-2)}
+  .chip i{width:6px;height:6px;border-radius:50%;background:var(--dot,#B9BBC2);flex:none}
+  .chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
+
+  footer{margin-top:56px;text-align:center;color:#9A9DA6;font-size:12px;line-height:1.9}
+  footer code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:rgba(22,23,27,.05);padding:1px 6px;border-radius:6px}
+
+  /* 预览（点封面看视频 / 点缩略图看大图，点蒙层关闭） */
+  .media{cursor:pointer}
+  .media img{transition:transform .5s ease}
+  .media:hover img{transform:scale(1.025)}
+  .play{transition:transform .2s ease}
+  .media:hover .play{transform:translate(-50%,-50%) scale(1.07)}
+  .cover-btn{position:absolute;right:14px;bottom:14px;z-index:2;border:0;cursor:pointer;font:inherit;font-size:12.5px;font-weight:600;color:#fff;background:rgba(18,18,22,.6);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);padding:7px 12px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;transition:background .15s,transform .15s}
+  .cover-btn:hover{background:rgba(18,18,22,.82);transform:translateY(-1px)}
+  .cover-btn svg{width:14px;height:14px}
+  .lightbox{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;opacity:0;visibility:hidden;transition:opacity .22s ease,visibility .22s}
+  .lightbox.show{opacity:1;visibility:visible}
+  .lb-backdrop{position:absolute;inset:0;background:rgba(10,10,12,.88);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+  .lb-stage{position:relative;z-index:1;max-width:92vw;max-height:82vh;display:flex;align-items:center;justify-content:center;pointer-events:none}
+  .lb-stage>*{pointer-events:auto}
+  .lb-stage video{max-width:92vw;max-height:82vh;border-radius:16px;background:#000;box-shadow:0 30px 90px rgba(0,0,0,.55);outline:none}
+  .lb-stage img{max-width:92vw;max-height:82vh;border-radius:14px;object-fit:contain;background:#111;box-shadow:0 30px 90px rgba(0,0,0,.55);display:block}
+  .lb-close{position:absolute;top:20px;right:22px;z-index:3;width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;cursor:pointer;display:grid;place-items:center;transition:background .15s,transform .15s}
+  .lb-close:hover{background:rgba(255,255,255,.24);transform:scale(1.06)}
+  .lb-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;font-size:24px;line-height:1;cursor:pointer;display:none;place-items:center;padding-bottom:4px;transition:background .15s}
+  .lb-nav:hover{background:rgba(255,255,255,.24)}
+  .lightbox.multi .lb-nav{display:grid}
+  .lb-prev{left:20px}
+  .lb-next{right:20px}
+  .lb-bar{position:absolute;left:0;right:0;bottom:24px;z-index:3;display:flex;align-items:center;justify-content:center;gap:14px;color:#fff}
+  .lb-count{font-size:13px;letter-spacing:.06em;color:rgba(255,255,255,.78);font-variant-numeric:tabular-nums;display:none}
+  .lightbox.multi .lb-count{display:inline}
+  .lb-dl{border:0;cursor:pointer;font:inherit;font-size:13.5px;font-weight:650;border-radius:999px;padding:10px 18px;background:#fff;color:var(--ink);display:inline-flex;align-items:center;gap:7px;box-shadow:0 10px 30px rgba(0,0,0,.35);transition:transform .15s}
+  .lb-dl:hover{transform:translateY(-1px)}
+  .lb-hint{position:absolute;left:0;right:0;top:24px;z-index:2;text-align:center;color:rgba(255,255,255,.45);font-size:12px;letter-spacing:.04em;pointer-events:none}
+
+  @media (max-width:640px){
+    .wrap{padding:18px 16px 70px}
+    .top{margin-bottom:30px}
+    .pill{display:none}
+    .body{padding:16px 16px 18px}
+    .title{font-size:18px}
+    .media{max-height:none}
+    .btn{flex:1 1 auto;justify-content:center}
+    .lb-prev{left:10px}
+    .lb-next{right:10px}
+    .lb-close{top:14px;right:14px}
+    .lb-hint{display:none}
+  }
+  @media (hover:none){
+    .thumb .dl{opacity:1}
+  }
+
+  /* demo staging */
+  .recent, footer { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><span class="mark"></span><span>清影</span><em>LOCAL</em></div>
+    <div class="pill">仅本机运行 · 无广告 · 不限次数</div>
+  </header>
+
+  <section class="hero">
+    <h1>粘贴链接，<span>直接拿原片。</span></h1>
+    <p class="sub">抖音 · 小红书 · 快手 · B站 · 视频号 · 微博 等 50+ 平台，无水印视频、图集、实况、封面一次拿全</p>
+
+    <div class="box">
+      <textarea id="input" rows="3" spellcheck="false" autocomplete="off" placeholder="在这里粘贴分享链接，或整段分享文案…"></textarea>
+      <div class="box-foot">
+        <button class="ghost" id="pasteBtn" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+          从剪贴板粘贴
+        </button>
+        <button class="primary" id="parseBtn" type="button">解析 <span class="arrow">→</span></button>
+      </div>
+    </div>
+    <div class="hint">粘贴后会自动开始解析，也可以按 <kbd>⌘</kbd> + <kbd>Enter</kbd></div>
+    <div class="err" id="err"></div>
+  </section>
+
+  <!-- 骨架 -->
+  <section class="skeleton" id="skeleton">
+    <div class="card">
+      <div class="sk-media"></div>
+      <div class="body">
+        <div class="sk-line" style="width:72%;height:18px"></div>
+        <div class="sk-line" style="width:38%"></div>
+        <div class="sk-line" style="width:90%"></div>
+        <div class="sk-line" style="width:54%;margin-top:18px;height:40px;border-radius:13px"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="result" id="result"></section>
+
+  <section class="recent" id="recent">
+    <h3>最近解析</h3>
+    <div class="chips" id="chips"></div>
+  </section>
+
+  <footer>
+    解析引擎：本机 <code>media-parser</code> · 所有请求只经过 127.0.0.1<br>
+    下载内容版权归原作者所有，仅限个人使用
+  </footer>
+</div>
+
+<!-- 预览层 -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="预览">
+  <div class="lb-backdrop" data-close></div>
+  <div class="lb-hint" id="lbHint">点击空白处或按 Esc 关闭</div>
+  <div class="lb-stage" id="lbStage"></div>
+  <button class="lb-close" type="button" data-close aria-label="关闭预览">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+  <button class="lb-nav lb-prev" id="lbPrev" type="button" aria-label="上一张">‹</button>
+  <button class="lb-nav lb-next" id="lbNext" type="button" aria-label="下一张">›</button>
+  <div class="lb-bar">
+    <span class="lb-count" id="lbCount"></span>
+    <button class="lb-dl" id="lbDl" type="button"></button>
+  </div>
+</div>
+
+<script>window.__MOCK={"ok": true, "kind": "video", "platform": "抖音", "title": "#日落前十分钟 #海面 #慢生活", "desc": "", "cover": "cover.jpg", "cover_dl": "cover.jpg", "author": {"name": "晚风观测站", "avatar": "avatar.jpg"}, "videos": [{"preview": "video.mp4", "download": "video.mp4", "label": "无水印 MP4", "quality": "1080P"}], "music": "audio.m4a"};</script>
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const input = $('#input'), parseBtn = $('#parseBtn'), resultEl = $('#result'),
+        errEl = $('#err'), skel = $('#skeleton'), recentEl = $('#recent'), chipsEl = $('#chips');
+
+  const PLATFORM_DOT = {
+    '抖音':'#25F4EE','小红书':'#FF2442','快手':'#FF4906','哔哩哔哩':'#FB7299','微博':'#E6162D',
+    '微信视频号':'#07C160','微信':'#07C160','知乎':'#0066FF','今日头条':'#F04142','西瓜视频':'#F04142'
+  };
+  let busy = false;
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const svg = {
+    dl: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>',
+    img: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L7 20"/></svg>',
+    music: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>',
+    play: '<svg width="24" height="24" viewBox="0 0 24 24" fill="#16171B"><path d="M6 4.5v15a.8.8 0 0 0 1.2.7l12.4-7.5a.8.8 0 0 0 0-1.4L7.2 3.8A.8.8 0 0 0 6 4.5Z"/></svg>',
+    live: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 18.4a9 9 0 0 0 0-12.8"/></svg>'
+  };
+
+  function showError(msg){
+    errEl.textContent = msg;
+    errEl.classList.add('show');
+  }
+  function clearError(){ errEl.classList.remove('show'); errEl.textContent=''; }
+
+  function setBusy(v){
+    busy = v;
+    parseBtn.disabled = v;
+    parseBtn.innerHTML = v ? '解析中 <span class="arrow">…</span>' : '解析 <span class="arrow">→</span>';
+    skel.classList.toggle('show', v);
+    if (v) resultEl.classList.remove('show');
+  }
+
+  function trigger(url){
+    const a = document.createElement('a');
+    a.href = url; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  function renderResult(d){
+    const dot = PLATFORM_DOT[d.platform] || '#B9BBC2';
+    let html = '';
+
+    if (d.kind === 'video' && d.videos.length){
+      const v = d.videos[0];
+      html += `
+      <div class="card">
+        <div class="media" data-pv="0" role="button" tabindex="0" aria-label="预览视频">
+          ${d.cover ? `<img src="${esc(d.cover)}" alt="" onerror="this.style.display='none'">` : ''}
+          <div class="shade"></div>
+          <div class="badge"><i style="--dot:${dot}"></i>${esc(d.platform || '视频')}</div>
+          <div class="kindtag">视频</div>
+          <div class="play">${svg.play}</div>
+          ${d.cover ? `<button class="cover-btn" type="button" data-cover-preview aria-label="预览封面">${svg.img} 封面</button>` : ''}
+        </div>
+        <div class="body">
+          <h2 class="title">${esc(d.title)}</h2>
+          <div class="meta">
+            ${d.author.avatar ? `<img class="avatar" src="${esc(d.author.avatar)}" alt="">` : ''}
+            ${d.author.name ? `<span class="name">${esc(d.author.name)}</span><span class="sep"></span>` : ''}
+            <span>${esc(d.platform || '')}</span>
+            ${v.quality ? `<span class="sep"></span><span>${esc(v.quality)}</span>` : ''}
+          </div>
+          ${d.desc && d.desc !== d.title ? `<p class="desc">${esc(d.desc)}</p>` : ''}
+          <div class="actions">
+            <button class="btn btn-main" data-dl="${esc(v.download)}">${svg.dl} 下载无水印视频</button>
+            ${d.cover_dl ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
+            ${d.music ? `<button class="btn btn-sub" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
+          </div>
+          ${d.videos.length > 1 ? `<div class="sec-label">更多视频</div><div class="actions">` + d.videos.slice(1).map(vv => `<button class="btn btn-sub" data-dl="${esc(vv.download)}">${svg.dl} ${esc(vv.label)}</button>`).join('') + `</div>` : ''}
+        </div>
+      </div>`;
+    } else if (d.kind === 'images' && d.images.length){
+      html += `
+      <div class="card">
+        <div class="body">
+          <h2 class="title">${esc(d.title)}</h2>
+          <div class="meta">
+            ${d.author.avatar ? `<img class="avatar" src="${esc(d.author.avatar)}" alt="">` : ''}
+            ${d.author.name ? `<span class="name">${esc(d.author.name)}</span><span class="sep"></span>` : ''}
+            <span>${esc(d.platform || '')}</span><span class="sep"></span><span>${d.images.length} 张图</span>
+          </div>
+          ${d.desc && d.desc !== d.title ? `<p class="desc">${esc(d.desc)}</p>` : ''}
+          <div class="actions">
+            <button class="btn btn-main" id="dlAll">${svg.dl} 下载全部 ${d.images.length} 张</button>
+            ${d.cover_dl ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
+            ${d.music ? `<button class="btn btn-sub" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
+          </div>
+          <div class="thumbs">
+            ${d.images.map((im, i) => `
+              <button class="thumb" type="button" data-img="${i}" aria-label="预览图 ${i+1}">
+                <img loading="lazy" src="${esc(im.src)}" alt="图 ${i+1}">
+                ${im.live ? `<span class="live">${svg.live} 实况</span>` : ''}
+                <span class="dl">${svg.img} 点击预览</span>
+              </button>`).join('')}
+          </div>
+        </div>
+      </div>`;
+    } else {
+      html = `<div class="card"><div class="body"><h2 class="title">没有找到可下载的内容</h2><p class="desc">这条链接可能是纯文字或已被删除，换一条试试。</p></div></div>`;
+    }
+
+    resultEl.innerHTML = html;
+    resultEl.classList.add('show');
+
+    resultEl.querySelectorAll('[data-dl]').forEach(b => b.addEventListener('click', () => trigger(b.dataset.dl)));
+    const dlAll = $('#dlAll');
+    if (dlAll) dlAll.addEventListener('click', () => {
+      d.images.forEach((im, i) => setTimeout(() => trigger(im.download), i * 380));
+      d.images.filter(im => im.live).forEach((im, i) => setTimeout(() => trigger(im.live), (d.images.length + i) * 380));
+    });
+
+    // 预览入口：点封面看视频，点缩略图看大图
+    const pv = resultEl.querySelector('[data-pv]');
+    if (pv) {
+      pv.addEventListener('click', () => openVideo(d.videos[0]));
+      pv.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openVideo(d.videos[0]); } });
+    }
+    resultEl.querySelectorAll('[data-img]').forEach(el => {
+      el.addEventListener('click', () => openImages(d.images, Number(el.dataset.img)));
+    });
+    const coverBtn = resultEl.querySelector('[data-cover-preview]');
+    if (coverBtn) {
+      coverBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        if (d.cover) openImages([{src: d.cover, download: d.cover_dl || ''}], 0, '下载封面');
+      });
+    }
+  }
+
+  /* ---- 预览层（视频 / 图片，点蒙层或 Esc 关闭） ---- */
+  const lb = $('#lightbox'), lbStage = $('#lbStage'), lbCount = $('#lbCount'),
+        lbPrev = $('#lbPrev'), lbNext = $('#lbNext'), lbDl = $('#lbDl');
+  let viewer = {type: null, images: [], index: 0, dlLabel: ''};
+
+  function setScrollLock(on){ document.documentElement.style.overflow = on ? 'hidden' : ''; }
+
+  function openVideo(v){
+    if (!v || !v.preview) return;
+    viewer = {type:'video', images: [], index: 0};
+    lbStage.innerHTML = `<video src="${esc(v.preview)}" controls autoplay playsinline></video>`;
+    lb.classList.remove('multi');
+    lbDl.innerHTML = `${svg.dl} 下载视频`;
+    lbDl.onclick = () => trigger(v.download);
+    lb.classList.add('show');
+    setScrollLock(true);
+    const vid = lbStage.querySelector('video');
+    if (vid) vid.play().catch(() => {});
+  }
+
+  function renderImage(){
+    const {images, index} = viewer;
+    const im = images[index];
+    if (!im) return;
+    lbStage.innerHTML = `<img src="${esc(im.src)}" alt="图 ${index+1}">`;
+    lbCount.textContent = `${index+1} / ${images.length}`;
+    lbDl.innerHTML = `${svg.dl} ${viewer.dlLabel || '下载这张'}`;
+    lbDl.onclick = () => trigger(im.download);
+    lb.classList.toggle('multi', images.length > 1);
+  }
+
+  function openImages(images, index, dlLabel){
+    viewer = {type:'image', images, index, dlLabel: dlLabel || ''};
+    renderImage();
+    lb.classList.add('show');
+    setScrollLock(true);
+  }
+
+  function step(dir){
+    if (viewer.type !== 'image' || viewer.images.length < 2) return;
+    const n = viewer.images.length;
+    viewer.index = (viewer.index + dir + n) % n;
+    renderImage();
+  }
+
+  function closeLightbox(){
+    if (!lb.classList.contains('show')) return;
+    const vid = lbStage.querySelector('video');
+    if (vid) { vid.pause(); vid.removeAttribute('src'); try { vid.load(); } catch (e) {} }
+    lb.classList.remove('show');
+    setScrollLock(false);
+    viewer = {type:null, images: [], index: 0};
+    setTimeout(() => { if (!lb.classList.contains('show')) lbStage.innerHTML = ''; }, 260);
+  }
+
+  lb.addEventListener('click', e => { if (e.target.closest('[data-close]')) closeLightbox(); });
+  lbPrev.addEventListener('click', e => { e.stopPropagation(); step(-1); });
+  lbNext.addEventListener('click', e => { e.stopPropagation(); step(1); });
+  document.addEventListener('keydown', e => {
+    if (!lb.classList.contains('show')) return;
+    if (e.key === 'Escape') closeLightbox();
+    else if (e.key === 'ArrowLeft') step(-1);
+    else if (e.key === 'ArrowRight') step(1);
+  });
+
+  async function parse(text){
+    if (busy) return;
+    text = (text ?? input.value).trim();
+    if (!text) { showError('先粘贴一条分享链接或文案'); input.focus(); return; }
+    clearError();
+    setBusy(true);
+    try {
+      await new Promise(r => setTimeout(r, 520));
+      const data = window.__MOCK;
+      if (!data.ok) { showError(data.error || '解析失败，换个链接试试'); return; }
+      renderResult(data);
+      saveHistory(text, data);
+      requestAnimationFrame(() => resultEl.scrollIntoView({behavior:'smooth', block:'start'}));
+    } catch (e) {
+      showError('连不上本机服务：确认已双击过「清影」的启动脚本（Windows 是 start.bat，Mac 是 start.command）');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /* ---- 历史 ---- */
+  const KEY = 'qingying.history.v1';
+  function loadHistory(){ try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } }
+  function saveHistory(text, d){
+    let list = loadHistory().filter(x => x.text !== text);
+    list.unshift({text, title: d.title || '', platform: d.platform || '', ts: Date.now()});
+    list = list.slice(0, 12);
+    try { localStorage.setItem(KEY, JSON.stringify(list)); } catch {}
+    renderHistory();
+  }
+  function renderHistory(){
+    const list = loadHistory();
+    recentEl.classList.toggle('show', list.length > 0);
+    chipsEl.innerHTML = list.map((x, i) => {
+      const dot = PLATFORM_DOT[x.platform] || '#B9BBC2';
+      return `<button class="chip" data-i="${i}"><i style="--dot:${dot}"></i><span>${esc(x.title || x.text).slice(0, 34)}</span></button>`;
+    }).join('');
+    chipsEl.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
+      const item = loadHistory()[Number(c.dataset.i)];
+      if (!item) return;
+      input.value = item.text;
+      parse(item.text);
+    }));
+  }
+
+  /* ---- 事件 ---- */
+  parseBtn.addEventListener('click', () => parse());
+
+  input.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); parse(); }
+  });
+  input.addEventListener('paste', () => {
+    setTimeout(() => { if (/https?:\/\//.test(input.value)) parse(input.value); }, 120);
+  });
+
+  $('#pasteBtn').addEventListener('click', async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (!t) { showError('剪贴板是空的'); return; }
+      input.value = t;
+      parse(t);
+    } catch {
+      input.focus();
+      showError('浏览器没给剪贴板权限，直接按 ⌘V 粘贴就好');
+    }
+  });
+
+  window.__demo = { parse, renderResult, openVideo, openImages, closeLightbox, renderImage, step, getViewer: () => viewer };
+  renderHistory();
+})();
+</script>
+</body>
+</html>
