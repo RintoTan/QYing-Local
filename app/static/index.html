@@ -221,6 +221,18 @@
   .ck-tip-txt{flex:1;min-width:0;color:var(--ink-2)}
   .ck-tip-btn{flex:none;border:0;background:none;padding:0;margin:0;font:inherit;font-size:12px;font-weight:650;color:var(--accent);cursor:pointer;white-space:nowrap;line-height:1.62}
   .ck-tip-btn:hover{text-decoration:underline;text-underline-offset:2px}
+  /* v1.18：更新小红点（关于清影按钮 / 更新与诊断标签页 / 版本与更新卡片） */
+  .about-btn{position:relative}
+  .u-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#E5484D;flex:none;vertical-align:middle}
+  .about-btn .u-dot{position:absolute;top:5px;right:5px;box-shadow:0 0 0 2px var(--bg)}
+  .u-dot[hidden]{display:none}
+  .atab{position:relative}
+  .atab .u-dot{position:absolute;top:5px;right:4px;width:6px;height:6px}
+  .maint-title .u-dot{margin-left:3px}
+  /* v1.18：一键更新进度条 */
+  .upd-bar{flex-basis:100%;height:5px;border-radius:999px;background:var(--track);overflow:hidden;margin-top:3px}
+  .upd-bar[hidden]{display:none}
+  .upd-bar i{display:block;height:100%;width:0;border-radius:999px;background:var(--accent);transition:width .25s ease}
   .about-tip{font-size:11.5px;color:var(--muted);line-height:1.55;margin:0 0 10px}
 
   /* 自定义确认弹窗（不用浏览器默认 confirm） */
@@ -511,6 +523,7 @@
       <button class="about-btn" id="aboutBtn" type="button" title="关于清影" aria-label="关于清影">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.2"/></svg>
         <span>关于清影</span>
+        <i class="u-dot" id="aboutDot" hidden></i>
       </button>
     </div>
   </header>
@@ -564,7 +577,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.17</span>本地去水印解析 · 2026-12-29</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.18</span>本地去水印解析 · 2026-12-30</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -575,10 +588,16 @@
       <button class="atab on" type="button" role="tab" data-tab="log">更新日志</button>
       <button class="atab" type="button" role="tab" data-tab="cookie">登录态</button>
       <button class="atab" type="button" role="tab" data-tab="ext">浏览器扩展</button>
-      <button class="atab" type="button" role="tab" data-tab="maint">更新与诊断</button>
+      <button class="atab" type="button" role="tab" data-tab="maint">更新与诊断<i class="u-dot" id="maintDot" hidden></i></button>
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.18</b><span>2026-12-30</span></div><ul>
+        <li>一键更新（增量补丁）：检查更新后点「一键更新到 vX.Y」，只下载改动过的文件（几十 KB，sha256 校验），由托盘启动器停服务 → 备份 → 覆盖 → 重启完成；登录态、cookies.txt、缓存都不动；目录不可写或没开启动器时退回「升级脚本 / 完整包」</li>
+        <li>浏览器扩展 1.1：只按受支持域名逐个读取 Cookie（不再整库读取）；右键菜单「用清影解析当前链接」；弹窗显示各平台登录态概览，高亮当前站点并支持「点哪个只发哪个」；清影没启动时工具栏图标显示红点；弹窗里可两次点击清除清影已保存的登录态</li>
+        <li>支持用 http://127.0.0.1:8070/?url=链接 直接解析（扩展右键 / 弹窗按钮跳转过来会自动填入并开始）</li>
+        <li>关于清影按钮、更新与诊断标签页、版本与更新卡片：有新版本时显示小红点，打开「更新与诊断」后自动消失</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.17</b><span>2026-12-29</span></div><ul>
         <li>「诊断情况」改成独立弹窗：上半屏按条目展示版本、系统、端口、解析服务、代理、ffmpeg / yt-dlp、JS 运行时、登录态、cookies.txt、浏览器扩展、缓存，带状态圆点与「N 项正常 / 异常」汇总；下半屏是原始诊断文本与「复制诊断信息」按钮（/api/diag 增加结构化条目）</li>
         <li>解析结果新增登录态弱提醒：该平台还没配登录态时，结果卡里多一行虚线小提示，按平台实际情况说明登录能拿到什么——B 站：未登录最高 720P，登录后 1080P，大会员账号再解锁 1080P+ / 1080P60 / 4K；抖音：实况动轨 / 短剧；小红书 / 快手 / 微博 / 视频号 / 拼多多：过登录与风控；YouTube / X / TikTok：登录限制内容，清晰度不因登录提高也会明说；点提示直达对应平台登录态</li>
@@ -738,9 +757,9 @@
         <div class="stat-act"><button class="mini-btn" id="cacheClear" type="button">清空缓存</button><span class="stat-msg" id="cacheMsg"></span></div>
       </div>
       <div class="maint-card">
-        <div class="maint-title">版本与更新</div>
-        <div class="maint-sub" id="verSub">当前 v1.17 · 2026-12-29</div>
-        <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><span class="stat-msg" id="updMsg"></span></div>
+        <div class="maint-title">版本与更新<i class="u-dot" id="verDot" hidden></i></div>
+        <div class="maint-sub" id="verSub">当前 v1.18 · 2026-12-30</div>
+        <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><button class="mini-btn warm" id="updDo" type="button" hidden>一键更新</button><span class="stat-msg" id="updMsg"></span><div class="upd-bar" id="updBar" hidden><i id="updBarFill"></i></div></div>
       </div>
       <div class="maint-card">
         <div class="maint-title">诊断信息</div>
@@ -1732,7 +1751,7 @@
     if (!aboutMask) return;
     aboutMask.querySelectorAll('.atab').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
     aboutMask.querySelectorAll('.apane').forEach(p => p.classList.toggle('on', p.id === 'apane-' + name));
-    if (name === 'maint') maintRefresh();
+    if (name === 'maint'){ maintRefresh(); setDots(false); }
     if (name === 'ext') extLoad(true);
   }
   function openAbout(tab, cookieKey){
@@ -2390,21 +2409,97 @@
     cacheClearBtn.disabled = false;
   });
   const updBtn = $('#updCheck');
-  if (updBtn) updBtn.addEventListener('click', async () => {
-    const m = $('#updMsg'); updBtn.disabled = true; m.textContent = '检查中…'; m.className = 'stat-msg';
+  const updDo = $('#updDo');
+  const updBar = $('#updBar');
+  const updBarFill = $('#updBarFill');
+  let updState = null;
+  function setDots(on){
+    ['#aboutDot', '#maintDot', '#verDot'].forEach(s => { const el = $(s); if (el) el.hidden = !on; });
+  }
+  function updRender(r){
+    updState = r || null;
+    if (!r || !r.ok) return;
+    if (!r.has_update) { setDots(false); if (updDo) updDo.hidden = true; return; }
+    setDots(true);
+    if (updDo) {
+      if (r.can_patch && r.patch) { updDo.hidden = false; updDo.disabled = false; updDo.textContent = `一键更新到 v${r.latest}`; }
+      else { updDo.hidden = true; }
+    }
+  }
+  async function updCheckRun(silent){
+    const m = $('#updMsg');
+    if (!silent){ updBtn.disabled = true; m.textContent = '检查中…'; m.className = 'stat-msg'; }
     try {
-      const r = await (await fetch('/api/update/check')).json();
-      if (!r.ok) { m.textContent = r.error || '检查失败'; m.className = 'stat-msg bad'; }
-      else if (r.has_update) {
+      const r = await (await fetch('/api/update/check', {cache: 'no-store'})).json();
+      if (!r.ok) { if (!silent){ m.textContent = r.error || '检查失败'; m.className = 'stat-msg bad'; } return r; }
+      if (r.has_update) {
         m.className = 'stat-msg ok';
-        m.innerHTML = `发现新版本 v${esc(r.latest)}（当前 v${esc(r.current)}）`
-          + (r.notes ? '：' + esc(r.notes) : '')
+        m.innerHTML = `发现新版本 v${esc(r.latest)}（当前 v${esc(r.current)}）` + (r.notes ? '：' + esc(r.notes) : '')
           + (r.url ? ` <a class="stat-link" href="${esc(r.url)}" target="_blank" rel="noopener">前往下载 →</a>` : '');
       } else if (r.configured) { m.textContent = `已是最新版本 v${r.current}`; m.className = 'stat-msg ok'; }
       else { m.textContent = `当前 v${r.current}，本机没有配置在线更新源（QINGYING_UPDATE_URL）；换新版时用新安装包覆盖即可`; }
-    } catch (e) { m.textContent = '连不上本机服务'; m.className = 'stat-msg bad'; }
-    updBtn.disabled = false;
+      updRender(r);
+      return r;
+    } catch (e) { if (!silent){ m.textContent = '连不上本机服务'; m.className = 'stat-msg bad'; } return null; }
+    finally { if (!silent) updBtn.disabled = false; }
+  }
+  if (updBtn) updBtn.addEventListener('click', () => updCheckRun(false));
+  if (updDo) updDo.addEventListener('click', async () => {
+    const r = updState; if (!r || !r.patch) return;
+    const m = $('#updMsg');
+    const kb = r.patch.size ? Math.max(1, Math.round(r.patch.size / 1024)) + ' KB' : '几十 KB';
+    const yes = await askConfirm({ title: `下载并更新到 v${r.latest}？`,
+      text: `只下载改动过的文件（约 ${kb}），sha256 校验后由启动器停服务 → 备份 → 覆盖 → 重启。登录态、cookies.txt、缓存不会动；更新期间正在进行的下载 / 转码会中断。`,
+      okText: '下载更新' });
+    if (!yes) return;
+    updDo.disabled = true; updBtn.disabled = true;
+    m.textContent = '正在下载补丁…'; m.className = 'stat-msg';
+    if (updBar) { updBar.hidden = false; updBarFill.style.width = '35%'; }
+    try {
+      const res = await (await fetch('/api/update/patch/download', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({url: r.patch.url, sha256: r.patch.sha256, version: r.latest})})).json();
+      if (updBar) updBarFill.style.width = res.ok ? '100%' : '0';
+      if (!res.ok) {
+        m.textContent = res.error || '下载失败'; m.className = 'stat-msg bad';
+        updDo.disabled = false; updBtn.disabled = false;
+        setTimeout(() => { if (updBar) updBar.hidden = true; }, 1800);
+        return;
+      }
+      const pd = res.pending || {};
+      m.className = 'stat-msg ok';
+      m.textContent = `补丁已校验（sha256 通过，${(pd.files || []).length} 个文件，${Math.max(1, Math.round((pd.size || 0) / 1024))} KB） `;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'stat-link';
+      b.style.cssText = 'border:0;background:none;padding:0;cursor:pointer;font:inherit;font-weight:650';
+      b.textContent = '立即重启并更新 →';
+      b.addEventListener('click', async () => {
+        b.disabled = true; m.textContent = '正在应用补丁并重启…'; m.className = 'stat-msg';
+        try {
+          const ap = await (await fetch('/api/update/patch/apply', {method: 'POST'})).json();
+          if (!ap.ok) { m.textContent = ap.error || '应用失败'; m.className = 'stat-msg bad'; b.disabled = false; return; }
+          if (ap.restarting) {
+            m.textContent = `正在重启到 v${ap.version}，页面会自动恢复…`; m.className = 'stat-msg ok';
+            const t0 = Date.now();
+            const timer = setInterval(async () => {
+              try {
+                const pj = await (await fetch('/api/ping', {cache: 'no-store'})).json();
+                if (pj && pj.ok && pj.version === ap.version) { clearInterval(timer); location.href = '/'; }
+              } catch (e) {}
+              if (Date.now() - t0 > 60000) { clearInterval(timer); m.textContent = '没等到服务恢复：双击 QYingLocal.exe 即可（新版本文件已替换完成）'; m.className = 'stat-msg bad'; }
+            }, 1000);
+          } else {
+            m.textContent = (ap.message || '已生成升级脚本') + ' ' + (ap.cmd || '');
+            m.className = 'stat-msg ok';
+          }
+        } catch (e) { m.textContent = '连不上本机服务'; m.className = 'stat-msg bad'; b.disabled = false; }
+      });
+      m.appendChild(b);
+    } catch (e) {
+      m.textContent = '连不上本机服务'; m.className = 'stat-msg bad';
+      updDo.disabled = false; updBtn.disabled = false;
+    }
   });
+  setTimeout(() => { if (updBtn) updCheckRun(true); }, 700);
   /* ---- 诊断情况弹窗（v1.17）：上半屏可视化条目，下方原始文本 + 复制 ---- */
   const diagMask = $('#diagMask');
   const diagGrid = $('#diagGrid');
@@ -2519,6 +2614,16 @@
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
     openAbout(h === 'cookie' ? 'cookie' : 'ext');
   }
+  /* 快捷入口：扩展右键 / 弹窗打开 /?url=<链接>，自动填入并开始解析（v1.18） */
+  (function openFromQuery(){
+    try {
+      const u0 = (new URLSearchParams(location.search).get('url') || '').trim();
+      if (!u0 || !/^https?:\/\//i.test(u0)) return;
+      history.replaceState(null, '', location.pathname + location.hash);
+      if (input) input.value = u0;
+      setTimeout(() => { parse(u0); }, 150);
+    } catch (e) {}
+  })();
   window.addEventListener('hashchange', openFromHash);
   setTimeout(openFromHash, 80);
 })();
