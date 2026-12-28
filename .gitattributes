@@ -1,0 +1,6 @@
+# Windows 批处理必须 CRLF，否则 cmd.exe 解析会截断命令（表现为 'sions' / 'le' 不是内部或外部命令）
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+# macOS / Unix 启动脚本保持 LF
+*.command text eol=lf
+*.sh      text eol=lf
