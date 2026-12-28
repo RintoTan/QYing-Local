@@ -147,7 +147,10 @@
   .stat-act{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px;align-items:center}
   .mini-btn{border:1px solid var(--line-2);background:var(--surface);border-radius:10px;padding:7px 11px;font:inherit;font-size:12px;font-weight:650;color:var(--ink-2);cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:background .15s,border-color .15s}
   .mini-btn:hover{background:var(--chip);color:var(--ink)}
-  .mini-btn[disabled]{opacity:.5;cursor:default}
+  .mini-btn[hidden]{display:none}
+  .mini-btn[disabled]{cursor:default;background:var(--chip);border-color:var(--line);color:var(--muted);opacity:.75}
+  .about-meta .gh-link{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:650;color:var(--ink-2);text-decoration:none;border:1px solid var(--line-2);background:var(--soft);border-radius:999px;padding:4px 9px}
+  .about-meta .gh-link:hover{color:var(--accent);border-color:var(--accent)}
   .mini-btn.warm{background:var(--accent);border-color:var(--accent);color:#fff}
   .mini-btn.warm:hover{background:#F04E1F;color:#fff}
   .stat-msg{font-size:11.5px;color:var(--muted);flex-basis:100%;line-height:1.5;white-space:pre-line}
@@ -214,6 +217,7 @@
   .diag-raw{margin:0;padding:8px 10px;max-height:104px;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--card);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.58;color:var(--ink-2);white-space:pre-wrap;word-break:break-all}
   .diag-foot{display:flex;align-items:center;gap:9px;margin-top:9px;flex-wrap:wrap}
   .diag-foot .stat-msg{flex:1 1 auto}
+  .diag-warn{margin-top:8px;padding:8px 10px;border-radius:10px;font-size:11.5px;line-height:1.55}
   @media (max-width:520px){ .diag-grid{grid-template-columns:1fr} }
   /* 解析结果里的登录态弱提醒（v1.17）：虚线浅底，只提一句 + 一个文字按钮，不抢结果卡的视觉 */
   .ck-tip{display:flex;align-items:flex-start;gap:8px;margin:11px 0 0;padding:9px 11px;border:1px dashed var(--line-2);border-radius:12px;background:var(--soft);font-size:12px;line-height:1.62}
@@ -582,6 +586,7 @@
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
       <span>yt-dlp · ffmpeg · quickjs</span>
+      <a class="gh-link" href="https://github.com/RintoTan/QYing-Local" target="_blank" rel="noopener" title="打开公开仓库：RintoTan/QYing-Local">GitHub 仓库 ↗</a>
     </div>
     <div class="about-rule"></div>
     <div class="atabs" role="tablist" aria-label="关于清影">
@@ -759,14 +764,13 @@
       <div class="maint-card">
         <div class="maint-title">版本与更新<i class="u-dot" id="verDot" hidden></i></div>
         <div class="maint-sub" id="verSub">当前 v1.18 · 2026-12-30</div>
-        <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><button class="mini-btn warm" id="updDo" type="button" hidden>一键更新</button><span class="stat-msg" id="updMsg"></span><div class="upd-bar" id="updBar" hidden><i id="updBarFill"></i></div></div>
+        <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><button class="mini-btn" id="updDo" type="button" disabled>一键更新</button><span class="stat-msg" id="updMsg"></span><div class="upd-bar" id="updBar" hidden><i id="updBarFill"></i></div></div>
       </div>
       <div class="maint-card">
         <div class="maint-title">诊断信息</div>
         <div class="maint-sub">版本、系统、端口、代理是否生效、ffmpeg / yt-dlp、Cookie 状态、缓存占用，加最后几行日志（Cookie 值会自动打码）。</div>
         <div class="stat-act"><button class="mini-btn warm" id="diagView" type="button">查看诊断情况</button><span class="stat-msg" id="diagMsg"></span></div>
       </div>
-      <div class="note-warn">把诊断信息发给别人排查前，先扫一眼里面有没有不想外传的本地路径或链接。</div>
     </div>
 
     <div class="apane" id="apane-legal" role="tabpanel">
@@ -798,8 +802,9 @@
       <span class="diag-sum" id="diagSum" hidden><i></i><span id="diagSumTxt"></span></span>
     </div>
     <div class="diag-grid" id="diagGrid"></div>
-    <div class="diag-raw-h"><b>原始诊断文本</b><span>确认没有不想外传的本地路径后再发给对方</span></div>
+    <div class="diag-raw-h"><b>原始诊断文本</b><span>Cookie 值已自动打码 · 只读自本机</span></div>
     <pre class="diag-raw" id="diagRaw"></pre>
+    <div class="note-warn diag-warn">把诊断信息发给别人排查前，先扫一眼里面有没有不想外传的本地路径或链接。</div>
     <div class="diag-foot">
       <button class="mini-btn warm" id="diagCopy" type="button">复制诊断信息</button>
       <span class="stat-msg" id="diagFootMsg"></span>
@@ -2419,11 +2424,20 @@
   function updRender(r){
     updState = r || null;
     if (!r || !r.ok) return;
-    if (!r.has_update) { setDots(false); if (updDo) updDo.hidden = true; return; }
+    if (!r.has_update) {
+      setDots(false);
+      if (updDo) { updDo.className = 'mini-btn'; updDo.disabled = true; updDo.textContent = '已是最新'; updDo.title = '当前已是最新版本'; }
+      return;
+    }
     setDots(true);
     if (updDo) {
-      if (r.can_patch && r.patch) { updDo.hidden = false; updDo.disabled = false; updDo.textContent = `一键更新到 v${r.latest}`; }
-      else { updDo.hidden = true; }
+      if (r.can_patch && r.patch) {
+        updDo.className = 'mini-btn warm'; updDo.disabled = false;
+        updDo.textContent = `一键更新到 v${r.latest}`; updDo.title = '下载几十 KB 增量补丁，校验后由启动器停服务覆盖并重启';
+      } else {
+        updDo.className = 'mini-btn'; updDo.disabled = true;
+        updDo.textContent = '不支持增量更新'; updDo.title = '当前不是免安装包运行或补丁不适用，请点上方「前往下载」';
+      }
     }
   }
   async function updCheckRun(silent){
@@ -2499,7 +2513,8 @@
       updDo.disabled = false; updBtn.disabled = false;
     }
   });
-  setTimeout(() => { if (updBtn) updCheckRun(true); }, 700);
+  if (updDo) { updDo.textContent = '检查中…'; if (updBtn) updBtn.disabled = true; }
+  setTimeout(() => { if (updBtn) { updBtn.disabled = false; updCheckRun(true); } }, 700);
   /* ---- 诊断情况弹窗（v1.17）：上半屏可视化条目，下方原始文本 + 复制 ---- */
   const diagMask = $('#diagMask');
   const diagGrid = $('#diagGrid');
