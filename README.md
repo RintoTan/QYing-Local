@@ -104,7 +104,11 @@ LICENSE                    MIT
   `https://raw.githubusercontent.com/RintoTan/QYing-Local/main/version.json`（可用环境变量或 `.env` 里的 `QINGYING_UPDATE_URL` 覆盖成镜像），把 `version` 与当前版本按数字比较：有新版本就显示版本号、更新说明和「前往下载 →」；已是最新则直接说明。
 - 为什么不自动替换文件：Windows 上正在运行的程序无法覆盖自己，强行自更新容易把安装目录弄坏；所以只做「提示 + 打开 Releases」，由你解压覆盖。
 
+- 增量补丁（v1.18 起）：`version.json` 的 `patch` 指向只含改动文件的补丁包（`from` 是本机当前版本时可用），`zip` 指向完整包。免安装包用户检查更新后会看到「一键更新到 vX.Y」：客户端下载补丁、校验 sha256、解包，再由托盘启动器在停服务后备份并覆盖（登录态、cookies.txt、缓存不动），失败自动回滚；不是免安装包运行或目录不可写时退回完整包 / 升级脚本。
+
 **发版步骤（维护者）**
+
+0. 打包前先记上一版基线：`python scripts/build_patch.py snapshot <上一版>`；新包打好后 `python scripts/build_patch.py make <新版> --from <上一版>` 生成补丁并打印 sha256 / 大小，写进 `version.json` 的 `patch` 与 `zip`，补丁 zip 与完整包一起上传 Release。
 
 1. 改 `app/qingying_web.py` 顶部的 `VERSION` / `VERSION_DATE`，更新界面「关于清影」里的版本徽标与更新日志。
 2. 重新打包免安装 zip（见 `清影-开发文档.md` 的打包章节），在 GitHub 上新建 tag 与 Release，上传 zip。
