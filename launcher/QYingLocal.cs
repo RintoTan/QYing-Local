@@ -22,12 +22,12 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyTitle("清影 Local")]
-[assembly: System.Reflection.AssemblyProduct("清影 Local")]
-[assembly: System.Reflection.AssemblyDescription("清影 Local 启动器")]
-[assembly: System.Reflection.AssemblyCompany("清影 Local")]
-[assembly: System.Reflection.AssemblyFileVersion("1.10.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.10")]
+[assembly: System.Reflection.AssemblyTitle("QYing Local")]
+[assembly: System.Reflection.AssemblyProduct("QYing Local")]
+[assembly: System.Reflection.AssemblyDescription("QYing Local 启动器")]
+[assembly: System.Reflection.AssemblyCompany("QYing Local")]
+[assembly: System.Reflection.AssemblyFileVersion("1.11.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.11")]
 
 namespace QYingLocal
 {
@@ -952,7 +952,7 @@ namespace QYingLocal
     // 关闭 / 重启 / 查看日志 / 打开清影。自绘、跟随系统深浅色与 DPI、Region 圆角。
     internal sealed class AboutForm : Form
     {
-        internal const string LauncherVersion = "v1.10";
+        internal const string LauncherVersion = "v1.11";
         private const int LogicalW = 452;
 
         [DllImport("user32.dll")]

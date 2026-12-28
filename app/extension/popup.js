@@ -151,6 +151,7 @@ async function initCurrent() {
     curHost.textContent = u.hostname + (u.pathname && u.pathname !== '/' ? '…' : '');
     curHost.title = t.url;
     parseCur.disabled = !UP;
+    if (addBatch) addBatch.disabled = !UP;
     const p = ((STATUS && STATUS.platforms) || []).find((x) => hostMatch(CUR.host, x.domains));
     if (p) { CUR.key = p.key; curPlat.hidden = false; curPlat.textContent = '当前 · ' + p.name; }
   } catch (e) { /* 读不到当前标签页就保持禁用 */ }
@@ -209,6 +210,18 @@ async function sendCookies(platforms, label) {
   renderSummary();
   renderOverview();
 }
+
+const addBatch = $('#addBatch'), openBatch = $('#openBatch');
+if (addBatch) addBatch.addEventListener('click', () => {
+  addBatch.disabled = true; say('正在加入批量列表…');
+  chrome.runtime.sendMessage({ type: 'qy-add-current' }, (res) => {
+    addBatch.disabled = false;
+    if (chrome.runtime.lastError) { say('加入失败：' + chrome.runtime.lastError.message, 'bad'); return; }
+    if (res && res.ok) { say('已加入批量列表（共 ' + res.count + ' 条），打开「批量解析」即可看到', 'ok'); if (openBatch) openBatch.textContent = '打开批量解析（' + res.count + ' 条待处理）'; }
+    else say('加入失败：' + ((res && res.error) || '清影没有启动'), 'bad');
+  });
+});
+if (openBatch) openBatch.addEventListener('click', () => { chrome.runtime.sendMessage({ type: 'qy-open-batch' }); window.close(); });
 
 parseCur.addEventListener('click', () => {
   if (!CUR.url) return;
