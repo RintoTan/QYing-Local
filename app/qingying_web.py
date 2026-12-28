@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.19"
+VERSION = "1.20"
 VERSION_DATE = "2026-12-30"
 # v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
 # 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
@@ -1000,6 +1000,13 @@ def _yt_worker(tid):
             },
             elapsed=round(time.time() - t0, 1),
         )
+        try:
+            _hist_add({"id": tid, "file": fname, "name": task.get("out_name") or fname,
+                       "title": task.get("title") or task.get("out_name") or fname,
+                       "platform": task.get("platform") or "", "size": size,
+                       "at": int(time.time()), "kind": task.get("mode") or "video"})
+        except Exception:
+            pass
     except Exception as e:
         msg = str(e) or ""
         low = msg.lower()
@@ -1318,6 +1325,180 @@ def local_file():
         f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{urllib.parse.quote(name)}'
     )
     return resp
+
+
+# ---------- v1.20：下载记录（本地文件留档，可重新下载 / 打开位置 / 删除） ----------
+HIST_FILE = os.path.join(CACHE_DIR, "downloads.json")
+HIST_LOCK = threading.Lock()
+
+
+def _hist_load():
+    try:
+        with open(HIST_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, list) else []
+    except Exception:
+        return []
+
+
+def _hist_save(items):
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        tmp = HIST_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(items[:300], f, ensure_ascii=False)
+        os.replace(tmp, HIST_FILE)
+    except Exception:
+        pass
+
+
+def _hist_add(rec):
+    with HIST_LOCK:
+        items = _hist_load()
+        items.insert(0, rec)
+        _hist_save(items)
+
+
+@app.get("/api/history")
+def history_list():
+    items = []
+    for it in _hist_load():
+        row = dict(it)
+        f = row.get("file") or ""
+        p = os.path.join(YT_CACHE, os.path.basename(f)) if f else ""
+        row["exists"] = bool(p and os.path.isfile(p))
+        if row["exists"]:
+            try:
+                row["size"] = os.path.getsize(p)
+            except OSError:
+                pass
+        items.append(row)
+    return jsonify(ok=True, items=items)
+
+
+@app.post("/api/history/delete")
+def history_delete():
+    body = request.get_json(silent=True) or {}
+    hid = str(body.get("id") or "")
+    target = None
+    with HIST_LOCK:
+        keep = []
+        for it in _hist_load():
+            if str(it.get("id") or "") == hid:
+                target = it
+            else:
+                keep.append(it)
+        _hist_save(keep)
+    if target and target.get("file"):
+        try:
+            p = os.path.join(YT_CACHE, os.path.basename(target["file"]))
+            if os.path.isfile(p):
+                os.remove(p)
+        except OSError:
+            pass
+    return jsonify(ok=True)
+
+
+@app.post("/api/gallery/zip")
+def gallery_zip():
+    """把图集（或封面候选）在本机打包成 ZIP 放进缓存目录，返回 /api/local 下载地址。"""
+    import zipfile
+    body = request.get_json(silent=True) or {}
+    raw = [u for u in (body.get("urls") or []) if isinstance(u, str) and u][:60]
+    base = safe_name(body.get("name") or "清影图集", "gallery")
+    urls = []
+    for u in raw:
+        if u.startswith("/api/media") or u.startswith("/api/download"):
+            try:
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
+                u = (q.get("url") or [""])[0]
+            except Exception:
+                continue
+        if u.startswith("http"):
+            urls.append(u)
+    if not urls:
+        return jsonify(ok=False, error="没有可打包的图片"), 400
+    os.makedirs(YT_CACHE, exist_ok=True)
+    tid = uuid.uuid4().hex[:8]
+    fname = "qy_zip_%s.zip" % tid
+    out = os.path.join(YT_CACHE, fname)
+    okn = 0
+    try:
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+            for i, u in enumerate(urls):
+                try:
+                    r = requests.get(u, timeout=20, headers={"User-Agent": UA, "Referer": referer_for(u)})
+                    if r.status_code != 200 or not r.content:
+                        continue
+                    ct = (r.headers.get("Content-Type") or "").lower()
+                    ext = ".png" if "png" in ct else (".webp" if "webp" in ct else (".gif" if "gif" in ct else ".jpg"))
+                    z.writestr("%s/%02d%s" % (base, i + 1, ext), r.content)
+                    okn += 1
+                except Exception:
+                    continue
+    except Exception as e:
+        try:
+            os.remove(out)
+        except OSError:
+            pass
+        return jsonify(ok=False, error="打包失败：%s" % str(e)[:80]), 500
+    if okn == 0:
+        try:
+            os.remove(out)
+        except OSError:
+            pass
+        return jsonify(ok=False, error="图片都没下载下来（可能已过期或需要登录态）"), 502
+    size = os.path.getsize(out)
+    dl_name = base + ".zip"
+    _hist_add({"id": tid, "file": fname, "name": dl_name, "title": base,
+               "platform": str(body.get("platform") or ""), "size": size,
+               "at": int(time.time()), "kind": "zip"})
+    return jsonify(ok=True, count=okn, size=size, file=fname,
+                   download="/api/local?" + urllib.parse.urlencode({"f": fname, "name": dl_name}))
+
+
+@app.post("/api/yt/playlist")
+def yt_playlist():
+    """合集 / 分P / 播放列表：用 yt-dlp 只抓列表（不下载），返回前 limit 条 {title,url,duration}。"""
+    body = request.get_json(silent=True) or {}
+    url = (body.get("url") or "").strip()
+    try:
+        limit = max(1, min(50, int(body.get("limit") or 20)))
+    except Exception:
+        limit = 20
+    if not url or not re.match(r"^https?://", url):
+        return jsonify(ok=False, error="链接不对"), 400
+    try:
+        import yt_dlp
+    except Exception:
+        return jsonify(ok=False, error="没有安装 yt-dlp"), 500
+    opts = _yt_base_opts()
+    opts["noplaylist"] = False
+    opts["playlistend"] = limit
+    opts["extract_flat"] = "in_playlist"
+    opts["skip_download"] = True
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False) or {}
+    except Exception as e:
+        return jsonify(ok=False, error=_yt_err_msg(e, url)), 502
+    entries = []
+    for e in (info.get("entries") or [])[:limit]:
+        if not e:
+            continue
+        eurl = e.get("webpage_url") or e.get("url") or ""
+        if eurl and not eurl.startswith("http") and e.get("id"):
+            eurl = ("https://www.youtube.com/watch?v=" + str(e.get("id"))) if "youtube" in url else eurl
+        if not eurl:
+            continue
+        entries.append({"title": (e.get("title") or "")[:120], "url": eurl,
+                        "duration": int(e.get("duration") or 0)})
+    if not entries and info.get("webpage_url"):
+        entries = [{"title": (info.get("title") or "")[:120], "url": info.get("webpage_url"),
+                    "duration": int(info.get("duration") or 0)}]
+    return jsonify(ok=True, title=(info.get("title") or "")[:120], count=len(entries),
+                   entries=entries, is_playlist=bool(info.get("entries")),
+                   total=int(info.get("playlist_count") or len(entries) or 0))
 
 
 # ---------- 缓存可视 / 更新检查 / 一键诊断 ----------
