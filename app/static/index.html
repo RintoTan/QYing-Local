@@ -549,6 +549,7 @@
         <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z"/></svg>
         <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg>
       </button>
+      <a class="about-btn" id="batchBtn" href="/batch" target="_blank" rel="noopener" title="批量解析与批量下载（新标签打开）" style="text-decoration:none">批量解析 ↗</a>
       <button class="about-btn" id="aboutBtn" type="button" title="关于清影" aria-label="关于清影">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.2"/></svg>
         <span>关于清影</span>
@@ -568,15 +569,10 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
           从剪贴板粘贴
         </button>
-        <button class="ghost" id="queueBtn" type="button" hidden>批量加入队列</button>
         <button class="primary" id="parseBtn" type="button">解析 <span class="arrow">→</span></button>
       </div>
     </div>
     <div class="hint">粘贴后会自动开始解析，也可以按 <kbd id="kMod">⌘</kbd> + <kbd>Enter</kbd></div>
-    <div class="queue" id="queueBox" hidden>
-      <div class="queue-h"><b>解析队列</b><span id="queueSum"></span><button class="mini-btn" id="queueRun" type="button">继续未完成</button><button class="mini-btn" id="queueClear" type="button">清空</button></div>
-      <div id="queueList"></div>
-    </div>
     <div class="err" id="err"></div>
   </section>
 
@@ -619,7 +615,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.22</span>本地去水印解析 · 2026-12-30</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.23</span>本地去水印解析 · 2026-12-30</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -635,6 +631,11 @@
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.23</b><span>2026-12-30</span></div><ul>
+        <li>批量解析与批量下载独立成页：顶栏新增「批量解析 ↗」（新标签打开 /batch，旁边还有托盘菜单「批量解析…」）。单条解析页回到干净状态，原来的「批量加入队列」按钮和输入框下的队列面板已移除</li>
+        <li>批量页：多行链接 / 整段文案自动抽链接去重 → 解析列表（勾选 · 封面 · 标题平台 · 状态 · 清晰度下拉 · 类型：视频 / 仅音频 / 图集逐张或打包 ZIP，图集可点「选图」挑部分图片）→ 底栏全选 / 反选 / 统一清晰度（最高 / 已有档位 / 自定义输入如 1080P、720P，自动匹配并提示没匹配到的行）→ 下载所选进入后台任务表</li>
+        <li>下载由本机后台线程落盘（/api/jobs：vendor 直链 / 图集 / yt），带真实百分比、取消、打开所在位置；下载目录默认「下载\清影」，批量页顶栏可改（/api/settings）；解析并发与下载并发 1–5 可调；完成的任务自动写入下载记录</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.22</b><span>2026-12-30</span></div><ul>
         <li>检查更新加 GitHub API 回退：raw.githubusercontent.com 的 CDN 有时缓存旧 version.json 导致误报「已是最新」；现在 raw 版本不比当前新时会再问 GitHub API（/repos/RintoTan/QYing-Local/contents/version.json，不走 raw 缓存），取更高的那份；启动器 v1.9 同步支持；自定义 QINGYING_UPDATE_URL 时不会去猜 API</li>
         <li>多基线 patches[]：本版提供 from 1.19 / 1.20 / 1.21 三份补丁，1.20 与 1.21 用户都能直接升到 1.22；1.21→1.22 的补丁带新启动器，由 v1.8 的改名让位自替换生效</li>
@@ -827,7 +828,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新<i class="u-dot" id="verDot" hidden></i></div>
-        <div class="maint-sub" id="verSub">当前 v1.22 · 2026-12-30</div>
+        <div class="maint-sub" id="verSub">当前 v1.23 · 2026-12-30</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><button class="mini-btn" id="updDo" type="button" disabled>一键更新</button><span class="stat-msg" id="updMsg"></span><div class="upd-bar" id="updBar" hidden><i id="updBarFill"></i></div></div>
       </div>
       <div class="maint-card">
