@@ -565,7 +565,18 @@ namespace QYingLocal
 
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {
-            // 不画默认直角边框：圆角交给 Win11 DWM 窗口圆角（Win10 用 Region 裁剪）
+            // 圆角 1px 细描边：窗口用 Region 裁了圆角（没有系统阴影），描一圈跟背景同色系的线把轮廓收住
+            Rectangle r = new Rectangle(0, 0, e.ToolStrip.Width, e.ToolStrip.Height);
+            r.Inflate(-1, -1);
+            if (r.Width <= 0 || r.Height <= 0) return;
+            SmoothingMode old = e.Graphics.SmoothingMode;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (GraphicsPath p = Rounded(r, (int)Math.Round(11.0 * _scale)))
+            using (Pen pen = new Pen(_t.Border, 1f))
+            {
+                e.Graphics.DrawPath(pen, p);
+            }
+            e.Graphics.SmoothingMode = old;
         }
 
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
@@ -573,7 +584,11 @@ namespace QYingLocal
             ToolStripMenuItem mi = e.Item as ToolStripMenuItem;
             if (mi == null || !mi.Enabled || !mi.Selected) return;
             int rad = (int)Math.Round(8.0 * _scale);
-            Rectangle r = new Rectangle(0, 0, e.Item.Width, e.Item.Height);
+            // 悬停胶囊左右各内缩 8：条目本身可能比菜单窗口宽（菜单按 MinimumSize 收窄过），用菜单宽度兜底
+            int inset = (int)Math.Round(8.0 * _scale);
+            int bound = e.Item.Width;
+            if (e.Item.Owner != null && e.Item.Owner.Width > 0) bound = Math.Min(bound, e.Item.Owner.Width);
+            Rectangle r = new Rectangle(inset, 0, Math.Max(10, bound - inset * 2), e.Item.Height);
             using (GraphicsPath p = Rounded(r, rad))
             using (SolidBrush b = new SolidBrush(_t.Hover))
             {
@@ -586,9 +601,9 @@ namespace QYingLocal
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            // 自绘文字：横向沿用默认排版算出的左缘（已含条目内边距），纵向在整行高度里居中，
-            // 不再依赖默认的 TextRectangle，避免行高变化后文字偏上 / 不同粗细行高低不齐
-            int x = e.TextRectangle.Left;
+            // 自绘文字：横向用条目自己的左内边距（默认的 e.TextRectangle 没算进 Padding，文字会贴边），
+            // 纵向在整行高度里居中 → 四周安全边距对称
+            int x = e.Item.Padding.Left;
             if (x < 0) x = 0;
             Rectangle r = new Rectangle(x, 0, Math.Max(10, e.Item.Width - x), e.Item.Height);
             Color color = e.Item.Enabled ? _t.Text : _t.SubText;
@@ -599,7 +614,7 @@ namespace QYingLocal
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
-            int pad = (int)Math.Round(19.0 * _scale);   // 与条目文字左缘对齐：菜单边距 5 + 条目左内边距 14
+            int pad = (int)Math.Round(26.0 * _scale);   // 与条目文字左缘对齐（= 条目左内边距）
             int y = e.Item.Height / 2;
             int right = Math.Max(pad, e.Item.Width - pad);
             using (Pen pen = new Pen(_t.Line, 1f))
@@ -628,7 +643,7 @@ namespace QYingLocal
     // 关闭 / 重启 / 查看日志 / 打开清影。自绘、跟随系统深浅色与 DPI、Region 圆角。
     internal sealed class AboutForm : Form
     {
-        private const string LauncherVersion = "v1.4";
+        private const string LauncherVersion = "v1.5";
         private const int LogicalW = 452;
 
         [DllImport("user32.dll")]
@@ -1222,7 +1237,7 @@ namespace QYingLocal
             _menu.ShowCheckMargin = false;
             _menu.DropShadowEnabled = true;
             _menu.HandleCreated += delegate { ApplyWindowChrome(); };
-            _menu.Resize += delegate { if (!IsWin11) UpdateMenuRegion(); };
+            _menu.Resize += delegate { UpdateMenuRegion(); };
 
             _statusItem = new ToolStripMenuItem("● 正在启动…");
             _statusItem.Enabled = false;
@@ -1255,6 +1270,7 @@ namespace QYingLocal
 
             ApplyMenuScale(Dpi.CursorScale());
             ApplyMenuTheme(_themeDark);
+            UpdateMenuMinWidth();
         }
 
         /// <summary>按 DPI 缩放排菜单：字号、左右内边距、行高、分隔线都乘缩放倍数（px 单位，避免字体被系统二次拉伸）。</summary>
@@ -1281,15 +1297,18 @@ namespace QYingLocal
             _menu.Font = _fontItem;
             int img = (int)Math.Round(16.0 * s);
             _menu.ImageScalingSize = new Size(img, img);
-            int edge = (int)Math.Round(5.0 * s);
-            int gap = (int)Math.Round(5.0 * s);
+            // 安全边距（参考系统深色菜单）：容器四周 8、条目左右再留 20（文字离边框 28），
+            // 行高 = 字号高 + 上下 8.5，状态行与分隔线同步收紧，整体左右对称不贴边
+            int edge = (int)Math.Round(8.0 * s);
+            int gap = (int)Math.Round(8.0 * s);
             _menu.Padding = new Padding(edge, gap, edge, gap);
 
-            int padH = (int)Math.Round(14.0 * s);
-            int padV = (int)Math.Round(6.5 * s);
-            int padStatusV = (int)Math.Round(2.0 * s);
+            int padH = (int)Math.Round(26.0 * s);
+            int padV = (int)Math.Round(8.5 * s);
+            int padStatusV = (int)Math.Round(3.0 * s);
             int itemGap = (int)Math.Round(1.0 * s);
-            int sepGap = (int)Math.Round(5.0 * s);
+            int sepGap = (int)Math.Round(6.5 * s);
+            int outerGap = (int)Math.Round(8.0 * s);   // 菜单顶/底安全边距（ContextMenuStrip 的 Padding 会被它自己重置，用首尾条目 Margin 兜）
             foreach (ToolStripItem it in _menu.Items)
             {
                 ToolStripMenuItem mi = it as ToolStripMenuItem;
@@ -1300,7 +1319,9 @@ namespace QYingLocal
                     mi.Padding = isStatus
                         ? new Padding(padH, padStatusV, padH, padStatusV)
                         : new Padding(padH, padV, padH, padV);
-                    mi.Margin = isStatus ? Padding.Empty : new Padding(0, itemGap, 0, itemGap);
+                    if (isStatus) mi.Margin = new Padding(0, outerGap, 0, itemGap);
+                    else if (ReferenceEquals(mi, _aboutItem)) mi.Margin = new Padding(0, itemGap, 0, outerGap);
+                    else mi.Margin = new Padding(0, itemGap, 0, itemGap);
                     mi.ForeColor = isStatus ? _theme.SubText : _theme.Text;
                     continue;
                 }
@@ -1333,11 +1354,41 @@ namespace QYingLocal
             LauncherLog.Write("托盘菜单主题：" + (dark ? "深色" : "浅色") + "（跟随系统 AppsUseLightTheme）");
         }
 
+        /// <summary>ToolStripDropDownMenu 自算的宽度不含条目左右 Padding（实测窗口比条目窄 ~59px，文字贴边），
+        /// 这里按「最宽文字 + 两侧条目内边距 + 两侧菜单外边距」兜一个最小宽度；状态行文字变化后也要重算。</summary>
+        private void UpdateMenuMinWidth()
+        {
+            try
+            {
+                // ContextMenuStrip 会在内部把 Padding 重置成左 8 右 1 之类的默认值，这里在每次弹出前重新设回「四周对称」
+                int edge = (int)Math.Round(8.0 * _scale);
+                int gap = (int)Math.Round(8.0 * _scale);
+                _menu.Padding = new Padding(edge, gap, edge, gap);
+                int widest = 0;
+                using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    foreach (ToolStripItem it in _menu.Items)
+                    {
+                        ToolStripMenuItem mi = it as ToolStripMenuItem;
+                        if (mi == null) continue;
+                        // 用 TextRenderer 的实测宽度（GetPreferredSize 会把宽算多 50 多 px，导致右边空一大块）
+                        int tw = TextRenderer.MeasureText(g, mi.Text, mi.Font, new Size(2000, 100),
+                            TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+                        if (tw > widest) widest = tw;
+                    }
+                }
+                int needW = widest + (int)Math.Round(26.0 * _scale) * 2 + 4;   // 最宽文字 + 左右各 26 的内边距 + 边框
+                if (_menu.MinimumSize.Width != needW) _menu.MinimumSize = new Size(needW, 0);
+            }
+            catch (Exception) { }
+        }
+
         /// <summary>弹出前检查：DPI 变了吗 / 系统深浅色变了吗；变了才重排，避免每次右键都重建。</summary>
         private void RefreshMenuLook()
         {
             try
             {
+                UpdateMenuMinWidth();
                 float s = Dpi.CursorScale();
                 bool dark = Theme.IsDark();
                 bool scaleChanged = Math.Abs(s - _scale) >= 0.02f;
@@ -1360,7 +1411,7 @@ namespace QYingLocal
             }
         }
 
-        /// <summary>窗口圆角：Win11 用 DWM 圆角（带阴影，抗锯齿）；调用失败或 Win10 退回 Region 圆角裁剪。</summary>
+        /// <summary>窗口圆角：统一用 Region 裁圆角（实测 DWM 圆角对无边框弹出窗体不稳定），再描 1px 细边。</summary>
         private void ApplyWindowChrome()
         {
             if (_menu == null || !_menu.IsHandleCreated) return;
@@ -1368,11 +1419,10 @@ namespace QYingLocal
             {
                 if (IsWin11)
                 {
-                    int round = 2; // DWMWCP_ROUND
-                    int hr = DwmSetWindowAttribute(_menu.Handle, 33, ref round, sizeof(int));
+                    int round = 2; // DWMWCP_ROUND（再兜一层，失败也无所谓）
+                    DwmSetWindowAttribute(_menu.Handle, 33, ref round, sizeof(int));
                     int dark = _themeDark ? 1 : 0;
                     DwmSetWindowAttribute(_menu.Handle, 20, ref dark, sizeof(int)); // DWMWA_USE_IMMERSIVE_DARK_MODE
-                    if (hr == 0) return;
                 }
             }
             catch (Exception) { }

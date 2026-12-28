@@ -521,7 +521,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.12</span>本地去水印解析 · 2026-12-29</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.13</span>本地去水印解析 · 2026-12-29</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -536,6 +536,9 @@
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.13</b><span>2026-12-29</span></div><ul>
+        <li>托盘菜单参照系统深色菜单重做留白（QYingLocal.exe v1.5）：文字到边框左右各约 26 逻辑像素且对称，顶/底留 8；悬停胶囊左右内缩 8 的圆角块；窗口真圆角 + 1px 细描边</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.12</b><span>2026-12-29</span></div><ul>
         <li>托盘菜单文字改为在整行里上下居中，各行行高统一、文字左缘与分隔线对齐（QYingLocal.exe v1.4）</li>
         <li>「关于启动器」窗口重排（QYingLocal.exe v1.4）：标签与值的首行对齐居中，去掉多余的说明文字；底部新增「重启」按钮，新增「开机自启」开关（默认关闭，开启后写当前用户的 Windows 启动项，只起托盘不弹浏览器）</li>
@@ -655,7 +658,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新</div>
-        <div class="maint-sub" id="verSub">当前 v1.12 · 2026-12-29</div>
+        <div class="maint-sub" id="verSub">当前 v1.13 · 2026-12-29</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><span class="stat-msg" id="updMsg"></span></div>
       </div>
       <div class="maint-card">

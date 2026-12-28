@@ -1,13 +1,13 @@
 # 清影 Qingying · 项目入口
 
-> 当前版本 **v1.12**（2026-12-29）· 文档与项目整理到 2026-12-29
+> 当前版本 **v1.13**（2026-12-29）· 文档与项目整理到 2026-12-29
 
 ## 哪个文件是「已经打包好的成品」？
 
 **`release/清影-Windows-免安装.zip`**（77.8 MB）—— 这就是打包好的 Windows 免安装版，直接解压后双击里面的 `QYingLocal.exe` 就能用，也可以直接发给别人。
 
 ```
-release/清影-Windows-免安装.zip          ← 唯一对外成品（Windows，v1.12，QYingLocal.exe v1.4，内嵌 Python 3.11 + 全部依赖）
+release/清影-Windows-免安装.zip          ← 唯一对外成品（Windows，v1.13，QYingLocal.exe v1.5，内嵌 Python 3.11 + 全部依赖）
 release/清影-产品片-v7-4K60.mp4          ← 介绍片成片（4K60）
 release/清影-产品片-v7-1080p60.mp4       ← 介绍片成片（1080p60）
 release/清影-产品片-v7-封面.png          ← 介绍片封面
@@ -21,19 +21,19 @@ release/清影-Cookie助手-v1.0.1.crx       ← 「清影 Cookie 助手」扩�
 | 想找什么 | 在哪里 | 说明 |
 |---|---|---|
 | 打包好的成品 | `release/清影-Windows-免安装.zip` | 分发用；解压 → 双击 `QYingLocal.exe`（推荐，托盘守护；`start.bat` 保留兜底） |
-| 桌面启动器 | `launcher/` | `QYingLocal.cs` + `app.ico` + `app.manifest`（DPI）+ `build.ps1`，编出 `app/QYingLocal.exe` v1.4（托盘守护、DPI 感知、托盘菜单深色 / 浅色跟随系统、关于窗口含重启与开机自启；同一 exe 自动识别开发 / 免安装模式） |
+| 桌面启动器 | `launcher/` | `QYingLocal.cs` + `app.ico` + `app.manifest`（DPI）+ `build.ps1`，编出 `app/QYingLocal.exe` v1.5（托盘守护、DPI 感知、托盘菜单深色 / 浅色跟随系统 + 安全边距留白、关于窗口含重启与开机自启；同一 exe 自动识别开发 / 免安装模式） |
 | 正在开发的源码 | `app/` | 开发模式双击 `app/QYingLocal.exe` 或 `app/start.bat`（热重载）；源码改完要重新同步进 zip，方法见开发文档 §10 |
 | 免登录 Cookie 扩展 | `app/extension/` | 「清影 Cookie 助手」v1.0.1：从已登录的日常浏览器一键发送 Cookie 给本机清影；在程序里「关于清影 → 浏览器扩展」安装/卸载 |
 | 开发文档（唯一） | `清影-开发文档.md` | 架构、API、Cookie 获取器、扩展管理与 DPI、打包、测试、换机清单都在这里 |
 | 给用户看的说明 | `app/使用说明.txt` | 与成品包内同版 |
-| 界面验收截图 | `docs/screenshots-v1.12/`、`docs/screenshots-v1.11/`、`docs/screenshots-v1.10/`、`docs/screenshots-v1.9/`、`docs/screenshots-v1.8/` | v1.12 关于窗口（深 / 浅，含重启与开机自启）；v1.11 新版向导弹窗 + 关于启动器窗口 + 紧凑托盘菜单；v1.10 托盘菜单深色 / 浅色各 2 张；v1.9 扩展设置页 9 张；v1.8 登录态面板 + Logo 10 张 |
+| 界面验收截图 | `docs/screenshots-v1.13/`、`docs/screenshots-v1.12/`、`docs/screenshots-v1.11/`、`docs/screenshots-v1.10/`、`docs/screenshots-v1.9/`、`docs/screenshots-v1.8/` | v1.13 托盘菜单安全边距版（常态 / 悬停）+ 关于窗口 v1.5；v1.12 关于窗口（深 / 浅，含重启与开机自启）；v1.11 新版向导弹窗 + 关于启动器窗口 + 紧凑托盘菜单；v1.10 托盘菜单深色 / 浅色各 2 张；v1.9 扩展设置页 9 张；v1.8 登录态面板 + Logo 10 张 |
 | 介绍片源工程 | `video/` | `video/preview-v7/` 时间线 + 渲染脚本；成片在 `release/` |
 
 ## 常用操作
 
 - **开发运行**：双击 `app\QYingLocal.exe`（或 `app\start.bat`）；停止：右键托盘图标 →「停止并退出」（或双击 `app\stop.bat`）。地址 `http://127.0.0.1:8070`；启动器日志在 `app\launcher.log`。
 - **使用成品包**：解压 `release/清影-Windows-免安装.zip` 后双击包内 `QYingLocal.exe`（不要直接在压缩包里点）；托盘右键可 打开清影 / 浏览器扩展… / 重启 / 停止并退出 / 查看日志。`start.bat` 保留作兜底。
-- **重新编译启动器**：`pwsh -File launcher\build.ps1`（Windows 自带 .NET Framework 4.8 的 `csc.exe`，产物 `app\QYingLocal.exe` v1.4，约 119 KB；带 `app.manifest` Per-Monitor V2 DPI 感知，托盘菜单按 125% / 150% / 200% 缩放重排并跟随 Windows 深色 / 浅色、文字按整行上下居中；「关于启动器」是自绘设置窗口：Logo、版本、清影版本 / 运行模式 / 页面地址 / Python / 日志、开机自启开关（默认关）、关闭 / 重启 / 查看日志 / 打开清影）。
+- **重新编译启动器**：`pwsh -File launcher\build.ps1`（Windows 自带 .NET Framework 4.8 的 `csc.exe`，产物 `app\QYingLocal.exe` v1.5，约 120 KB；带 `app.manifest` Per-Monitor V2 DPI 感知，托盘菜单按 125% / 150% / 200% 缩放重排并跟随 Windows 深色 / 浅色、文字按整行上下居中、四周对称安全边距（文字离边框约 26 逻辑像素）、悬停胶囊内缩圆角、容器圆角 + 1px 描边；「关于启动器」是自绘设置窗口：Logo、版本、清影版本 / 运行模式 / 页面地址 / Python / 日志、开机自启开关（默认关）、关闭 / 重启 / 查看日志 / 打开清影）。
 - **启动器设置（右键托盘 →「关于启动器」）**：「开机自启」开关默认关闭，开启后写当前用户的 `HKCU\…\Run`，登录后只起托盘不弹浏览器；「重启」按钮直接重启清影服务。（`qingying://` 协议已于 v1.12 按用户要求移除，启动器启动时会自动清掉旧注册。）
 - **浏览器扩展（推荐）**：页面右上角「关于清影 → 浏览器扩展」（或托盘菜单「浏览器扩展…」）→ 点「安装到 Edge / Chrome」→ 弹窗先说明扩展会读什么 → 继续后清影打开新窗口并自动在地址栏进入 `edge://extensions/`，同时把 `extension` 目录复制到剪贴板 → 在扩展页打开「开发人员模式」→「加载解压缩的扩展」→ 地址栏 Ctrl+V 粘贴路径回车 → 清影自动检测到「装好了」。卸载在同一页点「卸载…」按提示在扩展页删除，自动检测。也可以手动：Edge 打开 `edge://extensions` → 开发人员模式 → 加载解压缩的扩展 → 选 `app/extension`；或拖入 `release/清影-Cookie助手-v1.0.1.crx`（Edge 需允许非商店来源，Chrome Windows 默认拦截，装不上就用文件夹方式）。
 - **登录态（其他方式）**：页面右上角「关于清影 → 登录态」，可点「登录获取」在独立小窗登录后自动读取，也可粘贴 Cookie / 导入 cookies.txt、JSON。
