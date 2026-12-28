@@ -52,8 +52,8 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.8"
-VERSION_DATE = "2026-12-28"
+VERSION = "1.9"
+VERSION_DATE = "2026-12-29"
 
 # 开发热重载：只有 qingying_dev.py 启动时才会设置 QINGYING_DEV=1，发布包/普通启动不受影响
 DEV_MODE = os.environ.get("QINGYING_DEV") == "1"
@@ -2185,6 +2185,297 @@ def cookie_browser_reset():
     return jsonify(ok=True, removed=removed, message="登录浏览器数据已清除" if removed else "登录浏览器没有残留数据")
 
 
+# ---------- 浏览器扩展（清影 Cookie 助手）管理（v1.9）----------
+# 为什么不做「静默安装」：Chrome 137+ 已移除 --load-extension，Windows 上也不允许用本地
+# CRX 做外部安装（见 Chrome 官方「使用其他安装方法」），任何外部程序都没法在不碰用户浏览器
+# 配置的前提下把扩展塞进日常浏览器；直接改用户配置目录又有弄坏登录态/被浏览器回滚的风险。
+# 所以这里做「问询式安装」：清影只负责准备条件 + 自动检测，最后一步由用户在浏览器里亲自确认。
+#   · 安装：把 extension 目录路径放进剪贴板 → 打开 edge://extensions / chrome://extensions
+#           → 用户在扩展页打开「开发人员模式」→「加载解压缩的扩展」→ 粘贴路径选中目录；
+#   · 卸载：打开扩展详情页（edge://extensions/?id=<id>）→ 用户点「删除 / 移除」；
+#   · 检测：manifest.json 里写了公钥（key），加载目录和装 CRX 的扩展 ID 一致，读每个浏览器
+#           配置目录的 Secure Preferences（extensions.settings.<id>）就能知道装没装、启没启用。
+# 扩展 ID = 公钥 SHA-256 前 16 字节按 a-p 映射（与 webstore 规则一致），改私钥会变。
+EXT_ID = "hfafbgpmiekmcbiedfneedlmlfhnofep"
+EXT_NAME = "清影 Cookie 助手"
+
+BROWSERS = (
+    {
+        "key": "edge", "name": "Microsoft Edge", "scheme": "edge",
+        "win_vendor": "Microsoft\\Edge", "exe": "msedge.exe", "mac_app": "Microsoft Edge",
+    },
+    {
+        "key": "chrome", "name": "Google Chrome", "scheme": "chrome",
+        "win_vendor": "Google\\Chrome", "exe": "chrome.exe", "mac_app": "Google Chrome",
+    },
+)
+
+
+def _browser_meta(key):
+    for b in BROWSERS:
+        if b["key"] == key:
+            return b
+    return None
+
+
+def _ext_dir():
+    d = os.path.join(BASE, "extension")
+    return d if os.path.isfile(os.path.join(d, "manifest.json")) else ""
+
+
+def _ext_manifest():
+    d = _ext_dir()
+    if not d:
+        return {}
+    try:
+        with open(os.path.join(d, "manifest.json"), encoding="utf-8") as f:
+            m = json.load(f)
+        return m if isinstance(m, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _ext_browser_exe(b):
+    cands = []
+    if os.name == "nt":
+        for env_key in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+            root = os.environ.get(env_key) or ""
+            if root:
+                cands.append(os.path.join(root, b["win_vendor"], "Application", b["exe"]))
+    elif sys.platform == "darwin":
+        cands.append("/Applications/%s.app/Contents/MacOS/%s" % (b["mac_app"], b["mac_app"]))
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    return ""
+
+
+def _ext_user_data(b):
+    if os.name == "nt":
+        root = os.environ.get("LOCALAPPDATA") or ""
+        if not root:
+            return ""
+        d = os.path.join(root, b["win_vendor"], "User Data")
+        return d if os.path.isdir(d) else ""
+    if sys.platform == "darwin":
+        d = os.path.expanduser("~/Library/Application Support/" + b["mac_app"])
+        return d if os.path.isdir(d) else ""
+    return ""
+
+
+def _ext_profile_name(pdir, dirname):
+    if dirname == "Default":
+        return "默认配置"
+    try:
+        with open(os.path.join(pdir, "Preferences"), encoding="utf-8", errors="ignore") as f:
+            data = json.load(f)
+        nm = ((data.get("profile") or {}).get("name") or "").strip()
+        if nm:
+            return str(nm)[:40]
+    except (OSError, ValueError, AttributeError):
+        pass
+    if dirname.startswith("Profile "):
+        return "用户 " + dirname.split(" ", 1)[1]
+    return dirname
+
+
+def _ext_profile_state(pdir):
+    """返回 (已安装, 已启用)。兼容打包安装（Extensions/<id>/）和「加载解压缩的扩展」。"""
+    root = os.path.join(pdir, "Extensions", EXT_ID)
+    if os.path.isdir(root):
+        try:
+            if os.listdir(root):
+                return True, True
+        except OSError:
+            pass
+    for fn in ("Secure Preferences", "Preferences"):
+        fp = os.path.join(pdir, fn)
+        if not os.path.isfile(fp):
+            continue
+        try:
+            with open(fp, encoding="utf-8", errors="ignore") as f:
+                txt = f.read()
+        except OSError:
+            continue
+        if EXT_ID not in txt:
+            continue
+        try:
+            data = json.loads(txt)
+        except ValueError:
+            return True, True  # 浏览器正在写文件，粗略命中即可
+        st = ((data.get("extensions") or {}).get("settings") or {}).get(EXT_ID)
+        if isinstance(st, dict):
+            return True, st.get("state") != 0
+    return False, False
+
+
+def _ext_status():
+    m = _ext_manifest()
+    browsers = []
+    for b in BROWSERS:
+        exe = _ext_browser_exe(b)
+        ud = _ext_user_data(b)
+        if not exe and not ud:
+            continue
+        installed_profiles = []
+        total = 0
+        if ud:
+            try:
+                names = sorted(os.listdir(ud))
+            except OSError:
+                names = []
+            for n in names:
+                pdir = os.path.join(ud, n)
+                if not os.path.isfile(os.path.join(pdir, "Preferences")):
+                    continue
+                total += 1
+                inst, enabled = _ext_profile_state(pdir)
+                if inst:
+                    installed_profiles.append({"dir": n, "name": _ext_profile_name(pdir, n),
+                                               "enabled": bool(enabled)})
+        browsers.append({
+            "key": b["key"], "name": b["name"], "exe": exe, "available": bool(exe),
+            "installed": bool(installed_profiles), "count": len(installed_profiles),
+            "profile_count": total, "profiles": installed_profiles,
+        })
+    return {
+        "ok": True,
+        "name": str(m.get("name") or EXT_NAME),
+        "id": EXT_ID,
+        "version": str(m.get("version") or ""),
+        "path": _ext_dir(),
+        "exists": bool(_ext_dir()),
+        "installed": any(b["installed"] for b in browsers),
+        "browsers": browsers,
+    }
+
+
+def _ext_open_url(exe, url):
+    try:
+        kwargs = {}
+        if os.name == "nt":
+            kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW，不闪黑窗
+        subprocess.Popen([exe, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
+        return True, ""
+    except OSError as e:
+        return False, "打开浏览器失败：%s" % str(e)[:100]
+
+
+def _set_clipboard_text(text):
+    """把文本写进 Windows 剪贴板（问询式安装向导：在选目录的框里 Ctrl+V 就能粘贴路径）。"""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        user32.OpenClipboard.argtypes = [wintypes.HWND]
+        user32.OpenClipboard.restype = wintypes.BOOL
+        user32.EmptyClipboard.restype = wintypes.BOOL
+        kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+        kernel32.GlobalAlloc.restype = ctypes.c_void_p
+        kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+        kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalUnlock.restype = wintypes.BOOL
+        kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalFree.restype = ctypes.c_void_p
+        user32.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
+        user32.SetClipboardData.restype = ctypes.c_void_p
+        user32.CloseClipboard.restype = wintypes.BOOL
+        opened = False
+        for _ in range(6):
+            if user32.OpenClipboard(None):
+                opened = True
+                break
+            time.sleep(0.06)
+        if not opened:
+            return False
+        try:
+            user32.EmptyClipboard()
+            data = ctypes.create_unicode_buffer(text)
+            size = ctypes.sizeof(data)
+            h = kernel32.GlobalAlloc(0x0042, size)  # GMEM_MOVEABLE | GMEM_ZEROINIT
+            if not h:
+                return False
+            ptr = kernel32.GlobalLock(h)
+            if not ptr:
+                kernel32.GlobalFree(h)
+                return False
+            ctypes.memmove(ptr, data, size)
+            kernel32.GlobalUnlock(h)
+            if not user32.SetClipboardData(13, h):  # CF_UNICODETEXT
+                kernel32.GlobalFree(h)
+                return False
+            return True
+        finally:
+            user32.CloseClipboard()
+    except Exception:
+        return False
+
+
+@app.get("/api/extension/status")
+def extension_status():
+    return jsonify(_ext_status())
+
+
+@app.post("/api/extension/install")
+def extension_install():
+    """问询式安装：复制扩展目录路径到剪贴板 + 打开浏览器扩展管理页；
+    真正点「加载解压缩的扩展」由用户亲自确认（浏览器不允许外部静默安装）。"""
+    body = request.get_json(silent=True) or {}
+    b = _browser_meta(str(body.get("browser") or ""))
+    if not b:
+        return jsonify(ok=False, error="浏览器参数不对（只支持 Edge / Chrome）"), 400
+    d = _ext_dir()
+    if not d:
+        return jsonify(ok=False, error="没找到扩展目录（extension/manifest.json）"), 404
+    exe = _ext_browser_exe(b)
+    if not exe:
+        return jsonify(ok=False, error="这台电脑上没有检测到 %s，请先安装它" % b["name"]), 400
+    url = b["scheme"] + "://extensions/"
+    copied = _set_clipboard_text(d)
+    ok_open, msg = _ext_open_url(exe, url)
+    if not ok_open:
+        return jsonify(ok=False, error=msg, copied=copied, path=d), 500
+    return jsonify(ok=True, browser=b["key"], name=b["name"], url=url, path=d, copied=copied)
+
+
+@app.post("/api/extension/uninstall")
+def extension_uninstall():
+    """问询式卸载：打开该浏览器的扩展详情页，由用户点「删除 / 移除」，清影只负责检测结果。"""
+    body = request.get_json(silent=True) or {}
+    b = _browser_meta(str(body.get("browser") or ""))
+    if not b:
+        return jsonify(ok=False, error="浏览器参数不对（只支持 Edge / Chrome）"), 400
+    exe = _ext_browser_exe(b)
+    if not exe:
+        return jsonify(ok=False, error="这台电脑上没有检测到 %s" % b["name"]), 400
+    url = b["scheme"] + "://extensions/?id=" + EXT_ID
+    ok_open, msg = _ext_open_url(exe, url)
+    if not ok_open:
+        return jsonify(ok=False, error=msg), 500
+    return jsonify(ok=True, browser=b["key"], name=b["name"], url=url)
+
+
+@app.post("/api/extension/reveal")
+def extension_reveal():
+    d = _ext_dir()
+    if not d:
+        return jsonify(ok=False, error="没找到扩展目录（extension/manifest.json）"), 404
+    try:
+        if os.name == "nt":
+            subprocess.Popen('explorer /select,"%s"' % d)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", d])
+        else:
+            subprocess.Popen(["xdg-open", os.path.dirname(d)])
+    except OSError as e:
+        return jsonify(ok=False, error="打开文件夹失败：%s" % str(e)[:100]), 500
+    return jsonify(ok=True, path=d)
+
+
 def _ver_tuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", str(v))[:3]) or (0,)
 
@@ -2201,7 +2492,7 @@ def update_check():
         return jsonify(ok=False, configured=True, current=cur, error="连不上更新源：%s" % str(e)[:80])
     latest = str(m.get("version") or "").strip()
     if not latest:
-        return jsonify(ok=False, configured=True, current=cur, error="更新源内容格式不对（需要 {\"version\":\"1.8\"}）")
+        return jsonify(ok=False, configured=True, current=cur, error="更新源内容格式不对（需要 {\"version\":\"1.9\"}）")
     return jsonify(ok=True, configured=True, current=cur, latest=latest,
                    has_update=_ver_tuple(latest) > _ver_tuple(cur),
                    notes=str(m.get("notes") or "")[:300], url=str(m.get("url") or ""))
@@ -2260,6 +2551,13 @@ def diag():
         ck_rows, on = [], []
     add("登录态", ("已配置：" + "、".join(on)) if on else "未配置（需要登录的平台在「关于清影 → 登录态」粘贴 Cookie）")
     add("cookies.txt", ("已放置 · %d 条" % len(ck_rows)) if ck_rows else "未放置（可在「登录态」里粘贴或导入）")
+    try:
+        es = _ext_status()
+        eb = [b["name"] for b in es["browsers"] if b.get("installed")]
+        add("浏览器扩展", ("已安装（%s）" % "、".join(eb)) if eb
+            else "未检测到（可在「关于清影 → 浏览器扩展」里一键安装）")
+    except Exception:
+        pass
     cs = _cache_stats()
     add("缓存目录", "%s（%s · %d 个文件 · %d 小时自动清理）" % (cs["path"], _fmt_bytes(cs["bytes"]), cs["files"], cs["ttl_hours"]))
     for name, path in (("web.log", os.path.join(BASE, "web.log")), ("parser.log", os.path.join(BASE, "parser.log"))):

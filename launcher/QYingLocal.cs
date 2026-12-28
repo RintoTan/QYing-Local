@@ -13,6 +13,7 @@ using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -30,6 +31,7 @@ namespace QYingLocal
         [STAThread]
         private static int Main(string[] args)
         {
+            Dpi.Enable();
             bool noBrowser = HasArg(args, "--no-browser");
             bool stopOnly = HasArg(args, "--stop");
 
@@ -292,6 +294,90 @@ namespace QYingLocal
         }
     }
 
+    // DPI：清单里已声明 Per-Monitor V2，这里再做一层兜底 + 取鼠标所在显示器的缩放
+    internal static class Dpi
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int X; public int Y; }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetCursorPos(out POINT pt);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForSystem();
+
+        public static void Enable()
+        {
+            try { SetProcessDpiAwarenessContext(new IntPtr(-4)); return; } // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+            catch (Exception) { }
+            try { SetProcessDPIAware(); } catch (Exception) { }
+        }
+
+        /// <summary>鼠标所在显示器的缩放倍数（1.0 = 100%）；取不到就退回 1.0。</summary>
+        public static float CursorScale()
+        {
+            try
+            {
+                POINT pt;
+                if (GetCursorPos(out pt))
+                {
+                    IntPtr mon = MonitorFromPoint(pt, 2); // MONITOR_DEFAULTTONEAREST
+                    if (mon != IntPtr.Zero)
+                    {
+                        uint dx, dy;
+                        if (GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx >= 48 && dx <= 480)
+                            return dx / 96f;
+                    }
+                }
+            }
+            catch (Exception) { }
+            try
+            {
+                uint sys = GetDpiForSystem();
+                if (sys >= 48 && sys <= 480) return sys / 96f;
+            }
+            catch (Exception) { }
+            return 1f;
+        }
+    }
+
+    // 托盘菜单配色：跟页面同一套（暖白底 / 品牌橙高亮 / 浅灰描边）
+    internal sealed class QyColorTable : ProfessionalColorTable
+    {
+        private static readonly Color Bg = Color.FromArgb(252, 251, 248);
+        private static readonly Color Hover = Color.FromArgb(255, 235, 224);
+        private static readonly Color Line = Color.FromArgb(228, 225, 218);
+
+        public override Color ToolStripDropDownBackground { get { return Bg; } }
+        public override Color ImageMarginGradientBegin { get { return Bg; } }
+        public override Color ImageMarginGradientMiddle { get { return Bg; } }
+        public override Color ImageMarginGradientEnd { get { return Bg; } }
+        public override Color MenuBorder { get { return Line; } }
+        public override Color MenuItemSelected { get { return Hover; } }
+        public override Color MenuItemSelectedGradientBegin { get { return Hover; } }
+        public override Color MenuItemSelectedGradientEnd { get { return Hover; } }
+        public override Color MenuItemPressedGradientBegin { get { return Hover; } }
+        public override Color MenuItemPressedGradientMiddle { get { return Hover; } }
+        public override Color MenuItemPressedGradientEnd { get { return Hover; } }
+        public override Color MenuItemBorder { get { return Hover; } }
+        public override Color SeparatorDark { get { return Line; } }
+        public override Color SeparatorLight { get { return Line; } }
+    }
+
     internal sealed class TrayContext : ApplicationContext
     {
         private const string Title = "清影启动器";
@@ -309,10 +395,15 @@ namespace QYingLocal
         private ContextMenuStrip _menu;
         private ToolStripMenuItem _statusItem;
         private ToolStripMenuItem _openItem;
+        private ToolStripMenuItem _extItem;
         private ToolStripMenuItem _actionItem;
         private ToolStripMenuItem _stopExitItem;
         private ToolStripMenuItem _logItem;
         private ToolStripMenuItem _aboutItem;
+        private Font _fontItem;
+        private Font _fontBold;
+        private Font _fontStatus;
+        private float _scale = 1f;
         private System.Windows.Forms.Timer _timer;
         private RegisteredWaitHandle _openReg;
         private RegisteredWaitHandle _stopReg;
@@ -347,6 +438,8 @@ namespace QYingLocal
 
             _icon = LoadIcon();
             BuildMenu();
+            // 多显示器缩放不同：每次弹出前按鼠标所在显示器的 DPI 重新排一下菜单
+            _menu.Opening += delegate { RefreshMenuScale(); };
             _tray = new NotifyIcon();
             _tray.Icon = _icon;
             _tray.Text = "清影 · 正在启动…";
@@ -397,11 +490,17 @@ namespace QYingLocal
         private void BuildMenu()
         {
             _menu = new ContextMenuStrip();
+            _menu.Renderer = new ToolStripProfessionalRenderer(new QyColorTable());
+            _menu.ShowImageMargin = false;   // 去掉左侧空槽，文字贴齐
+            _menu.ShowCheckMargin = false;
+            _menu.DropShadowEnabled = true;
+
             _statusItem = new ToolStripMenuItem("● 正在启动…");
             _statusItem.Enabled = false;
             _openItem = new ToolStripMenuItem("打开清影");
-            _openItem.Font = new Font(_openItem.Font, FontStyle.Bold);
             _openItem.Click += delegate { OpenBrowserNow(); };
+            _extItem = new ToolStripMenuItem("浏览器扩展…");
+            _extItem.Click += delegate { OpenExtPage(); };
             _actionItem = new ToolStripMenuItem("重启清影");
             _actionItem.Click += delegate
             {
@@ -418,11 +517,80 @@ namespace QYingLocal
             _menu.Items.Add(_statusItem);
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(_openItem);
+            _menu.Items.Add(_extItem);
             _menu.Items.Add(_actionItem);
             _menu.Items.Add(_stopExitItem);
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(_logItem);
             _menu.Items.Add(_aboutItem);
+
+            ApplyMenuScale(Dpi.CursorScale());
+        }
+
+        /// <summary>按 DPI 缩放排菜单：字号、左右内边距、行高、分隔线都乘缩放倍数（px 单位，避免字体被系统二次拉伸）。</summary>
+        private void ApplyMenuScale(float s)
+        {
+            if (s < 1f) s = 1f;
+            if (s > 3f) s = 3f;
+            _scale = s;
+
+            float pxItem = (float)Math.Round(13.0 * s);
+            float pxStatus = (float)Math.Round(11.5 * s);
+            Font oldItem = _fontItem, oldBold = _fontBold, oldStatus = _fontStatus;
+            try
+            {
+                _fontItem = new Font("Microsoft YaHei UI", pxItem, FontStyle.Regular, GraphicsUnit.Pixel);
+            }
+            catch (Exception)
+            {
+                _fontItem = new Font(SystemFonts.MenuFont.FontFamily, pxItem, FontStyle.Regular, GraphicsUnit.Pixel);
+            }
+            _fontBold = new Font(_fontItem, FontStyle.Bold);
+            _fontStatus = new Font(_fontItem.FontFamily, pxStatus, FontStyle.Regular, GraphicsUnit.Pixel);
+
+            _menu.Font = _fontItem;
+            int img = (int)Math.Round(16.0 * s);
+            _menu.ImageScalingSize = new Size(img, img);
+            int edge = (int)Math.Round(4.0 * s);
+            int gap = (int)Math.Round(5.0 * s);
+            _menu.Padding = new Padding(edge, gap, edge, gap);
+
+            int padH = (int)Math.Round(14.0 * s);
+            int padV = (int)Math.Round(3.5 * s);
+            int padStatusV = (int)Math.Round(2.0 * s);
+            int sepGap = (int)Math.Round(4.0 * s);
+            foreach (ToolStripItem it in _menu.Items)
+            {
+                ToolStripMenuItem mi = it as ToolStripMenuItem;
+                if (mi != null)
+                {
+                    bool isStatus = ReferenceEquals(mi, _statusItem);
+                    mi.Font = isStatus ? _fontStatus : (ReferenceEquals(mi, _openItem) ? _fontBold : _fontItem);
+                    mi.Padding = isStatus
+                        ? new Padding(padH, padStatusV, padH, padStatusV)
+                        : new Padding(padH, padV, padH, padV);
+                    mi.Margin = Padding.Empty;
+                    continue;
+                }
+                if (it is ToolStripSeparator)
+                {
+                    it.Margin = new Padding(0, sepGap, 0, sepGap);
+                }
+            }
+
+            if (oldItem != null) { try { oldItem.Dispose(); } catch (Exception) { } }
+            LauncherLog.Write("托盘菜单排版：DPI 缩放 " + s.ToString("0.00") + "（条目 " + pxItem.ToString("0") + "px / 状态行 " + pxStatus.ToString("0.#") + "px）");
+            if (oldBold != null) { try { oldBold.Dispose(); } catch (Exception) { } }
+            if (oldStatus != null) { try { oldStatus.Dispose(); } catch (Exception) { } }
+        }
+
+        private void RefreshMenuScale()
+        {
+            float s = Dpi.CursorScale();
+            if (Math.Abs(s - _scale) < 0.02f) return;
+            LauncherLog.Write("DPI 缩放变化：" + _scale.ToString("0.00") + " → " + s.ToString("0.00") + "，重排托盘菜单");
+            try { ApplyMenuScale(s); }
+            catch (Exception ex) { LauncherLog.Write("重排菜单失败: " + ex.Message); }
         }
 
         private void PostUi(MethodInvoker action)
@@ -717,22 +885,32 @@ namespace QYingLocal
 
         private void OpenBrowserNow()
         {
+            OpenUrl(Url, "打开清影");
+        }
+
+        private void OpenExtPage()
+        {
+            OpenUrl(Url + "/#ext", "浏览器扩展");
+        }
+
+        private void OpenUrl(string url, string what)
+        {
             if (!ServiceControl.PingWeb())
             {
-                ShowBalloon("清影还没就绪", "服务还没起来，等几秒再点「打开清影」。");
+                ShowBalloon("清影还没就绪", "服务还没起来，等几秒再点「" + what + "」。");
                 return;
             }
             try
             {
-                ProcessStartInfo psi = new ProcessStartInfo(Url);
+                ProcessStartInfo psi = new ProcessStartInfo(url);
                 psi.UseShellExecute = true;
                 Process.Start(psi);
-                LauncherLog.Write("已打开浏览器 " + Url);
+                LauncherLog.Write("已打开浏览器 " + url);
             }
             catch (Exception ex)
             {
                 LauncherLog.Write("打开浏览器失败: " + ex.Message);
-                ShowBalloon("请手动打开", "浏览器没能自动打开，请访问 " + Url);
+                ShowBalloon("请手动打开", "浏览器没能自动打开，请访问 " + url);
             }
         }
 
@@ -765,12 +943,13 @@ namespace QYingLocal
 
         private void ShowAbout()
         {
-            string info = "QYingLocal · 清影本地启动器 v1.0\n\n" +
+            string info = "QYingLocal · 清影本地启动器 v1.1\n\n" +
                           "运行模式：" + _rt.ModeName + "\n" +
                           "页面地址：" + Url + "\n" +
                           "Python：" + _rt.PythonPath + "\n" +
                           "日志：" + LauncherLog.PathName + "\n\n" +
-                          "托盘菜单：打开清影 / 重启 / 停止并退出 / 查看日志\n" +
+                          "托盘菜单：打开清影 / 浏览器扩展 / 重启 / 停止并退出 / 查看日志\n" +
+                          "高分屏（125% / 150% / 200% 缩放）下托盘菜单按真实像素绘制，不会发虚。\n" +
                           "再次双击 QYingLocal.exe 会直接打开页面，不会重复启动。";
             MessageBox.Show(_ui, info, "关于清影启动器", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
@@ -785,6 +964,9 @@ namespace QYingLocal
                 try { if (_timer != null) _timer.Dispose(); } catch (Exception) { }
                 try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); } } catch (Exception) { }
                 try { if (_menu != null) _menu.Dispose(); } catch (Exception) { }
+                try { if (_fontItem != null) _fontItem.Dispose(); } catch (Exception) { }
+                try { if (_fontBold != null) _fontBold.Dispose(); } catch (Exception) { }
+                try { if (_fontStatus != null) _fontStatus.Dispose(); } catch (Exception) { }
                 try { if (_icon != null) _icon.Dispose(); } catch (Exception) { }
                 try { if (_iconStream != null) _iconStream.Dispose(); } catch (Exception) { }
                 try { if (_ui != null) _ui.Dispose(); } catch (Exception) { }

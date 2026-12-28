@@ -58,6 +58,7 @@
   }
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
+  html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   body{
     background:
       radial-gradient(900px 480px at 85% -10%, rgba(255,90,42,.10), transparent 60%),
@@ -414,6 +415,37 @@
   @media (hover:none){
     .thumb .dl{opacity:1}
   }
+
+  /* 浏览器扩展页（v1.9）：问询式安装 / 卸载 */
+  .ext-list{display:flex;flex-direction:column;gap:9px}
+  .ext-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:11px}
+  .ext-actions .stat-msg{flex:1 1 100%;min-width:0;margin:0}
+  .ext-mask{z-index:72}
+  .ext-sheet{width:min(480px,100%);max-height:86vh;overflow:auto}
+  .ext-sheet h4{padding-right:8px}
+  .ext-sheet .ext-lead{font-size:12.5px;line-height:1.65;color:var(--ink-2);margin:8px 0 0}
+  .ext-sheet .ext-lead b{color:var(--ink);font-weight:650}
+  .ext-nlist{margin-top:12px}
+  .ext-steps{margin:12px 0 0;padding:0 0 0 20px;display:flex;flex-direction:column;gap:7px}
+  .ext-steps li{font-size:13px;line-height:1.65;color:var(--ink-2)}
+  .ext-steps li::marker{color:var(--accent);font-weight:700}
+  .ext-steps b{color:var(--ink);font-weight:650}
+  .ext-path{margin-top:12px;display:flex;align-items:center;gap:8px;padding:9px 11px;border:1px solid var(--line-2);border-radius:11px;background:var(--soft)}
+  .ext-path code{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.5;color:var(--ink-2);overflow-wrap:anywhere;user-select:all}
+  .ext-sheet .confirm-ic{width:46px;height:46px;border-radius:15px;padding:0;background:none;display:flex;align-items:center;justify-content:center;margin-bottom:14px}
+  .ext-sheet .confirm-ic .mark{width:46px;height:46px;border-radius:15px}
+  .ext-wait{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-right:auto}
+  .ext-wait i{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:extpulse 1.2s ease-in-out infinite}
+  @keyframes extpulse{50%{opacity:.25;transform:scale(.8)}}
+  .ext-sheet .confirm-actions{align-items:center;flex-wrap:wrap}
+  .ext-sheet .confirm-actions .link-btn{font-size:12.5px}
+
+  /* 选字颜色跟品牌走 */
+  ::selection{background:rgba(255,90,42,.22)}
+  /* 系统开启「减少动态效果」时关闭过渡与动画 */
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+  }
 </style>
 </head>
 <body>
@@ -482,7 +514,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.8</span>本地去水印解析 · 2026-12-28</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.9</span>本地去水印解析 · 2026-12-29</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -492,10 +524,18 @@
     <div class="atabs" role="tablist" aria-label="关于清影">
       <button class="atab on" type="button" role="tab" data-tab="log">更新日志</button>
       <button class="atab" type="button" role="tab" data-tab="cookie">登录态</button>
+      <button class="atab" type="button" role="tab" data-tab="ext">浏览器扩展</button>
       <button class="atab" type="button" role="tab" data-tab="maint">更新与诊断</button>
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.9</b><span>2026-12-29</span></div><ul>
+        <li>新增「关于清影 → 浏览器扩展」：一键准备安装「清影 Cookie 助手」（自动打开 Edge / Chrome 扩展页 + 把扩展目录复制到剪贴板 + 自动检测装没装），卸载同样引导并自动检测；每一步都要你在浏览器里亲自确认，清影不改你的浏览器配置</li>
+        <li>托盘菜单新增「浏览器扩展…」，直达安装 / 卸载页</li>
+        <li>修复高分屏发虚：QYingLocal.exe 声明 Per-Monitor V2 DPI 感知，托盘菜单按系统缩放（125% / 150% / 200%）重绘，去掉左侧空槽、加高点击行、品牌橙高亮</li>
+        <li>扩展 v1.0.1：清单写入公钥，加载解压缩目录和装 CRX 的扩展 ID 保持一致，清影才能准确检测到安装状态</li>
+        <li>界面细节：文字选中改为品牌色、尊重系统「减少动态效果」设置、页面字号在 Windows 缩放下更清晰</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.8</b><span>2026-12-28</span></div><ul>
         <li>「关于清影 → 登录态」内置 Cookie 获取器：点「登录获取」弹出独立登录窗口，登录完成后点「读取并保存」，自动读取并保存该平台 Cookie（不碰日常浏览器登录态，读完自动关窗）</li>
         <li>按平台粘贴浏览器 Cookie 点保存即刻生效，不用改 .env、不用重启（小红书 / 快手 / B 站 / 抖音 / 微博 / 视频号 / YouTube / X / TikTok 等）</li>
@@ -540,7 +580,7 @@
       </ul></div>
     </div></div>
     <div class="apane" id="apane-cookie" role="tabpanel">
-      <p class="about-tip">需要登录态的平台，三种方式任选：如果日常浏览器里已经登录，装一次 <b>清影 Cookie 助手</b> 扩展（<code>app/extension</code>）点一下「一键获取并发送」，<b>不用再登录</b>；或者点卡片上的「<b>登录获取</b>」，在弹出的独立登录窗口里登录完成后点「读取并保存」；也可以把浏览器里复制的 Cookie 粘到对应平台点「保存并生效」。<b>不用改文件、不用重启</b>。Cookie 只保存在这台电脑上，只用于本机发出的解析请求，不会上传，也不会写进历史记录或日志。</p>
+      <p class="about-tip">需要登录态的平台，三种方式任选：如果日常浏览器里已经登录，到「<b>浏览器扩展</b>」页一键安装 <b>清影 Cookie 助手</b>（<code>app/extension</code>），点一下「一键获取并发送」，<b>不用再登录</b>；或者点卡片上的「<b>登录获取</b>」，在弹出的独立登录窗口里登录完成后点「读取并保存」；也可以把浏览器里复制的 Cookie 粘到对应平台点「保存并生效」。<b>不用改文件、不用重启</b>。Cookie 只保存在这台电脑上，只用于本机发出的解析请求，不会上传，也不会写进历史记录或日志。</p>
       <div class="ck-allbar">
         <button class="mini-btn warm" id="ckImportBtn" type="button">导入 cookies.txt / JSON</button>
         <input type="file" id="ckFile" accept=".txt,.json,text/plain,application/json" hidden>
@@ -551,7 +591,7 @@
       <details class="ck-more">
         <summary>怎么取 Cookie？本地与隐私说明</summary>
         <ul class="nlist">
-          <li><b>用扩展一键发送（推荐，免登录）：</b>Edge 打开 <code>edge://extensions</code>（Chrome 打开 <code>chrome://extensions</code>）→ 打开「开发人员模式」→「加载解压缩的扩展」→ 选 <code>app/extension</code>（免安装包里是 <code>extension</code> 文件夹）→ 固定扩展后点图标 →「一键获取并发送到清影」。它只读取下面列出的平台、只发到 127.0.0.1:8070；未登录的平台会自动跳过，不会覆盖已保存的配置。</li>
+          <li><b>用扩展一键发送（推荐，免登录）：</b>到「<b>浏览器扩展</b>」页点「安装到 Edge / Chrome」，按提示在扩展页确认最后一步（清影会打开扩展页并把扩展目录复制到剪贴板，装好自动检测）；也可以手动：Edge 打开 <code>edge://extensions</code>（Chrome 打开 <code>chrome://extensions</code>）→ 打开「开发人员模式」→「加载解压缩的扩展」→ 选 <code>app/extension</code>（免安装包里是 <code>extension</code> 文件夹）→ 固定扩展后点图标 →「一键获取并发送到清影」。它只读取下面列出的平台、只发到 127.0.0.1:8070；未登录的平台会自动跳过，不会覆盖已保存的配置。</li>
           <li><b>取 Cookie（30 秒）：</b>在浏览器里正常登录该平台 → 按 F12 打开开发者工具 → 切到 <b>Network</b> → 刷新或随便点一条请求 → 在 Request Headers 里找到 <b>Cookie</b>，整段复制（<code>name=value; name2=value2…</code>），粘到上面对应平台即可。也可以用 Cookie-Editor 等扩展导出 JSON / cookies.txt，用上面的「导入」一键分发。</li>
           <li><b>不填也能用：</b>大部分公开视频（抖音、B 站默认 720P/360P、YouTube 公开视频、X 公开推文）不需要 Cookie；解析失败并提示需要登录态时再补。</li>
           <li><b>海外平台：</b>YouTube / X / TikTok 的 Cookie 会按平台合并进 <code>vendor-media-parser/cookies.txt</code>（yt-dlp 读取），多个平台可以同时存在、互不覆盖。</li>
@@ -565,6 +605,25 @@
       </details>
       <div class="note-warn">提示：单条任务在后台线程里执行，下载/合并/转 GIF 时可以继续浏览页面，但不要关闭黑窗口（服务）或重复点击同一任务。</div>
     </div>
+    <div class="apane" id="apane-ext" role="tabpanel">
+      <p class="about-tip">装一次「<b>清影 Cookie 助手</b>」：日常浏览器里已经登录的平台（小红书、快手、B 站、抖音、YouTube…），点一下扩展图标就能把 Cookie 发给本机清影，<b>不用再登录</b>。为了安全，清影不会偷偷改装你的浏览器 —— 点「安装到 Edge」只会帮你打开扩展管理页、把扩展目录复制到剪贴板，最后一步「加载解压缩的扩展」由你在浏览器里亲自确认。</p>
+      <div class="ext-list" id="extList"><div class="stat-msg">正在检测本机浏览器…</div></div>
+      <div class="ext-actions">
+        <button class="mini-btn" id="extRefresh" type="button">重新检测</button>
+        <button class="mini-btn" id="extFolder" type="button">打开扩展文件夹</button>
+        <span class="stat-msg" id="extMsg"></span>
+      </div>
+      <details class="ck-more">
+        <summary>手动安装 / 卸载步骤 · 扩展会读什么</summary>
+        <ul class="nlist">
+          <li><b>手动安装：</b>Edge 打开 <code>edge://extensions</code>（Chrome 打开 <code>chrome://extensions</code>）→ 打开「开发人员模式」→ 点「加载解压缩的扩展」→ 选 <code>app/extension</code>（免安装包里是同级的 <code>extension</code> 文件夹）→ 把扩展固定到工具栏，点图标 →「一键获取并发送到清影」。</li>
+          <li><b>手动卸载：</b>在扩展管理页找到「清影 Cookie 助手」→ 点「删除 / 移除」。卸载只是去掉浏览器里的扩展，不会动已经保存在清影里的登录态。</li>
+          <li><b>它会读什么：</b>只读支持平台域名（YouTube、X、TikTok、小红书、快手、B 站、抖音、微博、视频号、拼多多、知乎、豆包、即梦）在当前浏览器里的 Cookie，只发送到本机 <code>127.0.0.1:8070</code>；不改网页、不连外网、不上传。未登录的平台自动跳过，不会覆盖已保存的配置。</li>
+          <li><b>为什么不做全自动安装：</b>Chrome 137 起已移除 <code>--load-extension</code>，Windows 上也不允许用本地 CRX 做外部静默安装，所以任何工具都只能「引导 + 检测」，由你在扩展页确认最后一步。</li>
+        </ul>
+      </details>
+      <div class="note-warn">装好后切回「登录态」页就能看到各平台状态。卸载请在浏览器的扩展页操作，清影这边只负责打开页面、复制路径和自动检测。</div>
+    </div>
     <div class="apane" id="apane-maint" role="tabpanel">
       <div class="maint-card">
         <div class="maint-title">缓存占用</div>
@@ -573,7 +632,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新</div>
-        <div class="maint-sub" id="verSub">当前 v1.8 · 2026-12-28</div>
+        <div class="maint-sub" id="verSub">当前 v1.9 · 2026-12-29</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><span class="stat-msg" id="updMsg"></span></div>
       </div>
       <div class="maint-card">
@@ -596,6 +655,11 @@
     </div>
     <div class="about-foot">© 2026 清影 · 所有解析与合并都在本机完成，文件不上传</div>
   </div>
+</div>
+
+<!-- 浏览器扩展：问询式安装 / 卸载弹窗 -->
+<div class="about-mask ext-mask" id="extMask">
+  <div class="about-sheet confirm-sheet ext-sheet" id="extSheet" role="dialog" aria-modal="true" aria-label="浏览器扩展"></div>
 </div>
 
 <!-- 确认弹窗 -->
@@ -1531,6 +1595,7 @@
     aboutMask.querySelectorAll('.atab').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
     aboutMask.querySelectorAll('.apane').forEach(p => p.classList.toggle('on', p.id === 'apane-' + name));
     if (name === 'maint') maintRefresh();
+    if (name === 'ext') extLoad(true);
   }
   function openAbout(tab, cookieKey){
     if (!aboutMask) return;
@@ -1555,7 +1620,11 @@
       setAboutTab(b.dataset.tab);
       if (b.dataset.tab === 'cookie') cookieLoad(true);
     }));
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && aboutMask.classList.contains('show')) closeAbout(); });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !aboutMask.classList.contains('show')) return;
+      if (document.querySelector('#extMask.show')) return; // 扩展弹窗开着时先关它自己
+      closeAbout();
+    });
     document.querySelectorAll('[data-about-tab]').forEach(b => b.addEventListener('click', () => openAbout(b.dataset.aboutTab)));
   }
 
@@ -1797,6 +1866,277 @@
     ckResetBtn.disabled = false;
   });
 
+  /* ---- 浏览器扩展（问询式安装 / 卸载，v1.9） ---- */
+  const extMask = $('#extMask');
+  const extSheetEl = $('#extSheet');
+  let extState = null;
+  let extFlow = null;          // {mode:'install'|'uninstall', browser, name, busy}
+  let extPollTimer = null;
+  let extTick = 0;
+
+  function extSay(text, cls){
+    const m = $('#extMsg'); if (!m) return;
+    m.textContent = text || '';
+    m.className = 'stat-msg' + (cls ? ' ' + cls : '');
+  }
+  function extShort(b){ return b.key === 'edge' ? 'Edge' : (b.key === 'chrome' ? 'Chrome' : b.name); }
+  function extBrowser(key){
+    return ((extState && extState.browsers) || []).find(b => b.key === key) || null;
+  }
+  function extProfileText(b){
+    const on = (b.profiles || []).filter(p => p.enabled).map(p => p.name);
+    const off = (b.profiles || []).filter(p => !p.enabled).map(p => p.name);
+    let s = '';
+    if (on.length) s += '已启用：' + on.join('、');
+    if (off.length) s += (s ? '；' : '') + '未启用：' + off.join('、') + '（到扩展页把开关打开即可）';
+    return s;
+  }
+  function extSig(){
+    if (!extState) return '';
+    return JSON.stringify([extState.installed, extState.version, extState.exists,
+      (extState.browsers || []).map(b => [b.key, b.available, b.installed, b.profile_count, (b.profiles || []).map(p => [p.name, p.enabled])])]);
+  }
+  function renderExt(){
+    const list = $('#extList'); if (!list || !extState) return;
+    const browsers = extState.browsers || [];
+    if (!browsers.length){
+      list.innerHTML = '<div class="stat-msg">没有检测到 Edge / Chrome：请先安装其中一个浏览器，再回来安装扩展；也可以手动在浏览器扩展页加载 extension 文件夹。</div>';
+      list.dataset.sig = extSig();
+      return;
+    }
+    let html = '';
+    if (!extState.exists) html += '<div class="stat-msg bad">扩展文件不完整：没找到 extension/manifest.json，请重新解压免安装包。</div>';
+    html += browsers.map(b => {
+      const short = extShort(b);
+      const badge = b.installed
+        ? `<span class="stat-badge on">已安装${b.count > 1 ? ' · ' + b.count + ' 个配置' : ''}</span>`
+        : '<span class="stat-badge off">未安装</span>';
+      const hint = b.installed
+        ? '扩展装在：' + esc(extProfileText(b) || '当前配置') + '。把它固定到工具栏，点图标 →「一键获取并发送到清影」。'
+        : (b.available
+            ? `检测到 ${b.profile_count} 个浏览器配置，还没装扩展。点「安装到 ${esc(short)}」，按提示在扩展页确认最后一步。`
+            : `这台电脑没有找到 ${esc(b.name)} 的程序文件，无法自动打开它的扩展页。`);
+      const canInstall = b.available && extState.exists;
+      const btns = b.installed
+        ? `<button class="mini-btn" type="button" data-ext-uninstall="${esc(b.key)}">卸载…</button>`
+        : `<button class="mini-btn warm" type="button" data-ext-install="${esc(b.key)}"${canInstall ? '' : ' disabled'}>安装到 ${esc(short)}</button>`;
+      return `<div class="stat-row ck-card ext-card" data-ext-browser="${esc(b.key)}">
+        <div class="stat-top">
+          <span class="stat-name">${esc(b.name)}</span>${badge}
+          <span class="ck-btns">${btns}<button class="mini-btn" type="button" data-ext-open="${esc(b.key)}"${b.available ? '' : ' disabled'}>打开扩展页</button></span>
+        </div>
+        <div class="stat-hint">${hint}</div>
+      </div>`;
+    }).join('');
+    list.innerHTML = html;
+    list.dataset.sig = extSig();
+  }
+  async function extLoad(force){
+    const list = $('#extList'); if (!list) return;
+    if (extState && !force && list.dataset.loaded === '1') return;
+    try {
+      const r = await (await fetch('/api/extension/status', {cache: 'no-store'})).json();
+      if (!r.ok) throw new Error(r.error || '读取失败');
+      const prev = extSig();
+      extState = r; list.dataset.loaded = '1';
+      /* 状态没变就不重建卡片，切换页签不会闪 */
+      if (!prev || prev !== extSig() || list.dataset.sig !== extSig()) renderExt();
+    } catch (e) {
+      if (!extState) list.innerHTML = `<div class="stat-msg bad">读取失败：${esc(e.message || '本机服务没响应')}</div>`;
+    }
+  }
+
+  function extPollStop(){ if (extPollTimer){ clearTimeout(extPollTimer); extPollTimer = null; } }
+  function extPollStart(){
+    extPollStop();
+    const tick = async () => {
+      if (!extFlow) return;
+      extTick++;
+      try {
+        const r = await (await fetch('/api/extension/status', {cache: 'no-store'})).json();
+        if (r && r.ok){
+          extState = r;
+          const list = $('#extList');
+          if (list && list.dataset.sig !== extSig()) renderExt();
+          const b = (r.browsers || []).find(x => x.key === extFlow.browser);
+          const name = (b && b.name) || extFlow.name;
+          if (extFlow.mode === 'install' && b && b.installed){
+            extPollStop(); extSheetEl.innerHTML = extHtmlDone('install', b, name); return;
+          }
+          if (extFlow.mode === 'uninstall' && (!b || !b.installed)){
+            extPollStop(); extSheetEl.innerHTML = extHtmlDone('uninstall', b, name); return;
+          }
+        }
+      } catch (e) {}
+      if (extTick > 300){ extPollStop(); return; }
+      extPollTimer = setTimeout(tick, 2000);
+    };
+    extPollTimer = setTimeout(tick, 2000);
+  }
+  function extOpenModal(mode, b, html){
+    extFlow = {mode, browser: b.key, name: b.name, busy: false};
+    extTick = 0;
+    extSheetEl.innerHTML = html;
+    extMask.classList.add('show');
+  }
+  function extCloseModal(){
+    extPollStop();
+    extMask.classList.remove('show');
+    extFlow = null;
+    extLoad(true);
+  }
+  function extHtmlAskInstall(b){
+    const short = extShort(b);
+    return `<div class="confirm-ic"><span class="mark"></span></div>
+      <h4>把「清影 Cookie 助手」装到 ${esc(b.name)}？</h4>
+      <p class="ext-lead">装好后，日常浏览器里已经登录的平台点一下扩展图标，就能把 Cookie 发给本机清影，<b>不用再登录</b>。</p>
+      <ul class="nlist ext-nlist">
+        <li><b>它只读：</b>支持平台（小红书、快手、B 站、抖音、YouTube 等）的 Cookie，只发到本机 127.0.0.1:8070，不上传。</li>
+        <li><b>要你确认：</b>清影不会改你的浏览器配置。下一步只做两件事：打开 ${esc(short)} 的扩展管理页，把扩展目录复制到剪贴板。</li>
+      </ul>
+      <div class="confirm-actions">
+        <button class="btn btn-sub" type="button" data-ext-cancel>取消</button>
+        <button class="btn btn-main" type="button" data-ext-go>继续：打开扩展页</button>
+      </div>`;
+  }
+  function extHtmlInstallSteps(b, r){
+    const where = b.key === 'edge' ? '页面左侧栏底部' : '页面右上角';
+    return `<div class="confirm-ic"><span class="mark"></span></div>
+      <h4>在 ${esc(extShort(b))} 里完成最后两步</h4>
+      <ol class="ext-steps">
+        <li>切到刚打开的「扩展」页，打开<b>开发人员模式</b>开关（${where}）</li>
+        <li>点<b>加载解压缩的扩展</b>，在弹出的选择框顶部地址栏按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴路径（已复制），回车选中文件夹</li>
+      </ol>
+      <div class="ext-path"><code>${esc(r.path || '')}</code><button class="mini-btn" type="button" data-ext-copy>再复制一次</button></div>
+      <p class="ext-lead">装好后这里会自动变成「装好了」，不用手动刷新。没看到扩展页？<button class="link-btn" type="button" data-ext-reopen="${esc(b.key)}">重新打开扩展页</button></p>
+      <div class="confirm-actions">
+        <span class="ext-wait"><i></i>等待你在浏览器里确认…</span>
+        <button class="btn btn-sub" type="button" data-ext-cancel>先关掉</button>
+      </div>`;
+  }
+  function extHtmlAskUninstall(b){
+    return `<div class="confirm-ic"><span class="mark"></span></div>
+      <h4>从 ${esc(extShort(b))} 卸载「清影 Cookie 助手」？</h4>
+      <p class="ext-lead">清影不能直接改浏览器配置。点「打开扩展详情页」后，在扩展页点<b>删除</b>（或卡片上的 ⋮ → 移除），清影会自动检测到卸载完成。</p>
+      <p class="ext-lead">卸载只去掉浏览器里的扩展；已经保存在清影里的登录态不受影响。</p>
+      <div class="confirm-actions">
+        <button class="btn btn-sub" type="button" data-ext-cancel>取消</button>
+        <button class="btn btn-main confirm-danger" type="button" data-ext-go>打开扩展详情页</button>
+      </div>`;
+  }
+  function extHtmlUninstallSteps(b){
+    return `<div class="confirm-ic"><span class="mark"></span></div>
+      <h4>在 ${esc(extShort(b))} 里点「删除」</h4>
+      <ol class="ext-steps">
+        <li>切到刚打开的扩展详情页（没看到？<button class="link-btn" type="button" data-ext-reopen="${esc(b.key)}">重新打开</button>）</li>
+        <li>点<b>删除</b> / <b>移除</b> 并确认</li>
+      </ol>
+      <p class="ext-lead">卸载完成后这里会自动提示，不用手动刷新。</p>
+      <div class="confirm-actions">
+        <span class="ext-wait"><i></i>等待你在浏览器里确认…</span>
+        <button class="btn btn-sub" type="button" data-ext-cancel>先关掉</button>
+      </div>`;
+  }
+  function extHtmlDone(mode, b, name){
+    const short = b ? extShort(b) : (name || '浏览器');
+    if (mode === 'install'){
+      const where = b && b.profiles && b.profiles.length ? '位置：' + extProfileText(b) + '。' : '';
+      return `<div class="confirm-ic"><span class="mark"></span></div>
+        <h4>装好了：${esc(short)} 已检测到扩展</h4>
+        <p class="ext-lead">${esc(where)}把扩展固定到工具栏 → 打开已登录的平台 → 点扩展图标 →「一键获取并发送到清影」。</p>
+        <div class="confirm-actions">
+          <button class="btn btn-sub" type="button" data-ext-cancel>完成</button>
+          <button class="btn btn-main" type="button" data-ext-tocookie>去「登录态」看看</button>
+        </div>`;
+    }
+    return `<div class="confirm-ic"><span class="mark"></span></div>
+      <h4>${esc(short)} 里已卸载</h4>
+      <p class="ext-lead">「清影 Cookie 助手」已经从 ${esc(short)} 移除了。已经保存在清影里的登录态不受影响，需要时随时可以重新安装。</p>
+      <div class="confirm-actions">
+        <button class="btn btn-sub" type="button" data-ext-cancel>完成</button>
+      </div>`;
+  }
+  async function extOpenBrowser(key, mode){
+    try {
+      const r = await (await fetch(mode === 'uninstall' ? '/api/extension/uninstall' : '/api/extension/install', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({browser: key})})).json();
+      if (!r.ok){ extSay(r.error || '打开扩展页失败', 'bad'); return; }
+      extSay(mode === 'uninstall' ? `已打开 ${r.name} 的扩展详情页` : `已打开 ${r.name} 的扩展管理页，并把扩展目录复制到剪贴板`, 'ok');
+    } catch (err) { extSay('连不上本机服务', 'bad'); }
+  }
+  if (extMask){
+    extMask.addEventListener('click', async e => {
+      if (e.target === extMask){ extCloseModal(); return; }
+      const t = e.target.closest('button'); if (!t) return;
+      if (t.hasAttribute('data-ext-cancel')){ extCloseModal(); return; }
+      if (t.hasAttribute('data-ext-tocookie')){
+        extCloseModal();
+        setAboutTab('cookie'); cookieLoad(true);
+        return;
+      }
+      if (t.hasAttribute('data-ext-copy')){
+        const code = extSheetEl.querySelector('.ext-path code');
+        const ok = await copyText(code ? code.textContent : '');
+        extSay(ok ? '扩展路径已复制，到选择框地址栏按 Ctrl+V 粘贴' : '复制失败：请手动选中上面的路径复制', ok ? 'ok' : 'bad');
+        return;
+      }
+      if (t.hasAttribute('data-ext-reopen')){
+        const mode = extFlow ? extFlow.mode : 'install';
+        const key = t.dataset.extReopen || (extFlow && extFlow.browser);
+        if (key) extOpenBrowser(key, mode);
+        return;
+      }
+      if (t.hasAttribute('data-ext-go') && extFlow && !extFlow.busy){
+        extFlow.busy = true; t.disabled = true;
+        const b = extBrowser(extFlow.browser);
+        try {
+          const url = extFlow.mode === 'uninstall' ? '/api/extension/uninstall' : '/api/extension/install';
+          const r = await (await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({browser: extFlow.browser})})).json();
+          if (!r.ok){ extSay(r.error || '操作失败', 'bad'); extFlow.busy = false; t.disabled = false; return; }
+          if (!b){ extSay('状态已变化，请关掉弹窗后重试', 'bad'); extFlow.busy = false; t.disabled = false; return; }
+          extFlow.busy = false;
+          extSheetEl.innerHTML = extFlow.mode === 'uninstall' ? extHtmlUninstallSteps(b) : extHtmlInstallSteps(b, r);
+          extPollStart();
+        } catch (err) { extSay('连不上本机服务', 'bad'); extFlow.busy = false; t.disabled = false; }
+      }
+    });
+    /* 扩展弹窗在最上层：Esc 只关它，不连带关掉「关于清影」 */
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && extMask.classList.contains('show')){
+        e.stopPropagation();
+        extCloseModal();
+      }
+    }, true);
+  }
+  const extListEl = $('#extList');
+  if (extListEl) extListEl.addEventListener('click', e => {
+    const t = e.target.closest('button'); if (!t) return;
+    const key = t.dataset.extInstall || t.dataset.extUninstall || t.dataset.extOpen;
+    const b = key ? extBrowser(key) : null;
+    if (!b) return;
+    if (t.dataset.extInstall){
+      if (!extState || !extState.exists){ extSay('扩展文件不完整：没找到 extension/manifest.json', 'bad'); return; }
+      extOpenModal('install', b, extHtmlAskInstall(b));
+      return;
+    }
+    if (t.dataset.extUninstall){ extOpenModal('uninstall', b, extHtmlAskUninstall(b)); return; }
+    if (t.dataset.extOpen) extOpenBrowser(b.key, 'install');
+  });
+  const extRefreshBtn = $('#extRefresh');
+  if (extRefreshBtn) extRefreshBtn.addEventListener('click', async () => {
+    extRefreshBtn.disabled = true;
+    await extLoad(true);
+    extRefreshBtn.disabled = false;
+    if (extState) extSay(extState.installed ? '已检测到浏览器扩展' : '还没检测到扩展：按上面的步骤安装后会自动出现', extState.installed ? 'ok' : '');
+  });
+  const extFolderBtn = $('#extFolder');
+  if (extFolderBtn) extFolderBtn.addEventListener('click', async () => {
+    try {
+      const r = await (await fetch('/api/extension/reveal', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})).json();
+      if (!r.ok){ extSay(r.error || '打开文件夹失败', 'bad'); return; }
+      extSay('已打开扩展文件夹：' + r.path, 'ok');
+    } catch (err) { extSay('连不上本机服务', 'bad'); }
+  });
+
   /* ---- 深色模式：跟随系统 → 浅色 → 深色 循环 ---- */
   const themeBtn = $('#themeBtn'), metaTheme = $('#metaTheme');
   const THEME_KEY = 'qingying.theme';
@@ -1917,6 +2257,17 @@
 
   /* 登录态预热：页面空闲时先取好状态，打开「关于清影 → 登录态」时直接就是卡片，不再由占位文字跳变 */
   setTimeout(() => { if (!ckState) cookieLoad(); }, 300);
+  setTimeout(() => { if (!extState) extLoad(); }, 550);
+
+  /* 快捷入口：托盘菜单「浏览器扩展…」打开 /#ext，直接落在这个页签 */
+  function openFromHash(){
+    const h = (location.hash || '').replace(/^#/, '').toLowerCase();
+    if (h !== 'ext' && h !== 'extension' && h !== 'cookie') return;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    openAbout(h === 'cookie' ? 'cookie' : 'ext');
+  }
+  window.addEventListener('hashchange', openFromHash);
+  setTimeout(openFromHash, 80);
 })();
 </script>
 </body>

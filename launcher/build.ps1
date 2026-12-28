@@ -16,6 +16,7 @@ $cscArgs = @(
     '/codepage:65001',
     "/out:$out",
     "/win32icon:$here\app.ico",
+    "/win32manifest:$here\app.manifest",
     "/resource:$here\app.ico,QYingLocal.app.ico",
     '/r:System.dll',
     '/r:System.Drawing.dll',
