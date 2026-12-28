@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyProduct("清影 Local")]
 [assembly: System.Reflection.AssemblyDescription("清影 Local 启动器")]
 [assembly: System.Reflection.AssemblyCompany("清影 Local")]
-[assembly: System.Reflection.AssemblyFileVersion("1.9.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.9")]
+[assembly: System.Reflection.AssemblyFileVersion("1.10.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.10")]
 
 namespace QYingLocal
 {
@@ -952,7 +952,7 @@ namespace QYingLocal
     // 关闭 / 重启 / 查看日志 / 打开清影。自绘、跟随系统深浅色与 DPI、Region 圆角。
     internal sealed class AboutForm : Form
     {
-        internal const string LauncherVersion = "v1.9";
+        internal const string LauncherVersion = "v1.10";
         private const int LogicalW = 452;
 
         [DllImport("user32.dll")]
@@ -1432,6 +1432,7 @@ namespace QYingLocal
         private ToolStripMenuItem _stopExitItem;
         private ToolStripMenuItem _logItem;
         private ToolStripMenuItem _updateItem;
+        private ToolStripMenuItem _batchItem;
         private UpdForm _updForm;
         private bool _nativeBusy;
         private string _targetVer = "";
@@ -1580,11 +1581,17 @@ namespace QYingLocal
             _aboutItem.Click += delegate { ShowAbout(); };
             _updateItem = new ToolStripMenuItem("检查更新…");
             _updateItem.Click += delegate { ApplyUpdateAndRestart(); };
+            _batchItem = new ToolStripMenuItem("批量解析…");
+            _batchItem.Click += delegate
+            {
+                try { Process.Start("http://127.0.0.1:8070/batch"); } catch (Exception) { }
+            };
 
             // v1.7：顺序按参考图调整 —— 打开清影 / 查看日志 / 关于启动器 / 浏览器扩展… / 检查更新… / 重启清影 / 停止并退出
             _menu.Items.Add(_statusItem);
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(_openItem);
+            _menu.Items.Add(_batchItem);
             _menu.Items.Add(_logItem);
             _menu.Items.Add(_aboutItem);
             _menu.Items.Add(_extItem);

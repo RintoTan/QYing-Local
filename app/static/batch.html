@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>批量解析 · 清影</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<script>
+  try {
+    var _t = localStorage.getItem('qingying.theme') || 'auto';
+    var _dark = _t === 'dark' || (_t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+    if (_dark) document.documentElement.dataset.theme = 'dark';
+  } catch (e) {}
+</script>
+<style>
+  :root{
+    --bg:#F4F2ED; --card:#FFFFFF; --ink:#16171B; --ink-2:#3A3C44; --muted:#6F727C;
+    --line:rgba(22,23,27,.08); --line-2:rgba(22,23,27,.14); --accent:#FF5A2A; --accent-ink:#C2420D;
+    --green:#0B7A54; --red:#B4322B; --amber:#8F5E14;
+    --chip:#F3F1EC; --soft:rgba(255,255,255,.72); --track:#ECE9E3; --hover:rgba(22,23,27,.05);
+    --shadow:0 18px 44px -30px rgba(22,23,27,.35), 0 2px 6px rgba(22,23,27,.04);
+    --err-bg:#FFF1EC; --err-fg:#9A3512;
+  }
+  [data-theme="dark"]{
+    --bg:#0F1013; --card:#17181C; --ink:#F2F1EC; --ink-2:#C7C9D1; --muted:#8B8E99;
+    --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.16); --accent:#FF6B3D; --accent-ink:#FF9A78;
+    --green:#41D896; --red:#FF8B7E; --amber:#F0B45A;
+    --chip:#23252B; --soft:rgba(255,255,255,.045); --track:#26282E; --hover:rgba(255,255,255,.06);
+    --shadow:0 24px 60px -30px rgba(0,0,0,.75); --err-bg:rgba(255,90,42,.13); --err-fg:#FFB7A0;
+  }
+  *{box-sizing:border-box; scrollbar-width:none; -ms-overflow-style:none}
+  *::-webkit-scrollbar{width:0;height:0;display:none}
+  [hidden]{display:none !important}
+  body{margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; min-height:100vh}
+  .wrap{max-width:1120px; margin:0 auto; padding:18px 20px 110px}
+  header{display:flex; align-items:center; gap:10px; margin-bottom:14px}
+  .brand{display:flex; align-items:center; gap:9px; font-weight:800; font-size:16px}
+  .mark{width:24px; height:24px; border-radius:7px; background:url("/static/logo.svg") center/100% 100% no-repeat}
+  [data-theme="dark"] .mark{background-image:url("/static/logo-dark.svg")}
+  header .sp{flex:1}
+  a.nav{color:var(--ink-2); text-decoration:none; font-size:12.5px; border:1px solid var(--line-2); border-radius:999px; padding:5px 11px}
+  a.nav:hover{color:var(--accent-ink); border-color:var(--accent)}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:18px; box-shadow:var(--shadow); padding:14px 16px}
+  textarea{width:100%; min-height:96px; border:0; outline:0; resize:vertical; background:transparent; color:var(--ink); font:inherit; font-size:13.5px; line-height:1.6}
+  textarea::placeholder{color:var(--muted)}
+  .inbar{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px}
+  .inbar .cnt{color:var(--muted); font-size:12px; margin-right:auto}
+  .btn{border:1px solid var(--line-2); background:var(--card); color:var(--ink-2); border-radius:10px; padding:7px 12px; font:inherit; font-size:12.5px; font-weight:650; cursor:pointer}
+  .btn:hover{border-color:var(--accent); color:var(--accent-ink)}
+  .btn[disabled]{opacity:.5; cursor:default}
+  .btn.warm{background:linear-gradient(135deg,#FF6A2E,#E8430F); border:0; color:#fff}
+  .btn.mini{padding:4px 9px; font-size:11.5px; border-radius:8px}
+  .bar{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:12px 0 8px; font-size:12.5px; color:var(--muted)}
+  .bar label{display:inline-flex; align-items:center; gap:5px}
+  .bar select{background:var(--card); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:4px 6px; font:inherit; font-size:12px}
+  .bar input[type=text]{background:var(--card); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:4px 8px; font:inherit; font-size:12px; width:120px}
+  .bar .sp{flex:1}
+  table{width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:16px; overflow:hidden}
+  th{font-size:11px; letter-spacing:.04em; color:var(--muted); font-weight:700; text-align:left; padding:9px 10px; background:var(--chip)}
+  td{padding:8px 10px; border-top:1px solid var(--line); font-size:12.5px; vertical-align:middle}
+  tr.err td{background:var(--err-bg)}
+  .num{color:var(--muted); font-variant-numeric:tabular-nums}
+  .ttl{min-width:180px}
+  .ttl b{font-weight:650; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:360px}
+  .ttl span{color:var(--muted); font-size:11px}
+  .st{white-space:nowrap; font-size:12px}
+  .st.ok{color:var(--green)} .st.bad{color:var(--red)} .st.run{color:var(--accent-ink)}
+  .why{color:var(--err-fg); font-size:11.5px; line-height:1.5; word-break:break-all; max-width:420px}
+  select.q, select.m{background:var(--card); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:4px 6px; font:inherit; font-size:12px; max-width:150px}
+  .cover{width:52px; height:38px; border-radius:8px; object-fit:cover; background:var(--track); display:block}
+  .foot{position:fixed; left:0; right:0; bottom:0; background:var(--card); border-top:1px solid var(--line); padding:10px 16px; z-index:30}
+  .foot-in{max-width:1120px; margin:0 auto; display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:12.5px}
+  .foot .sp{flex:1}
+  .jobs{margin-top:18px}
+  .jobs h3{margin:0 0 8px; font-size:13.5px}
+  .jrow{display:flex; align-items:center; gap:10px; padding:8px 2px; border-top:1px dashed var(--line); font-size:12.5px}
+  .jrow:first-child{border-top:0}
+  .jrow .jt{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .jrow .jp{width:180px; height:6px; background:var(--track); border-radius:999px; overflow:hidden; flex:none}
+  .jrow .jp i{display:block; height:100%; width:0; background:var(--accent); border-radius:999px; transition:width .3s}
+  .jrow.done .jp i{background:var(--green)}
+  .jrow.error .jp i{background:var(--red)}
+  .jrow .jm{width:190px; color:var(--muted); font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none}
+  .jrow .jm.bad{color:var(--err-fg)}
+  .jrow .jm.ok{color:var(--green)}
+  .empty{color:var(--muted); font-size:12.5px; padding:14px 4px}
+  .mask{position:fixed; inset:0; background:rgba(16,17,22,.6); display:flex; align-items:center; justify-content:center; z-index:50; padding:20px}
+  .sheet{background:var(--card); border-radius:18px; max-width:680px; width:100%; max-height:82vh; display:flex; flex-direction:column; padding:16px}
+  .sheet h4{margin:0 0 8px; font-size:15px}
+  .imgs{display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:8px; overflow:auto; padding:4px 2px 10px}
+  .imgc{position:relative; border:2px solid transparent; border-radius:10px; overflow:hidden; cursor:pointer; background:var(--track)}
+  .imgc.sel{border-color:var(--accent)}
+  .imgc img{width:100%; aspect-ratio:1/1; object-fit:cover; display:block}
+  .imgc span{position:absolute; top:4px; left:4px; width:18px; height:18px; border-radius:50%; background:var(--accent); color:#fff; font-size:11px; display:flex; align-items:center; justify-content:center; font-weight:700}
+  .toast{position:fixed; left:50%; bottom:74px; transform:translateX(-50%); background:rgba(20,20,24,.9); color:#fff; font-size:12px; padding:8px 14px; border-radius:999px; z-index:80}
+  .sub{color:var(--muted); font-size:12px; margin:0 0 8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="mark"></span>
+    <span class="brand">批量解析 <em style="font-style:normal;font-weight:500;color:var(--muted);font-size:12px">Qingying · batch</em></span>
+    <span class="sp"></span>
+    <a class="nav" href="/">单条解析 ↗</a>
+    <a class="nav" href="/" id="themeLink">主题</a>
+  </header>
+
+  <div class="card">
+    <textarea id="inp" placeholder="每行一条链接（也可以直接粘一整段文案，会自动抽出所有 http 链接并去重）&#10;例如：&#10;https://v.douyin.com/xxxxx/&#10;https://www.bilibili.com/video/BV........"></textarea>
+    <div class="inbar">
+      <span class="cnt" id="cnt">已识别 0 条链接</span>
+      <button class="btn mini" id="pasteBtn" type="button">粘贴</button>
+      <button class="btn mini" id="clearBtn" type="button">清空</button>
+      <button class="btn warm" id="parseBtn" type="button">开始解析</button>
+    </div>
+  </div>
+
+  <div class="bar">
+    <label>解析并发 <select id="parseConc"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
+    <label>下载并发 <select id="dlConc"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+    <label>下载目录 <span id="dlDir" style="color:var(--ink-2)">…</span></label>
+    <button class="btn mini" id="dirBtn" type="button">更改目录</button>
+    <span class="sp"></span>
+    <label>统一清晰度
+      <select id="uniSel">
+        <option value="__highest">最高清晰度</option>
+        <option value="__custom">自定义…</option>
+      </select>
+    </label>
+    <input type="text" id="uniCustom" placeholder="如 1080P / 720P" hidden>
+    <button class="btn mini" id="uniApply" type="button">应用到已勾选</button>
+  </div>
+
+  <table id="tbl">
+    <thead><tr>
+      <th style="width:28px"><input type="checkbox" id="chkAll" title="全选"></th>
+      <th style="width:30px">#</th>
+      <th style="width:62px">封面</th>
+      <th>标题 · 平台</th>
+      <th style="width:130px">状态</th>
+      <th style="width:160px">清晰度</th>
+      <th style="width:150px">类型</th>
+    </tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+  <div class="empty" id="emptyTip">还没有任务：把链接贴到上面，点「开始解析」。</div>
+
+  <div class="jobs">
+    <h3>下载队列 <span id="jobSum" style="color:var(--muted);font-weight:500;font-size:12px"></span></h3>
+    <div class="card" style="padding:6px 14px"><div id="jobList"><div class="empty">还没有下载任务</div></div></div>
+  </div>
+</div>
+
+<div class="foot"><div class="foot-in">
+  <button class="btn mini" id="selAll" type="button">全选</button>
+  <button class="btn mini" id="selNone" type="button">反选</button>
+  <span id="selSum" style="color:var(--muted)">已勾选 0 条</span>
+  <span class="sp"></span>
+  <button class="btn warm" id="dlBtn" type="button">下载所选 (0)</button>
+</div></div>
+
+<div class="mask" id="imgMask" hidden><div class="sheet">
+  <h4 id="imgTitle">选择图片</h4>
+  <p class="sub">点缩略图切换选中；未选中的不会下载。</p>
+  <div class="imgs" id="imgGrid"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <button class="btn mini" id="imgAll" type="button">全选</button>
+    <button class="btn mini" id="imgNone" type="button">全不选</button>
+    <button class="btn mini warm" id="imgOk" type="button">确定</button>
+  </div>
+</div></div>
+
+<div class="toast" id="toast" hidden></div>
+<script>
+(function(){
+  'use strict';
+  var $ = function(s){ return document.querySelector(s); };
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  var toastTimer = null;
+  function toast(t){ var el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(function(){ el.hidden = true; }, 2600); }
+  function fmtDur(s){ s = Math.round(+s || 0); if (!s) return ''; return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+
+  var ALL_URL_RE = /https?:\/\/[^\s<>"'，。；、）)】\]]+/g;
+  function allUrls(text){ var out = [], seen = {}, m; ALL_URL_RE.lastIndex = 0; text = String(text || ''); while ((m = ALL_URL_RE.exec(text))) { var u = m[0].replace(/[.,;:!?)）】]+$/, ''); if (!seen[u]) { seen[u] = 1; out.push(u); } } return out; }
+
+  var ITEMS = [];   // {url, status, err, res, checked, q, media, imgSel}
+  var PARSING = false;
+
+  function isImgItem(it){ return it.res && it.res.kind === 'images'; }
+  function qualLabels(it){
+    var r = it.res || {};
+    if (r.yt && r.yt.formats && r.yt.formats.length) return r.yt.formats.map(function(f, i){ return { label: f.label + (f.codec ? ' · ' + f.codec : ''), i: i }; });
+    if (r.videos && r.videos.length) return r.videos.map(function(v, i){ return { label: v.label || v.quality || ('第 ' + (i + 1) + ' 个'), i: i }; });
+    return [];
+  }
+  function mediaOptions(it){
+    var r = it.res || {};
+    if (isImgItem(it)) return [['files', '全部图片（逐张）'], ['zip', '打包 ZIP']];
+    var opts = [['video', '视频']];
+    if (r.yt || r.music) opts.push(['audio', '仅音频 MP3']);
+    return opts;
+  }
+  function typeLabel(it){
+    if (isImgItem(it)) return '图集 ' + ((it.res.images || []).length) + ' 张';
+    return it.res && it.res.platform ? String(it.res.platform) : '视频';
+  }
+
+  function render(){
+    var tb = $('#tbody');
+    $('#emptyTip').hidden = ITEMS.length > 0;
+    tb.innerHTML = ITEMS.map(function(it, i){
+      var r = it.res || {};
+      var cover = r.cover || (r.images && r.images[0] && r.images[0].src) || '';
+      var title = r.title || it.url;
+      var st, why = '';
+      if (it.status === 'wait') st = '<span class="st">等待</span>';
+      else if (it.status === 'run') st = '<span class="st run">解析中…</span>';
+      else if (it.status === 'ok') st = '<span class="st ok">✓ ' + (isImgItem(it) ? ((r.images || []).length + ' 张') : (qualLabels(it).length + ' 档')) + '</span>';
+      else { st = '<span class="st bad">✗ 失败</span> <button class="btn mini" data-act="retry" data-i="' + i + '">重试</button>'; why = '<div class="why">' + esc(it.err || '解析失败') + '</div>'; }
+      var qsel = '', msel = '';
+      if (it.status === 'ok') {
+        if (!isImgItem(it)) {
+          var qs = qualLabels(it);
+          qsel = '<select class="q" data-act="q" data-i="' + i + '">' + qs.map(function(q){ return '<option value="' + q.i + '"' + (q.i === it.q ? ' selected' : '') + '>' + esc(q.label) + '</option>'; }).join('') + '</select>';
+        } else {
+          var all = (r.images || []).length, sel = (it.imgSel && it.imgSel.length) ? it.imgSel.length : all;
+          qsel = '<button class="btn mini" data-act="imgs" data-i="' + i + '">选图 (' + sel + '/' + all + ')</button>';
+        }
+        var ms = mediaOptions(it);
+        msel = '<select class="m" data-act="media" data-i="' + i + '">' + ms.map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === it.media ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
+      }
+      return '<tr data-i="' + i + '"' + (it.status === 'err' ? ' class="err"' : '') + '>'
+        + '<td><input type="checkbox" data-act="chk" data-i="' + i + '"' + (it.checked ? ' checked' : '') + (it.status === 'ok' ? '' : ' disabled') + '></td>'
+        + '<td class="num">' + (i + 1) + '</td>'
+        + '<td>' + (cover ? '<img class="cover" src="' + esc(cover) + '" alt="" loading="lazy">' : '<span class="cover"></span>') + '</td>'
+        + '<td class="ttl"><b title="' + esc(title) + '">' + esc(title) + '</b><span>' + esc(typeLabel(it)) + (r.elapsed ? ' · ' + esc(r.elapsed) + 's' : '') + (r.yt && r.yt.duration ? ' · ' + fmtDur(r.yt.duration) : '') + '</span>' + why + '</td>'
+        + '<td>' + st + '</td><td>' + qsel + '</td><td>' + msel + '</td></tr>';
+    }).join('');
+    updateSelSum();
+  }
+  function updateSelSum(){
+    var n = ITEMS.filter(function(x){ return x.checked; }).length;
+    $('#selSum').textContent = '已勾选 ' + n + ' 条';
+    $('#dlBtn').textContent = '下载所选 (' + n + ')';
+    $('#chkAll').checked = ITEMS.length > 0 && ITEMS.every(function(x){ return x.checked; });
+  }
+  function syncCnt(){
+    var n = allUrls($('#inp').value).length;
+    $('#cnt').textContent = '已识别 ' + n + ' 条链接';
+    $('#parseBtn').textContent = n > 1 ? ('开始解析 (' + n + ' 条)') : '开始解析';
+  }
+  $('#inp').addEventListener('input', syncCnt);
+
+  $('#pasteBtn').addEventListener('click', async function(){
+    try { var t = await navigator.clipboard.readText(); if (t) { $('#inp').value = ($('#inp').value.trim() ? $('#inp').value.trim() + '\n' : '') + t.trim(); syncCnt(); } }
+    catch (e) { toast('浏览器没给剪贴板权限，手动 Ctrl+V 一下'); }
+  });
+  $('#clearBtn').addEventListener('click', function(){ $('#inp').value = ''; syncCnt(); });
+
+  function addUrls(urls){
+    var added = 0;
+    urls.forEach(function(u){ if (!ITEMS.some(function(x){ return x.url === u; })) { ITEMS.push({ url: u, status: 'wait', err: '', res: null, checked: false, q: 0, media: 'video', imgSel: [] }); added++; } });
+    return added;
+  }
+  async function parseItem(it){
+    it.status = 'run'; it.err = ''; render();
+    try {
+      var r = await fetch('/api/parse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: it.url }) });
+      var d = await r.json();
+      if (d && d.ok) { it.res = d; it.status = 'ok'; it.q = 0; it.media = d.kind === 'images' ? 'files' : 'video'; it.checked = true; }
+      else { it.status = 'err'; it.err = (d && d.error) || '解析失败'; }
+    } catch (e) { it.status = 'err'; it.err = '连不上本机服务'; }
+    render();
+  }
+  async function parseAll(){
+    if (PARSING) return;
+    var urls = allUrls($('#inp').value);
+    if (!urls.length) { toast('先贴几条链接'); return; }
+    addUrls(urls);
+    var todo = ITEMS.filter(function(x){ return x.status === 'wait'; });
+    if (!todo.length) { toast('这些链接都已经解析过了'); return; }
+    PARSING = true; $('#parseBtn').disabled = true;
+    var conc = Math.max(1, Math.min(5, +$('#parseConc').value || 2));
+    var idx = 0;
+    async function worker(){
+      while (idx < todo.length) { var cur = todo[idx++]; await parseItem(cur); }
+    }
+    var ws = [];
+    for (var k = 0; k < Math.min(conc, todo.length); k++) ws.push(worker());
+    await Promise.all(ws);
+    PARSING = false; $('#parseBtn').disabled = false;
+    render();
+  }
+  $('#parseBtn').addEventListener('click', parseAll);
+  $('#tbody').addEventListener('change', function(e){
+    var t = e.target, i = +t.dataset.i, it = ITEMS[i]; if (!it) return;
+    if (t.dataset.act === 'chk') { it.checked = t.checked; updateSelSum(); }
+    if (t.dataset.act === 'q') { it.q = +t.value || 0; }
+    if (t.dataset.act === 'media') { it.media = t.value; }
+  });
+  $('#tbody').addEventListener('click', function(e){
+    var b = e.target.closest('[data-act]'); if (!b) return;
+    var i = +b.dataset.i, it = ITEMS[i]; if (!it) return;
+    if (b.dataset.act === 'retry') { it.status = 'wait'; it.err = ''; render(); parseAll(); }
+    if (b.dataset.act === 'imgs') openImgPicker(it);
+  });
+  $('#selAll').addEventListener('click', function(){ ITEMS.forEach(function(x){ if (x.status === 'ok') x.checked = true; }); render(); });
+  $('#selNone').addEventListener('click', function(){ ITEMS.forEach(function(x){ if (x.status === 'ok') x.checked = !x.checked; }); render(); });
+  $('#chkAll').addEventListener('change', function(e){ ITEMS.forEach(function(x){ if (x.status === 'ok') x.checked = e.target.checked; }); render(); });
+
+  // 统一清晰度
+  $('#uniSel').addEventListener('change', function(){ $('#uniCustom').hidden = $('#uniSel').value !== '__custom'; });
+  $('#uniApply').addEventListener('click', function(){
+    var rows = ITEMS.filter(function(x){ return x.checked && x.status === 'ok' && !isImgItem(x); });
+    if (!rows.length) { toast('先在列表里勾选已解析的视频行'); return; }
+    var want = $('#uniSel').value, custom = ($('#uniCustom').value || '').trim();
+    if (want === '__highest') { rows.forEach(function(x){ x.q = 0; }); render(); toast('已把 ' + rows.length + ' 行设为最高清晰度'); return; }
+    if (want === '__custom') {
+      if (!custom) { toast('在右边输入想用的清晰度，比如 1080P 或 720P'); return; }
+      want = custom;
+    }
+    var hit = 0, miss = 0, wl = want.toLowerCase();
+    rows.forEach(function(x){
+      var qs = qualLabels(x), found = -1;
+      qs.forEach(function(q){ if (found < 0 && String(q.label).toLowerCase().indexOf(wl) >= 0) found = q.i; });
+      if (found >= 0) { x.q = found; hit++; } else { miss++; }
+    });
+    render();
+    toast('已设 ' + hit + ' 行' + (miss ? ('；' + miss + ' 行没有「' + want + '」这一档，保持原选择') : ''));
+  });
+
+  // 下载
+  async function submitJob(payload){
+    var r = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    return r.json();
+  }
+  $('#dlBtn').addEventListener('click', async function(){
+    var rows = ITEMS.filter(function(x){ return x.checked && x.status === 'ok' && x.res; });
+    if (!rows.length) { toast('先勾选已解析完成的条目'); return; }
+    var jobs = [], skipped = 0;
+    rows.forEach(function(it){
+      var r = it.res, title = r.title || 'media';
+      if (isImgItem(it)) {
+        var images = r.images || [];
+        var picked = (it.imgSel && it.imgSel.length) ? it.imgSel.map(function(i){ return images[i]; }).filter(Boolean) : images;
+        if (!picked.length) { skipped++; return; }
+        jobs.push({ kind: 'images', title: title, platform: r.platform || '', mode: it.media === 'zip' ? 'zip' : 'files', urls: picked.map(function(x){ return x.src; }) });
+        return;
+      }
+      if (r.yt && r.yt.sid) {
+        var body = { sid: r.yt.sid, index: it.q || 0 };
+        if (it.media === 'audio') { body.mode = 'audio'; body.codec = 'mp3'; }
+        jobs.push({ kind: 'yt', title: title, platform: r.platform || 'YouTube', quality: (qualLabels(it)[it.q] || {}).label || '', body: body });
+        return;
+      }
+      var vids = r.videos || [];
+      var v = vids[it.q] || vids[0];
+      if (it.media === 'audio' && r.music) { jobs.push({ kind: 'vendor', title: title, platform: r.platform || '', quality: '音频', url: r.music, filename: title + '-音频' }); return; }
+      if (!v || !v.url) { skipped++; return; }
+      jobs.push({ kind: 'vendor', title: title, platform: r.platform || '', quality: v.label || v.quality || '', url: v.url, filename: title + '-' + (v.quality || v.label || 'video') });
+    });
+    if (!jobs.length) { toast(skipped ? '选中的条目里没有可下载的地址' : '没有可提交的下载'); return; }
+    $('#dlBtn').disabled = true;
+    var conc = Math.max(1, Math.min(5, +$('#dlConc').value || 3)), j = 0, fail = 0;
+    async function w(){ while (j < jobs.length) { try { var res = await submitJob(jobs[j++]); if (!res.ok) fail++; } catch (e) { fail++; } } }
+    var ws = []; for (var k = 0; k < Math.min(conc, jobs.length); k++) ws.push(w());
+    await Promise.all(ws);
+    $('#dlBtn').disabled = false;
+    toast('已提交 ' + (jobs.length - fail) + ' 个下载任务' + (skipped ? '，跳过 ' + skipped + ' 条' : ''));
+    pollJobs();
+  });
+
+  // 图片选择
+  var pickTarget = null;
+  function openImgPicker(it){
+    pickTarget = it;
+    var images = (it.res && it.res.images) || [];
+    var sel = (it.imgSel && it.imgSel.length) ? it.imgSel.slice() : images.map(function(_, i){ return i; });
+    $('#imgTitle').textContent = '选择图片（' + (it.res.title || '').slice(0, 24) + '）';
+    var g = $('#imgGrid');
+    g.innerHTML = images.map(function(im, i){ return '<div class="imgc' + (sel.indexOf(i) >= 0 ? ' sel' : '') + '" data-k="' + i + '"><img src="' + esc(im.src) + '" alt=""><span>' + (i + 1) + '</span></div>'; }).join('');
+    g._sel = sel;
+    $('#imgMask').hidden = false;
+  }
+  $('#imgGrid').addEventListener('click', function(e){
+    var c = e.target.closest('.imgc'); if (!c) return;
+    var k = +c.dataset.k, sel = $('#imgGrid')._sel || [], p = sel.indexOf(k);
+    if (p >= 0) sel.splice(p, 1); else sel.push(k);
+    $('#imgGrid')._sel = sel; c.classList.toggle('sel', sel.indexOf(k) >= 0);
+  });
+  $('#imgAll').addEventListener('click', function(){ var g = $('#imgGrid'); g._sel = Array.from(g.children).map(function(_, i){ return i; }); Array.from(g.children).forEach(function(c){ c.classList.add('sel'); }); });
+  $('#imgNone').addEventListener('click', function(){ var g = $('#imgGrid'); g._sel = []; Array.from(g.children).forEach(function(c){ c.classList.remove('sel'); }); });
+  $('#imgOk').addEventListener('click', function(){
+    if (pickTarget) { pickTarget.imgSel = ($('#imgGrid')._sel || []).slice().sort(function(a,b){ return a-b; }); if (!pickTarget.imgSel.length) pickTarget.imgSel = []; }
+    $('#imgMask').hidden = true; pickTarget = null; render();
+  });
+  $('#imgMask').addEventListener('click', function(e){ if (e.target === $('#imgMask')) { $('#imgMask').hidden = true; pickTarget = null; } });
+
+  // 下载队列轮询
+  var jobTimer = null;
+  function pollJobs(){ clearTimeout(jobTimer); loadJobs(); jobTimer = setTimeout(pollJobs, 900); }
+  async function loadJobs(){
+    try {
+      var r = await fetch('/api/jobs', { cache: 'no-store' });
+      var d = await r.json(); if (!d.ok) return;
+      var items = d.items || [];
+      $('#jobSum').textContent = d.active ? ('进行中 ' + d.active + ' 个') : (items.length ? ('共 ' + items.length + ' 个') : '');
+      if (!items.length) { $('#jobList').innerHTML = '<div class="empty">还没有下载任务</div>'; return; }
+      $('#jobList').innerHTML = items.map(function(j){
+        var cls = j.status === 'done' ? 'done' : (j.status === 'error' ? 'error' : '');
+        var msg = j.status === 'done' ? ('已完成 → ' + esc(j.name || '')) : (j.status === 'error' ? ('失败：' + esc(j.error || '')) : esc(j.message || j.status));
+        var mcls = j.status === 'done' ? 'ok' : (j.status === 'error' ? 'bad' : '');
+        var btns = '';
+        if (j.status === 'running' || j.status === 'queued') btns += '<button class="btn mini" data-j="cancel" data-jid="' + j.id + '">取消</button>';
+        if (j.status === 'done' && j.path) btns += '<button class="btn mini" data-j="open" data-jpath="' + esc(j.path) + '">打开位置</button>';
+        return '<div class="jrow ' + cls + '"><span class="jt" title="' + esc(j.title) + '">' + esc(j.title || j.name || j.id) + (j.quality ? ' <span style="color:var(--muted)">· ' + esc(j.quality) + '</span>' : '') + '</span>'
+          + '<span class="jp"><i style="width:' + Math.max(0, Math.min(100, j.progress || 0)) + '%"></i></span>'
+          + '<span class="jm ' + mcls + '" title="' + msg + '">' + msg + '</span>' + btns + '</div>';
+      }).join('');
+    } catch (e) {}
+  }
+  $('#jobList').addEventListener('click', async function(e){
+    var b = e.target.closest('[data-j]'); if (!b) return;
+    if (b.dataset.j === 'cancel') { await fetch('/api/jobs/' + b.dataset.jid + '/cancel', { method: 'POST' }); loadJobs(); }
+    if (b.dataset.j === 'open') { var r = await fetch('/api/reveal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: b.dataset.jpath }) }); var d = await r.json(); if (!d.ok) toast(d.error || '打不开'); }
+  });
+
+  // 设置
+  async function loadSettings(){
+    try { var d = await (await fetch('/api/settings')).json(); if (d.ok) $('#dlDir').textContent = d.download_dir; } catch (e) {}
+  }
+  $('#dirBtn').addEventListener('click', async function(){
+    var cur = $('#dlDir').textContent;
+    var p = window.prompt('下载目录（绝对路径；留空恢复默认）', cur === '…' ? '' : cur);
+    if (p === null) return;
+    var r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ download_dir: p.trim() }) });
+    var d = await r.json();
+    if (d.ok) { $('#dlDir').textContent = d.download_dir; toast('下载目录已更新'); } else { toast(d.error || '设置失败'); }
+  });
+  $('#parseConc').value = localStorage.getItem('qingying.batch.parseConc') || '2';
+  $('#dlConc').value = localStorage.getItem('qingying.batch.dlConc') || '3';
+  $('#parseConc').addEventListener('change', function(){ localStorage.setItem('qingying.batch.parseConc', $('#parseConc').value); });
+  $('#dlConc').addEventListener('change', function(){ localStorage.setItem('qingying.batch.dlConc', $('#dlConc').value); });
+
+  // 主题切换按钮：点一下在 auto / dark / light 间循环
+  $('#themeLink').addEventListener('click', function(e){
+    e.preventDefault();
+    var cur = localStorage.getItem('qingying.theme') || 'auto';
+    var nxt = cur === 'dark' ? 'light' : (cur === 'light' ? 'dark' : 'dark');
+    localStorage.setItem('qingying.theme', nxt);
+    var dark = nxt === 'dark';
+    if (dark) document.documentElement.dataset.theme = 'dark'; else document.documentElement.removeAttribute('data-theme');
+    var p = window.parent;
+    try { if (p && p !== window) p.postMessage({ type: 'qy-theme' }, '*'); } catch (e2) {}
+  });
+
+  syncCnt(); render(); loadSettings(); pollJobs();
+})();
+</script>
+</body>
+</html>
