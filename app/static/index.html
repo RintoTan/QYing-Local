@@ -89,7 +89,7 @@
   /* 关于清影 */
   .about-mask{position:fixed;inset:0;background:var(--mask);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;z-index:60;padding:20px}
   .about-mask.show{display:flex}
-  .about-sheet{position:relative;width:min(560px,100%);max-height:84vh;overflow:auto;background:var(--sheet);border-radius:24px;padding:28px 28px 20px;box-shadow:0 40px 100px rgba(0,0,0,.45);border:1px solid var(--line);animation:aboutin .22s ease;scrollbar-width:none;-ms-overflow-style:none}
+  .about-sheet{position:relative;width:min(560px,100%);max-height:84vh;overflow:auto;background:var(--sheet);border-radius:24px;padding:28px 28px 20px;box-shadow:0 40px 100px rgba(0,0,0,.45);border:1px solid var(--line);scrollbar-width:none;-ms-overflow-style:none}
   .about-sheet::-webkit-scrollbar{display:none;width:0;height:0}
   /* 页面滚动条：细一点、跟主题走（Windows 默认滚动条太粗太亮） */
   html{scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
@@ -97,7 +97,6 @@
   ::-webkit-scrollbar-track{background:transparent}
   ::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:999px;border:3px solid transparent;background-clip:padding-box}
   ::-webkit-scrollbar-thumb:hover{background:var(--muted);border:3px solid transparent;background-clip:padding-box}
-  @keyframes aboutin{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
   .about-close{position:absolute;right:14px;top:14px;width:32px;height:32px;border:0;border-radius:50%;background:var(--hover-2);color:var(--ink-2);font-size:14px;cursor:pointer}
   .about-close:hover{background:var(--line-2);color:var(--ink)}
   .about-head{display:flex;align-items:center;gap:13px}
@@ -501,6 +500,7 @@
         <li>按平台粘贴浏览器 Cookie 点保存即刻生效，不用改 .env、不用重启（小红书 / 快手 / B 站 / 抖音 / 微博 / 视频号 / YouTube / X / TikTok 等）</li>
         <li>支持直接导入 cookies.txt 或 Cookie-Editor 导出的 JSON，自动按域名分发到对应平台；海外平台合并写入同一个 cookies.txt</li>
         <li>解析因登录态失败时，错误条会给出「配置登录态」按钮，直接跳到对应平台</li>
+        <li>修复打开「关于清影」/「登录态」时闪一下：移除去入场动画、页面加载时后台预热登录态、状态没变不重建卡片，并锁定背景滚动条避免页面横跳</li>
       </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.7</b><span>2026-12-26</span></div><ul>
         <li>音频提取：YouTube / X / 抖音 / B 站等视频可只存声音 —— MP3（192 kbps）或 M4A（AAC 直取，体积更小）</li>
@@ -543,7 +543,7 @@
         <button class="mini-btn" id="ckResetBtn" type="button" title="关闭登录窗口并删除独立登录浏览器里的登录数据（不影响已保存的 Cookie）">清除登录浏览器数据</button>
         <span class="stat-msg" id="ckTopMsg"></span>
       </div>
-      <div class="ck-list" id="ckList"><div class="stat-msg">打开本页时读取…</div></div>
+      <div class="ck-list" id="ckList"></div>
       <details class="ck-more">
         <summary>怎么取 Cookie？本地与隐私说明</summary>
         <ul class="nlist">
@@ -1530,10 +1530,18 @@
   function openAbout(tab, cookieKey){
     if (!aboutMask) return;
     setAboutTab(tab || 'log');
+    if (!aboutMask.classList.contains('show')){
+      /* 锁滚动前补上滚动条宽度，避免背景页面横向跳一下 */
+      const sbw = window.innerWidth - document.documentElement.clientWidth;
+      document.body.style.paddingRight = sbw > 0 ? sbw + 'px' : '';
+    }
     aboutMask.classList.add('show'); document.body.style.overflow = 'hidden';
     if ((tab || 'log') === 'cookie') cookieLoad(true).then(() => { if (cookieKey) cookieFocus(cookieKey); });
   }
-  function closeAbout(){ if (!aboutMask) return; aboutMask.classList.remove('show'); document.body.style.overflow = ''; }
+  function closeAbout(){
+    if (!aboutMask) return;
+    aboutMask.classList.remove('show'); document.body.style.overflow = ''; document.body.style.paddingRight = '';
+  }
   if (aboutMask) {
     const ab = $('#aboutBtn'); if (ab) ab.addEventListener('click', () => openAbout('log'));
     const ac = $('#aboutClose'); if (ac) ac.addEventListener('click', closeAbout);
@@ -1562,8 +1570,15 @@
     if (p.source === 'file') return '来自 cookies.txt';
     return '';
   }
+  function ckSig(){
+    if (!ckState) return '';
+    const b = ckBrowser.running ? ckBrowser.platform : '';
+    return JSON.stringify([b, ckState.platforms.map(p => [p.key, p.configured, p.count, p.source, p.warn, p.missing])]);
+  }
   function renderCookies(){
     const list = $('#ckList'); if (!list || !ckState) return;
+    const sheet = list.closest('.about-sheet');
+    const keepTop = sheet ? sheet.scrollTop : 0;
     const groups = [['yt', '海外平台 · 写入 cookies.txt（yt-dlp 直连）'], ['vendor', '国内平台 · 写入解析引擎（保存即生效）']];
     let html = '';
     for (const [g, title] of groups){
@@ -1603,22 +1618,33 @@
       }).join('');
     }
     list.innerHTML = html;
+    list.dataset.sig = ckSig();
+    if (sheet) sheet.scrollTop = keepTop;
   }
   async function cookieLoad(force){
     const list = $('#ckList'); if (!list) return;
     if (ckState && !force && list.dataset.loaded === '1') return;
-    if (!ckState) list.innerHTML = '<div class="stat-msg">正在读取本机登录态…</div>';
+    const hadState = !!ckState;
+    if (!hadState) list.innerHTML = '<div class="stat-msg">正在读取本机登录态…</div>';
     try {
       const r = await (await fetch('/api/cookie/status', {cache: 'no-store'})).json();
       if (!r.ok) throw new Error(r.error || '读取失败');
+      let browserChanged = false;
       try {
         const b = await (await fetch('/api/cookie/browser/status', {cache: 'no-store'})).json();
-        ckBrowser = {running: !!b.running, platform: b.platform || ''};
+        const next = {running: !!b.running, platform: b.platform || ''};
+        browserChanged = next.running !== ckBrowser.running || next.platform !== ckBrowser.platform;
+        ckBrowser = next;
         ckWatch(!!b.running);
       } catch (err) {}
+      if (!r.platforms || !r.platforms.length) {
+        ckState = r; list.innerHTML = '<div class="stat-msg bad">没有可管理的平台</div>'; list.dataset.sig = ''; return;
+      }
+      const prevSig = ckSig();
       ckState = r; list.dataset.loaded = '1';
-      if (!ckState.platforms || !ckState.platforms.length) { list.innerHTML = '<div class="stat-msg bad">没有可管理的平台</div>'; return; }
-      renderCookies();
+      const nextSig = ckSig();
+      /* 数据没变就不重建 DOM：重新打开页签/后台刷新时不会闪一下 */
+      if (!hadState || browserChanged || prevSig !== nextSig || list.dataset.sig !== nextSig) renderCookies();
     } catch (e) {
       list.dataset.loaded = '';
       list.innerHTML = `<div class="stat-msg bad">读取失败：${esc(e.message || '本机服务没响应')}</div>`;
@@ -1883,6 +1909,9 @@
   });
 
   renderHistory();
+
+  /* 登录态预热：页面空闲时先取好状态，打开「关于清影 → 登录态」时直接就是卡片，不再由占位文字跳变 */
+  setTimeout(() => { if (!ckState) cookieLoad(); }, 300);
 })();
 </script>
 </body>
