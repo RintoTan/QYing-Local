@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.24"
+VERSION = "1.25"
 VERSION_DATE = "2026-12-30"
 # v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
 # 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
@@ -3449,6 +3449,111 @@ def extension_status():
     return jsonify(_ext_status())
 
 
+def _ext_stable_dir():
+    """扩展的固定安装目录（不随清影更新 / 换解压目录变化）：%LOCALAPPDATA%\QYingLocal\extension 等。"""
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "QYingLocal", "extension")
+    if sys.platform == "darwin":
+        return os.path.expanduser("~/Library/Application Support/QYingLocal/extension")
+    return os.path.expanduser("~/.local/share/QYingLocal/extension")
+
+
+def _ext_sync_stable():
+    """把程序自带的 extension/ 同步到固定目录；扩展从固定目录加载后，清影怎么更新都不会「掉」。
+    返回 (稳定目录, 这次是否有文件变化)。"""
+    src = _ext_dir()
+    if not src:
+        return "", False
+    dst = _ext_stable_dir()
+    try:
+        os.makedirs(dst, exist_ok=True)
+    except OSError:
+        return "", False
+    changed = False
+    for dp, dns, fns in os.walk(src):
+        dns[:] = [x for x in dns if x != "__pycache__"]
+        rel = os.path.relpath(dp, src)
+        td = dst if rel == "." else os.path.join(dst, rel)
+        try:
+            os.makedirs(td, exist_ok=True)
+        except OSError:
+            continue
+        for fn in fns:
+            s = os.path.join(dp, fn)
+            t = os.path.join(td, fn)
+            try:
+                same = False
+                if os.path.isfile(t) and os.path.getsize(t) == os.path.getsize(s):
+                    with open(s, "rb") as f1, open(t, "rb") as f2:
+                        same = f1.read() == f2.read()
+                if not same:
+                    shutil.copyfile(s, t)
+                    changed = True
+            except OSError:
+                pass
+    return dst, changed
+
+
+@app.post("/api/extension/sync")
+def extension_sync():
+    """把自带扩展同步到固定目录（更新后调用；返回目录与是否有变化）。"""
+    d, changed = _ext_sync_stable()
+    if not d:
+        return jsonify(ok=False, error="没找到扩展目录"), 404
+    return jsonify(ok=True, path=d, changed=changed)
+
+
+@app.post("/api/settings/pick_dir")
+def settings_pick_dir():
+    """弹出系统原生「选择文件夹」对话框并保存为下载目录（Win: WinForms FolderBrowserDialog；mac: osascript choose folder）。"""
+    cur = _dl_dir()
+    try:
+        if os.name == "nt":
+            ps = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;"
+                  "Add-Type -AssemblyName System.Windows.Forms;"
+                  "$f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.StartPosition = 'CenterScreen';"
+                  "$f.ShowInTaskbar = $false; $f.WindowState = 'Minimized'; $f.Show(); $f.Activate();"
+                  "$d = New-Object System.Windows.Forms.FolderBrowserDialog;"
+                  "$d.Description = '选择清影的下载文件夹'; $d.ShowNewFolderButton = $true;"
+                  "if ($env:QY_PICK_CUR -and (Test-Path -LiteralPath $env:QY_PICK_CUR)) { $d.SelectedPath = $env:QY_PICK_CUR };"
+                  "if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) };"
+                  "$f.Close()")
+            env = dict(os.environ)
+            env["QY_PICK_CUR"] = cur or ""
+            r = subprocess.run(["powershell.exe", "-NoProfile", "-STA", "-Command", ps],
+                               capture_output=True, timeout=240, env=env,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            raw = r.stdout or b""
+            try:
+                path = raw.decode("utf-8").strip()
+            except UnicodeDecodeError:
+                path = raw.decode("mbcs", "ignore").strip()
+            if not path:
+                return jsonify(ok=False, error="已取消")
+        elif sys.platform == "darwin":
+            scr = 'POSIX path of (choose folder with prompt "选择清影的下载文件夹" default location POSIX file "%s")' % cur.replace('"', '\\"')
+            r = subprocess.run(["osascript", "-e", scr], capture_output=True, timeout=240)
+            if r.returncode != 0:
+                return jsonify(ok=False, error="已取消")
+            path = (r.stdout or b"").decode("utf-8", "ignore").strip().rstrip("/")
+        else:
+            return jsonify(ok=False, error="当前系统不支持弹出文件夹选择框"), 400
+    except Exception as e:
+        return jsonify(ok=False, error="弹出选择框失败：%s" % str(e)[:60]), 500
+    if not path or not os.path.isdir(path):
+        return jsonify(ok=False, error="选择的目录不存在")
+    s = _read_settings()
+    s["download_dir"] = path
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+            json.dump(s, f, ensure_ascii=False)
+    except OSError:
+        return jsonify(ok=False, error="保存设置失败"), 500
+    return jsonify(ok=True, download_dir=_dl_dir(), default_download_dir=_default_dl_dir())
+
+
 @app.post("/api/extension/install")
 def extension_install():
     """问询式安装：复制扩展目录路径到剪贴板 + 打开浏览器扩展管理页；
@@ -3460,6 +3565,10 @@ def extension_install():
     d = _ext_dir()
     if not d:
         return jsonify(ok=False, error="没找到扩展目录（extension/manifest.json）"), 404
+    # v1.25：先把扩展同步到固定安装目录（不随清影更新/换目录变化），再引导用户加载这个固定目录
+    stable, _chg = _ext_sync_stable()
+    if stable:
+        d = stable
     exe = _ext_browser_exe(b)
     if not exe:
         return jsonify(ok=False, error="这台电脑上没有检测到 %s，请先安装它" % b["name"]), 400
