@@ -537,6 +537,10 @@
   @media (prefers-reduced-motion: reduce){
     *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
   }
+  /* v1.25：?embed=about —— 给批量页的「关于清影」弹层用，只显示关于面板 */
+  .embed-about .wrap{display:none !important}
+  .embed-about .about-mask.show{display:block !important; position:static !important; padding:0 !important; background:transparent !important; backdrop-filter:none !important}
+  .embed-about .about-sheet{width:100% !important; max-height:none !important; box-shadow:none !important; margin:0 auto}
 </style>
 </head>
 <body>
@@ -615,7 +619,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>QYing Local</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.24</span>本地去水印解析 · 2026-12-30</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.25</span>本地去水印解析 · 2026-12-30</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -631,6 +635,12 @@
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.25</b><span>2026-12-30</span></div><ul>
+        <li>批量页「更改下载目录」改为系统原生「选择文件夹」对话框（Windows 用 WinForms FolderBrowserDialog、macOS 用 osascript choose folder），不再手输路径；路径按各人系统自动适配</li>
+        <li>批量页的下拉框换成自绘下拉菜单（深/浅色统一，不再出现系统原生灰色菜单）；「关于清影」在当前页以弹层展示（iframe 加载首页关于面板，内容与主页完全同步，不用跳走）</li>
+        <li>扩展改为安装到固定目录（%LOCALAPPDATA%\QYingLocal\extension），清影以后更新、换目录都不会再让扩展「掉」；更新扩展后点一次扩展页的「重新加载」即可</li>
+        <li>修复扩展弹窗「打开批量解析」点击无效（改为弹窗内直接打开新标签）</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.24</b><span>2026-12-30</span></div><ul>
         <li>批量页整体重做视觉：与首页同一套页头（品牌 / 仅本机运行 / 主题切换 / 单条解析 / 关于清影）与页脚，统一了按钮、下拉框、勾选框、输入框的样式；「更改下载目录」改成站内弹窗（不再用浏览器原生 prompt）；新增「使用说明」「注意事项与常见问题」两段可展开说明</li>
         <li>批量页打开时自动接收浏览器扩展「加入清影批量列表」攒下的链接（/api/batch/inbox）</li>
@@ -834,7 +844,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新<i class="u-dot" id="verDot" hidden></i></div>
-        <div class="maint-sub" id="verSub">当前 v1.24 · 2026-12-30</div>
+        <div class="maint-sub" id="verSub">当前 v1.25 · 2026-12-30</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><button class="mini-btn" id="updDo" type="button" disabled>一键更新</button><span class="stat-msg" id="updMsg"></span><div class="upd-bar" id="updBar" hidden><i id="updBarFill"></i></div></div>
       </div>
       <div class="maint-card">
@@ -2920,6 +2930,13 @@
   const histBtn = $('#histRefresh'); if (histBtn) histBtn.addEventListener('click', histLoad);
   histLoad();
 
+
+  /* v1.25：批量页 iframe 嵌入关于面板（/ ?embed=about） */
+  if (/[?&]embed=about\b/.test(location.search)) {
+    try { document.body.classList.add('embed-about'); } catch (e) {}
+    setTimeout(function(){ try { openAbout('log'); } catch (e) {} }, 30);
+    document.addEventListener('click', function(e){ if (e.target.closest && e.target.closest('.about-close')) { try { parent.postMessage({ type: 'qy-about-close' }, '*'); } catch (e2) {} } }, true);
+  }
 
 })();
 </script>
