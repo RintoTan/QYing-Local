@@ -7,6 +7,8 @@ lxml==6.1.0
 mini-racer==0.12.4
 pycryptodome==3.20.0
 python-dotenv==1.2.2
+# 内置登录浏览器（Cookie 获取器）通过 DevTools Protocol 读取 Cookie
+websocket-client>=1.8.0
 yt-dlp>=2026.12.12
 imageio-ffmpeg>=0.8.2
 # Windows 没有系统时区库，vendor-media-parser 的 zoneinfo("Asia/Shanghai") 需要它

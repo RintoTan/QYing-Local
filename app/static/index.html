@@ -157,6 +157,22 @@
   .cookie-edit{display:none;margin-top:8px}
   .cookie-edit.show{display:block}
   .cookie-edit textarea{min-height:58px;border:1px solid var(--line-2);border-radius:10px;padding:8px 10px;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--surface);color:var(--ink);width:100%;resize:vertical}
+  /* 登录态（Cookie）面板 */
+  .ck-allbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}
+  .ck-list{display:flex;flex-direction:column;gap:8px}
+  .ck-group{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.04em;margin:10px 0 0}
+  .ck-group:first-child{margin-top:0}
+  .ck-card{padding:10px 12px}
+  .ck-card .stat-top{gap:6px}
+  .ck-btns{margin-left:auto;display:flex;gap:6px;flex-shrink:0}
+  .ck-btns .mini-btn{padding:5px 9px;font-size:11.5px}
+  .stat-badge.warn{background:var(--warn-bg);color:var(--warn-fg)}
+  .ck-card .cookie-edit textarea{min-height:70px}
+  .ck-more{margin-top:12px}
+  .ck-more summary{cursor:pointer;font-size:12px;font-weight:650;color:var(--ink-2);padding:4px 0;outline:none}
+  .ck-more summary:hover{color:var(--ink)}
+  .ck-live{margin-top:7px;padding:8px 10px;border-radius:10px;background:var(--accent-soft);color:var(--ink);font-size:12px;line-height:1.6}
+  .ck-live .mini-btn{margin-left:6px}
   .maint-card{border:1px solid var(--line);background:var(--soft);border-radius:14px;padding:12px 13px;margin-bottom:9px}
   .maint-title{font-size:13px;font-weight:700;color:var(--ink);display:flex;align-items:center;gap:7px}
   .maint-sub{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.55}
@@ -466,7 +482,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.7</span>本地去水印解析 · 2026-12-26</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.8</span>本地去水印解析 · 2026-12-28</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -475,11 +491,17 @@
     <div class="about-rule"></div>
     <div class="atabs" role="tablist" aria-label="关于清影">
       <button class="atab on" type="button" role="tab" data-tab="log">更新日志</button>
-      <button class="atab" type="button" role="tab" data-tab="cookie">本地与隐私</button>
+      <button class="atab" type="button" role="tab" data-tab="cookie">登录态</button>
       <button class="atab" type="button" role="tab" data-tab="maint">更新与诊断</button>
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.8</b><span>2026-12-28</span></div><ul>
+        <li>「关于清影 → 登录态」内置 Cookie 获取器：点「登录获取」弹出独立登录窗口，登录完成后点「读取并保存」，自动读取并保存该平台 Cookie（不碰日常浏览器登录态，读完自动关窗）</li>
+        <li>按平台粘贴浏览器 Cookie 点保存即刻生效，不用改 .env、不用重启（小红书 / 快手 / B 站 / 抖音 / 微博 / 视频号 / YouTube / X / TikTok 等）</li>
+        <li>支持直接导入 cookies.txt 或 Cookie-Editor 导出的 JSON，自动按域名分发到对应平台；海外平台合并写入同一个 cookies.txt</li>
+        <li>解析因登录态失败时，错误条会给出「配置登录态」按钮，直接跳到对应平台</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.7</b><span>2026-12-26</span></div><ul>
         <li>音频提取：YouTube / X / 抖音 / B 站等视频可只存声音 —— MP3（192 kbps）或 M4A（AAC 直取，体积更小）</li>
         <li>封面尺寸选择扩展到抖音、B 站、小红书：封面预览里列出实测像素版本（原封面、首帧等）</li>
@@ -514,16 +536,28 @@
       </ul></div>
     </div></div>
     <div class="apane" id="apane-cookie" role="tabpanel">
-      <ul class="nlist">
-        <li><b>Cookie 只在本机使用：</b>需要登录态的平台（如小红书图文、B 站 1080P+ / 4K、需登录的 YouTube 视频），把浏览器 Cookie 填在 <code>vendor-media-parser/.env</code> 里（YouTube 是 <code>vendor-media-parser/cookies.txt</code>），只用于你本机发出的解析请求，不会上传到任何第三方，也不会写进历史记录或日志。</li>
-        <li><b>不填也能用：</b>大部分公开视频（抖音、B 站默认 720P/360P、YouTube 公开视频、X 公开推文）不需要 Cookie；解析失败并提示需要 Cookie 时再补。</li>
-        <li><b>Cookie 等于登录凭证：</b>只填在本人电脑上，不要把 <code>.env</code> 发给别人或截图外传；过期后在浏览器重新复制即可，不用时直接清空该行。</li>
-        <li><b>代理：</b>访问 YouTube 需要可用的网络出口，在 <code>.env</code> 写 <code>QINGYING_PROXY=http://127.0.0.1:7890</code>（或系统环境变量 <code>HTTPS_PROXY</code>）；代理只影响联网，解析、合并、转 GIF 仍在本地完成。</li>
-        <li><b>所有请求只走 127.0.0.1：</b>清影（8070）和解析引擎（8051）都只监听本机回环地址，局域网/外网访问不到；链接与文件不上传服务器。</li>
-        <li><b>临时文件：</b>原视频/音频分轨、合并后的 MP4、生成的 GIF 都在 <code>cache/</code> 下，默认保留 24 小时后自动清理；关掉清影后也可以直接删除 <code>cache/</code> 释放空间。</li>
-        <li><b>性能：</b>下载走本机带宽（10 分钟 4K 约 2 GB）；MP4 合并是 <code>ffmpeg -c copy</code>，通常 1–2 秒，几乎不占 CPU；转 GIF 最吃 CPU（几秒到几十秒，4K/高帧率更慢），建议一次转一条；平台短时间高频解析可能触发限流，等几十秒再试。</li>
-        <li><b>分享：</b>「分享 GIF」优先调系统分享面板（Windows Chrome/Edge、macOS Safari）；浏览器不支持时会打开文件夹并复制地址，直接拖进聊天窗口即可。</li>
-      </ul>
+      <p class="about-tip">需要登录态的平台，两种方式任选：点卡片上的「<b>登录获取</b>」，在弹出的独立登录窗口里登录完成后点「读取并保存」，自动拿到 Cookie 并关闭窗口；或者把浏览器里复制的 Cookie 粘到对应平台点「保存并生效」。<b>不用改文件、不用重启</b>。Cookie 只保存在这台电脑上，只用于本机发出的解析请求，不会上传，也不会写进历史记录或日志。</p>
+      <div class="ck-allbar">
+        <button class="mini-btn warm" id="ckImportBtn" type="button">导入 cookies.txt / JSON</button>
+        <input type="file" id="ckFile" accept=".txt,.json,text/plain,application/json" hidden>
+        <button class="mini-btn" id="ckResetBtn" type="button" title="关闭登录窗口并删除独立登录浏览器里的登录数据（不影响已保存的 Cookie）">清除登录浏览器数据</button>
+        <span class="stat-msg" id="ckTopMsg"></span>
+      </div>
+      <div class="ck-list" id="ckList"><div class="stat-msg">打开本页时读取…</div></div>
+      <details class="ck-more">
+        <summary>怎么取 Cookie？本地与隐私说明</summary>
+        <ul class="nlist">
+          <li><b>取 Cookie（30 秒）：</b>在浏览器里正常登录该平台 → 按 F12 打开开发者工具 → 切到 <b>Network</b> → 刷新或随便点一条请求 → 在 Request Headers 里找到 <b>Cookie</b>，整段复制（<code>name=value; name2=value2…</code>），粘到上面对应平台即可。也可以用 Cookie-Editor 等扩展导出 JSON / cookies.txt，用上面的「导入」一键分发。</li>
+          <li><b>不填也能用：</b>大部分公开视频（抖音、B 站默认 720P/360P、YouTube 公开视频、X 公开推文）不需要 Cookie；解析失败并提示需要登录态时再补。</li>
+          <li><b>海外平台：</b>YouTube / X / TikTok 的 Cookie 会按平台合并进 <code>vendor-media-parser/cookies.txt</code>（yt-dlp 读取），多个平台可以同时存在、互不覆盖。</li>
+          <li><b>Cookie 等于登录凭证：</b>只填在本人电脑上，不要把 Cookie 或 cookies.txt 发给别人或截图外传；过期后在浏览器重新复制保存一次即可，不用时点卡片上的「清除」。</li>
+          <li><b>代理：</b>访问 YouTube 需要可用的网络出口，在 <code>.env</code> 写 <code>QINGYING_PROXY=http://127.0.0.1:7890</code>（或系统环境变量 <code>HTTPS_PROXY</code>）；代理只影响联网，解析、合并、转 GIF 仍在本地完成。</li>
+          <li><b>所有请求只走 127.0.0.1：</b>清影（8070）和解析引擎（8051）都只监听本机回环地址，局域网/外网访问不到；链接与文件不上传服务器。</li>
+          <li><b>临时文件：</b>原视频/音频分轨、合并后的 MP4、生成的 GIF 都在 <code>cache/</code> 下，默认保留 24 小时后自动清理；关掉清影后也可以直接删除 <code>cache/</code> 释放空间。</li>
+          <li><b>性能：</b>下载走本机带宽（10 分钟 4K 约 2 GB）；MP4 合并是 <code>ffmpeg -c copy</code>，通常 1–2 秒，几乎不占 CPU；转 GIF 最吃 CPU（几秒到几十秒，4K/高帧率更慢），建议一次转一条；平台短时间高频解析可能触发限流，等几十秒再试。</li>
+          <li><b>分享：</b>「分享 GIF」优先调系统分享面板（Windows Chrome/Edge、macOS Safari）；浏览器不支持时会打开文件夹并复制地址，直接拖进聊天窗口即可。</li>
+        </ul>
+      </details>
       <div class="note-warn">提示：单条任务在后台线程里执行，下载/合并/转 GIF 时可以继续浏览页面，但不要关闭黑窗口（服务）或重复点击同一任务。</div>
     </div>
     <div class="apane" id="apane-maint" role="tabpanel">
@@ -534,7 +568,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新</div>
-        <div class="maint-sub" id="verSub">当前 v1.7 · 2026-12-26</div>
+        <div class="maint-sub" id="verSub">当前 v1.8 · 2026-12-28</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><span class="stat-msg" id="updMsg"></span></div>
       </div>
       <div class="maint-card">
@@ -1378,7 +1412,10 @@
       });
       const data = await res.json();
       if (!data.ok) {
-        showError(data.error || '解析失败，换个链接试试');
+        const act = data.cookie_platform
+          ? { label: '配置登录态', onClick: () => openAbout('cookie', data.cookie_platform) }
+          : null;
+        showError(data.error || '解析失败，换个链接试试', act);
         return;
       }
       renderResult(data);
@@ -1490,16 +1527,244 @@
     aboutMask.querySelectorAll('.apane').forEach(p => p.classList.toggle('on', p.id === 'apane-' + name));
     if (name === 'maint') maintRefresh();
   }
-  function openAbout(tab){ if (!aboutMask) return; setAboutTab(tab || 'log'); aboutMask.classList.add('show'); document.body.style.overflow = 'hidden'; }
+  function openAbout(tab, cookieKey){
+    if (!aboutMask) return;
+    setAboutTab(tab || 'log');
+    aboutMask.classList.add('show'); document.body.style.overflow = 'hidden';
+    if ((tab || 'log') === 'cookie') cookieLoad(true).then(() => { if (cookieKey) cookieFocus(cookieKey); });
+  }
   function closeAbout(){ if (!aboutMask) return; aboutMask.classList.remove('show'); document.body.style.overflow = ''; }
   if (aboutMask) {
     const ab = $('#aboutBtn'); if (ab) ab.addEventListener('click', () => openAbout('log'));
     const ac = $('#aboutClose'); if (ac) ac.addEventListener('click', closeAbout);
     aboutMask.addEventListener('click', e => { if (e.target === aboutMask) closeAbout(); });
-    aboutMask.querySelectorAll('.atab').forEach(b => b.addEventListener('click', () => setAboutTab(b.dataset.tab)));
+    aboutMask.querySelectorAll('.atab').forEach(b => b.addEventListener('click', () => {
+      setAboutTab(b.dataset.tab);
+      if (b.dataset.tab === 'cookie') cookieLoad(true);
+    }));
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && aboutMask.classList.contains('show')) closeAbout(); });
     document.querySelectorAll('[data-about-tab]').forEach(b => b.addEventListener('click', () => openAbout(b.dataset.aboutTab)));
   }
+
+  /* ---- 登录态（Cookie）管理 ---- */
+  let ckState = null;
+  let ckBrowser = {running: false, platform: ''};
+  let ckWatchTimer = null;
+  function ckSay(text, cls){
+    const m = $('#ckTopMsg'); if (!m) return;
+    m.textContent = text || '';
+    m.className = 'stat-msg' + (cls ? ' ' + cls : '');
+  }
+  function ckSourceLabel(p){
+    if (!p.configured) return '';
+    if (p.source === 'panel') return '已在本机保存';
+    if (p.source === 'env') return '来自 .env（清空面板后仍会生效）';
+    if (p.source === 'file') return '来自 cookies.txt';
+    return '';
+  }
+  function renderCookies(){
+    const list = $('#ckList'); if (!list || !ckState) return;
+    const groups = [['yt', '海外平台 · 写入 cookies.txt（yt-dlp 直连）'], ['vendor', '国内平台 · 写入解析引擎（保存即生效）']];
+    let html = '';
+    for (const [g, title] of groups){
+      const items = ckState.platforms.filter(p => p.group === g);
+      if (!items.length) continue;
+      html += `<div class="ck-group">${esc(title)}</div>`;
+      html += items.map(p => {
+        const badge = p.configured
+          ? `<span class="stat-badge on">已配置${p.count ? ' · ' + p.count + ' 项' : ''}</span>`
+          : `<span class="stat-badge off">未配置</span>`;
+        const warn = p.warn ? `<span class="stat-badge warn">${esc(p.warn)}</span>` : '';
+        const src = ckSourceLabel(p);
+        const live = ckBrowser.running && ckBrowser.platform === p.key;
+        return `<div class="stat-row ck-card" data-ck="${esc(p.key)}">
+          <div class="stat-top">
+            <span class="stat-name">${esc(p.name)}</span>${badge}${warn}
+            <span class="ck-btns">
+              ${live
+                ? `<button class="mini-btn warm" type="button" data-ck-fetch="${esc(p.key)}">读取并保存</button><button class="mini-btn" type="button" data-ck-bclose="1">关闭窗口</button>`
+                : `<button class="mini-btn" type="button" data-ck-browser="${esc(p.key)}" title="打开独立登录窗口，登录后自动读取 Cookie">登录获取</button>`}
+              <button class="mini-btn" type="button" data-ck-toggle="${esc(p.key)}">设置</button>
+              ${p.configured ? `<button class="mini-btn" type="button" data-ck-clear="${esc(p.key)}">清除</button>` : ''}
+            </span>
+          </div>
+          <div class="stat-hint">${esc(p.hint)}${src ? ' · ' + esc(src) : ''}</div>
+          ${live ? `<div class="ck-live">登录窗口已打开：在弹出的浏览器里完成 ${esc(p.name)} 登录，然后点右上「读取并保存」，成功后窗口会自动关闭。</div>` : ''}
+          <div class="cookie-edit" id="ckEdit-${esc(p.key)}">
+            <textarea id="ckTa-${esc(p.key)}" spellcheck="false" autocomplete="off" placeholder="粘贴整段 Cookie：name=value; name2=value2（也支持 Cookie-Editor 导出的 JSON / cookies.txt）"></textarea>
+            <div class="stat-act">
+              <button class="mini-btn warm" type="button" data-ck-save="${esc(p.key)}">保存并生效</button>
+              <button class="mini-btn" type="button" data-ck-paste="${esc(p.key)}">从剪贴板粘贴</button>
+              <button class="mini-btn" type="button" data-ck-toggle="${esc(p.key)}">取消</button>
+              <span class="stat-msg" id="ckMsg-${esc(p.key)}"></span>
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+    }
+    list.innerHTML = html;
+  }
+  async function cookieLoad(force){
+    const list = $('#ckList'); if (!list) return;
+    if (ckState && !force && list.dataset.loaded === '1') return;
+    if (!ckState) list.innerHTML = '<div class="stat-msg">正在读取本机登录态…</div>';
+    try {
+      const r = await (await fetch('/api/cookie/status', {cache: 'no-store'})).json();
+      if (!r.ok) throw new Error(r.error || '读取失败');
+      try {
+        const b = await (await fetch('/api/cookie/browser/status', {cache: 'no-store'})).json();
+        ckBrowser = {running: !!b.running, platform: b.platform || ''};
+        ckWatch(!!b.running);
+      } catch (err) {}
+      ckState = r; list.dataset.loaded = '1';
+      if (!ckState.platforms || !ckState.platforms.length) { list.innerHTML = '<div class="stat-msg bad">没有可管理的平台</div>'; return; }
+      renderCookies();
+    } catch (e) {
+      list.dataset.loaded = '';
+      list.innerHTML = `<div class="stat-msg bad">读取失败：${esc(e.message || '本机服务没响应')}</div>`;
+    }
+  }
+  function cookieFocus(key){
+    const row = document.querySelector(`.ck-card[data-ck="${CSS.escape(key)}"]`);
+    if (!row) return;
+    const ed = row.querySelector('.cookie-edit'); if (ed) ed.classList.add('show');
+    row.scrollIntoView({block: 'center', behavior: 'smooth'});
+    const ta = row.querySelector('textarea'); if (ta) setTimeout(() => ta.focus({preventScroll: true}), 180);
+  }
+  function ckUpdatePlatform(st){
+    if (!ckState || !st) return;
+    ckState.platforms = ckState.platforms.map(p => p.key === st.key ? st : p);
+    renderCookies();
+  }
+  const ckList = $('#ckList');
+  if (ckList) ckList.addEventListener('click', async e => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.ckBclose){
+      t.disabled = true; ckSay('正在关闭登录窗口…');
+      try {
+        await fetch('/api/cookie/browser/close', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+        ckBrowser = {running: false, platform: ''};
+        ckWatch(false);
+        renderCookies();
+        ckSay('登录窗口已关闭（面板里已保存的 Cookie 不受影响）', 'ok');
+      } catch (err) { ckSay('连不上本机服务', 'bad'); t.disabled = false; }
+      return;
+    }
+    const key = t.dataset.ckToggle || t.dataset.ckClear || t.dataset.ckSave || t.dataset.ckPaste || t.dataset.ckBrowser || t.dataset.ckFetch;
+    if (!key) return;
+    if (t.dataset.ckBrowser){
+      t.disabled = true; ckSay('正在打开独立登录窗口（Edge / Chrome）…');
+      try {
+        const r = await (await fetch('/api/cookie/browser/open', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({platform: key})})).json();
+        if (!r.ok){ ckSay(r.error || '打开登录窗口失败', 'bad'); t.disabled = false; return; }
+        ckBrowser = {running: true, platform: key};
+        renderCookies();
+        ckSay(`已打开独立登录窗口（${r.browser || '浏览器'}）：完成 ${r.name || ''} 登录后回来点「读取并保存」` + (r.reused ? ' · 沿用了已打开的窗口' : ''), 'ok');
+        ckWatch(true);
+      } catch (err) { ckSay('连不上本机服务', 'bad'); t.disabled = false; }
+      return;
+    }
+    if (t.dataset.ckFetch){
+      t.disabled = true; ckSay('正在读取登录窗口的 Cookie…');
+      try {
+        const r = await (await fetch('/api/cookie/browser/fetch', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({platform: key})})).json();
+        if (!r.ok){ ckSay(r.error || '读取失败', 'bad'); t.disabled = false; return; }
+        ckBrowser = {running: false, platform: ''};
+        ckWatch(false);
+        ckUpdatePlatform(r.platform);
+        ckSay(r.message || '已读取并保存', r.platform && r.platform.warn ? '' : 'ok');
+      } catch (err) { ckSay('连不上本机服务', 'bad'); t.disabled = false; }
+      return;
+    }
+    if (t.dataset.ckToggle){
+      const ed = $('#ckEdit-' + key); if (!ed) return;
+      const open = ed.classList.toggle('show');
+      t.textContent = open ? '取消' : '设置';
+      if (open){ const ta = $('#ckTa-' + key); if (ta) ta.focus(); }
+      return;
+    }
+    const msg = $('#ckMsg-' + key);
+    if (t.dataset.ckPaste){
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (!txt || !txt.trim()) { if (msg){ msg.textContent = '剪贴板是空的'; msg.className = 'stat-msg bad'; } return; }
+        const ta = $('#ckTa-' + key); if (ta){ ta.value = txt.trim(); ta.focus(); }
+      } catch (err) {
+        if (msg){ msg.textContent = '浏览器没给剪贴板权限，直接按 Ctrl+V 粘贴'; msg.className = 'stat-msg bad'; }
+      }
+      return;
+    }
+    if (t.dataset.ckSave){
+      const ta = $('#ckTa-' + key);
+      const text = (ta && ta.value || '').trim();
+      if (!text){ if (msg){ msg.textContent = '先粘贴 Cookie 内容'; msg.className = 'stat-msg bad'; } if (ta) ta.focus(); return; }
+      t.disabled = true; if (msg){ msg.textContent = '保存中…'; msg.className = 'stat-msg'; }
+      try {
+        const r = await (await fetch('/api/cookie/save', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({platform: key, text})})).json();
+        if (!r.ok){ if (msg){ msg.textContent = r.error || '保存失败'; msg.className = 'stat-msg bad'; } t.disabled = false; return; }
+        ckUpdatePlatform(r.platform);
+        ckSay(r.message || '已保存并立即生效', r.platform && r.platform.warn ? '' : 'ok');
+      } catch (err) {
+        if (msg){ msg.textContent = '连不上本机服务'; msg.className = 'stat-msg bad'; }
+        t.disabled = false;
+      }
+      return;
+    }
+    if (t.dataset.ckClear){
+      t.disabled = true; ckSay('正在清除…');
+      try {
+        const r = await (await fetch('/api/cookie/clear', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({platform: key})})).json();
+        if (!r.ok){ ckSay(r.error || '清除失败', 'bad'); t.disabled = false; return; }
+        ckUpdatePlatform(r.platform);
+        ckSay(r.message || '已清除', r.platform && r.platform.configured ? '' : 'ok');
+      } catch (err) { ckSay('连不上本机服务', 'bad'); t.disabled = false; }
+    }
+  });
+  const ckImportBtn = $('#ckImportBtn'), ckFile = $('#ckFile');
+  if (ckImportBtn && ckFile){
+    ckImportBtn.addEventListener('click', () => ckFile.click());
+    ckFile.addEventListener('change', async () => {
+      const f = ckFile.files && ckFile.files[0]; if (!f) return;
+      if (f.size > 2 * 1024 * 1024){ ckSay('文件太大（超过 2 MB），只选导出的 cookies.txt / JSON 就行', 'bad'); ckFile.value = ''; return; }
+      ckSay('正在导入 ' + f.name + '…');
+      try {
+        const text = await f.text();
+        const r = await (await fetch('/api/cookie/import', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text})})).json();
+        if (!r.ok){ ckSay(r.error || '导入失败', 'bad'); }
+        else { ckState = Object.assign({}, ckState || {}, {platforms: r.platforms}); renderCookies(); ckSay(r.message, 'ok'); }
+      } catch (err) { ckSay('导入失败：' + (err.message || '文件读不出来'), 'bad'); }
+      ckFile.value = '';
+    });
+  }
+  function ckWatch(on){
+    if (ckWatchTimer){ clearTimeout(ckWatchTimer); ckWatchTimer = null; }
+    if (!on) return;
+    const tick = async () => {
+      if (!ckBrowser.running) return;
+      try {
+        const b = await (await fetch('/api/cookie/browser/status', {cache: 'no-store'})).json();
+        if (!b.running){
+          ckBrowser = {running: false, platform: ''};
+          renderCookies();
+          ckSay('登录窗口已关闭（如果还没保存，可以重新点「登录获取」）');
+          return;
+        }
+      } catch (err) {}
+      ckWatchTimer = setTimeout(tick, 2500);
+    };
+    ckWatchTimer = setTimeout(tick, 2500);
+  }
+  const ckResetBtn = $('#ckResetBtn');
+  if (ckResetBtn) ckResetBtn.addEventListener('click', async () => {
+    ckResetBtn.disabled = true; ckSay('正在清除登录浏览器数据…');
+    try {
+      const r = await (await fetch('/api/cookie/browser/reset', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})).json();
+      ckBrowser = {running: false, platform: ''}; ckWatch(false);
+      renderCookies();
+      ckSay(r.message || '登录浏览器数据已清除', 'ok');
+    } catch (err) { ckSay('连不上本机服务', 'bad'); }
+    ckResetBtn.disabled = false;
+  });
 
   /* ---- 深色模式：跟随系统 → 浅色 → 深色 循环 ---- */
   const themeBtn = $('#themeBtn'), metaTheme = $('#metaTheme');

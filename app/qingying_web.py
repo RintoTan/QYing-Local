@@ -5,9 +5,13 @@
 2. 把返回结果归一化成前端好用的结构
 3. 代理下载（补 Referer / UA，支持 Range，直接以附件流式落盘）
 """
+import atexit
+import json
 import os
 import re
 import shutil
+import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -48,8 +52,8 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.7"
-VERSION_DATE = "2026-12-26"
+VERSION = "1.8"
+VERSION_DATE = "2026-12-28"
 
 # 开发热重载：只有 qingying_dev.py 启动时才会设置 QINGYING_DEV=1，发布包/普通启动不受影响
 DEV_MODE = os.environ.get("QINGYING_DEV") == "1"
@@ -162,11 +166,10 @@ def _env_hint() -> str:
 
 
 def friendly(msg: str) -> str:
-    env = _env_hint()
-    st = _start_hint()
     if ("小红书" in msg or "快手" in msg) and "Cookie" in msg:
         who = "小红书" if "小红书" in msg else "快手"
-        return f"{who}这条需要登录态：在「清影」配置文件（{env}）里填写对应 Cookie，保存后重新双击 {st}。"
+        return (f"{who}这条需要登录态：打开清影右上角「关于清影 → 登录态」，把 {who} 的 Cookie 粘进去点保存，"
+                "即刻生效，不用改文件、不用重启。")
     return msg or "解析失败，换个链接再试试"
 
 
@@ -319,16 +322,16 @@ def _yt_err_msg(e, url: str = "") -> str:
         if _yt_cookies_file():
             return ("这条 X 推文没解析到视频：成人 / 敏感内容需要登录，或者推文已删除、受保护。"
                     "已检测到 cookies.txt，但登录态可能失效或缺少 auth_token / ct0 —— "
-                    "请在已登录 X 的浏览器里重新导出 cookies.txt，覆盖 vendor-media-parser/cookies.txt 后重启清影再试。")
+                    "打开清影右上角「关于清影 → 登录态」，重新粘贴 X 的 Cookie 或导入新的 cookies.txt 后再试。")
         return ("这条 X 推文没解析到视频：成人 / 敏感内容、受保护或已删除的推文需要登录才能查看。"
-                "解决办法：在已登录 X 的浏览器里导出 cookies.txt（需包含 auth_token 和 ct0），"
-                "放到 vendor-media-parser/cookies.txt 后重启清影再解析。")
+                "解决办法：在已登录 X 的浏览器里复制 Cookie（需包含 auth_token 和 ct0），"
+                "粘贴到清影右上角「关于清影 → 登录态 → X」点保存即可，不用重启。")
     if any(k in low for k in ("sign in", "login", "cookies", "not a bot")):
         if platform == "YouTube":
-            return ("YouTube 需要登录验证：先确认代理可用；仍不行就在能登录 YouTube 的浏览器里导出 "
-                    "cookies.txt，放到 vendor-media-parser/cookies.txt 后重启清影。")
-        return (f"{platform} 这条内容需要登录：在已登录的浏览器里导出 cookies.txt，"
-                "放到 vendor-media-parser/cookies.txt 后重启清影再试。")
+            return ("YouTube 需要登录验证：先确认代理可用；仍不行就在能登录 YouTube 的浏览器里复制 Cookie，"
+                    "粘贴到清影右上角「关于清影 → 登录态 → YouTube」保存（或导入导出的 cookies.txt），不用重启。")
+        return (f"{platform} 这条内容需要登录：在已登录的浏览器里复制 Cookie，"
+                "粘贴到清影右上角「关于清影 → 登录态」对应平台保存即可，不用重启。")
     if any(k in low for k in ("proxy", "timed out", "timeout", "connection", "getaddrinfo",
                               "unable to download webpage", "failed to resolve", "network", "ssl")):
         return f"连不上 {platform}：本机需要可用的网络代理（在 vendor-media-parser/.env 设置 QINGYING_PROXY 后重启清影）。"
@@ -594,7 +597,13 @@ def yt_parse(url: str):
         with yt_dlp.YoutubeDL(_yt_base_opts()) as ydl:
             info = ydl.extract_info(url, download=False) or {}
     except Exception as e:
-        return {"ok": False, "error": _yt_err_msg(e, url)}
+        err = _yt_err_msg(e, url)
+        res = {"ok": False, "error": err}
+        if any(k in err for k in ("cookies.txt", "登录", "Cookie", "cookies")):
+            key = {"YouTube": "youtube", "X": "x", "TikTok": "tiktok"}.get(_yt_platform(url), "")
+            if key:
+                res["cookie_platform"] = key
+        return res
 
     raw_entries = info.get("entries") if isinstance(info.get("entries"), list) else None
     entries = [e for e in raw_entries if isinstance(e, dict)] if raw_entries else [info]
@@ -1112,7 +1121,15 @@ def api_parse():
 
     if not d.get("succ") or not d.get("data"):
         msg = d.get("retdesc") or "解析失败，换个链接再试试"
-        return jsonify(ok=False, error=friendly(msg), code=d.get("error_code"))
+        code = str(d.get("error_code") or "")
+        res = {"ok": False, "error": friendly(msg), "code": code}
+        hint = COOKIE_ERROR_HINTS.get(code.upper())
+        if hint:
+            key, who = hint
+            res["error"] = (f"{who}这条需要登录态：打开清影右上角「关于清影 → 登录态」，把 {who} 的 Cookie 粘进去点保存，"
+                            "即刻生效，不用改文件、不用重启。")
+            res["cookie_platform"] = key
+        return jsonify(res)
 
     dd = d["data"]
     title = (dd.get("title") or "").strip() or "未命名作品"
@@ -1309,6 +1326,817 @@ def _env_value(key):
     return ""
 
 
+# ---------- 登录态（Cookie）管理 ----------
+# 设计目标：浏览器里复制的 Cookie 粘进来保存就生效，不用手改 .env、不用重启。
+# - 国内平台（kind=vendor）：写入解析引擎自己的 SQLite（system_settings.cookie_*），
+#   vendor 每次解析都会重新读取（get_platform_cookie 优先读数据库），所以即时生效。
+# - 海外平台（kind=yt）：解析引擎不参与，yt-dlp 读 cookies.txt；这里按平台把 Cookie
+#   转成 Netscape 格式并合并进同一个 cookies.txt，下次解析/下载就是新登录态。
+
+VENDOR_DIR = os.path.join(BASE, "vendor-media-parser")
+PARSER_DB = os.path.join(VENDOR_DIR, "data", "media_parser.db")
+YT_COOKIE_HEADER = (
+    "# Netscape HTTP Cookie File\n"
+    "# 由清影「关于清影 → 登录态」维护，yt-dlp / curl 可直接读取\n\n"
+)
+
+COOKIE_PLATFORMS = [
+    {
+        "key": "youtube", "name": "YouTube", "group": "yt", "kind": "yt",
+        "domains": ("youtube.com", "youtu.be", "google.com"),
+        "raw_domains": (".youtube.com",),
+        "required": (), "expect": ("SAPISID", "__Secure-3PAPISID", "SID", "LOGIN_INFO"),
+        "hint": "在已登录 YouTube 的浏览器里登录 youtube.com → F12 → Network → 任一请求 → 复制 Request Headers 的 Cookie 整段；或用上方「导入 cookies.txt」。",
+    },
+    {
+        "key": "x", "name": "X（Twitter）", "group": "yt", "kind": "yt",
+        "domains": ("x.com", "twitter.com"),
+        "raw_domains": (".x.com", ".twitter.com"),
+        "required": ("auth_token", "ct0"), "expect": (),
+        "hint": "登录 x.com → F12 → Network → 任一请求 → 复制 Cookie 整段；必须包含 auth_token 和 ct0（成人 / 敏感推文、多视频推文需要登录态）。",
+    },
+    {
+        "key": "tiktok", "name": "TikTok", "group": "yt", "kind": "yt",
+        "domains": ("tiktok.com",),
+        "raw_domains": (".tiktok.com",),
+        "required": (), "expect": ("sessionid", "sessionid_ss"),
+        "hint": "登录 tiktok.com → F12 → Network → 任一请求 → 复制 Cookie 整段（通常含 sessionid / sessionid_ss）。",
+    },
+    {
+        "key": "xiaohongshu", "name": "小红书", "group": "vendor", "kind": "vendor",
+        "db": "cookie_xiaohongshu", "env": "XIAOHONGSHU_COOKIE",
+        "domains": ("xiaohongshu.com", "xhslink.com"),
+        "required": (), "expect": ("a1", "web_session"),
+        "hint": "登录 xiaohongshu.com → 随便点开一条笔记 → F12 → Network → 任一请求 → 复制 Cookie 整段（至少含 a1，登录后含 web_session）。",
+    },
+    {
+        "key": "kuaishou", "name": "快手", "group": "vendor", "kind": "vendor",
+        "db": "cookie_kuaishou", "env": "KUAISHOU_COOKIE",
+        "domains": ("kuaishou.com", "gifshow.com"),
+        "required": (), "expect": ("did", "kpf", "kpn"),
+        "hint": "登录 kuaishou.com → F12 → Network → 任一请求 → 复制 Cookie 整段；触发「安全校验」时通常带 did / kpf / kpn 即可。",
+    },
+    {
+        "key": "bilibili", "name": "哔哩哔哩", "group": "vendor", "kind": "vendor",
+        "db": "cookie_bilibili", "env": "BILIBILI_COOKIE",
+        "domains": ("bilibili.com", "biliapi.net", "bilivideo.com"),
+        "required": ("SESSDATA",), "expect": ("bili_jct", "DedeUserID"),
+        "hint": "登录 bilibili.com → F12 → Network → 任一请求 → 复制 Cookie 整段；至少含 SESSDATA，带 bili_jct / DedeUserID 更稳（1080P+ / 4K 需要登录）。",
+    },
+    {
+        "key": "douyin", "name": "抖音", "group": "vendor", "kind": "vendor",
+        "db": "cookie_douyin", "env": "DOUYIN_COOKIE",
+        "domains": ("douyin.com", "iesdouyin.com"),
+        "required": (), "expect": ("sessionid", "sessionid_ss", "passport_csrf_token", "odin_tt"),
+        "hint": "登录 douyin.com → F12 → Network → 任一请求 → 复制 Cookie 整段；实况动轨 / 短剧需要 UIFID。",
+    },
+    {
+        "key": "weibo", "name": "微博", "group": "vendor", "kind": "vendor",
+        "db": "cookie_weibo", "env": "WEIBO_COOKIE",
+        "domains": ("weibo.com", "weibo.cn", "sina.com.cn"),
+        "required": ("SUB",), "expect": ("SUBP",),
+        "hint": "登录 weibo.com → F12 → Network → 任一请求 → 复制 Cookie 整段；核心字段是 SUB。",
+    },
+    {
+        "key": "yuanbao", "name": "微信视频号", "group": "vendor", "kind": "vendor",
+        "db": "cookie_yuanbao", "env": "YUANBAO_COOKIE",
+        "domains": ("yuanbao.tencent.com", "channels.weixin.qq.com", "weixin.qq.com"),
+        "required": ("hy_user", "hy_token"), "expect": (),
+        "hint": "登录 yuanbao.tencent.com 后复制 Cookie 整段，需包含 hy_user 与 hy_token；视频号无水印能力依赖它（建议用闲置小号）。",
+    },
+    {
+        "key": "pinduoduo", "name": "拼多多", "group": "vendor", "kind": "vendor",
+        "db": "cookie_pinduoduo", "env": "PINDUODUO_COOKIE",
+        "domains": ("pinduoduo.com", "yangkeduo.com"),
+        "required": ("PDDAccessToken",), "expect": (),
+        "hint": "登录 pinduoduo.com → F12 → Network → 任一请求 → 复制 Cookie 整段；多多视频需要 PDDAccessToken。",
+    },
+    {
+        "key": "zhihu", "name": "知乎", "group": "vendor", "kind": "vendor",
+        "db": "cookie_zhihu", "env": "ZHIHU_COOKIE",
+        "domains": ("zhihu.com",),
+        "required": (), "expect": ("z_c0", "d_c0"),
+        "hint": "登录 zhihu.com → F12 → Network → 任一请求 → 复制 Cookie 整段（推荐含 z_c0 / d_c0），用于绕过反爬风控。",
+    },
+    {
+        "key": "doubao", "name": "豆包", "group": "vendor", "kind": "vendor",
+        "db": "cookie_doubao", "env": "DOUBAO_COOKIE",
+        "domains": ("doubao.com",),
+        "required": ("sessionid_ss",), "expect": (),
+        "hint": "登录 doubao.com → F12 → Network → 任一请求 → 复制 Cookie 整段；需含 sessionid_ss，未配置时视频降级为带水印预览。",
+    },
+    {
+        "key": "jimeng", "name": "即梦 AI", "group": "vendor", "kind": "vendor",
+        "db": "cookie_jimeng", "env": "JIMENG_COOKIE",
+        "domains": ("jianying.com", "jimeng.jianying.com"),
+        "required": (), "expect": ("sessionid",),
+        "hint": "登录 jimeng.jianying.com → F12 → Network → 任一请求 → 复制 Cookie 整段；可选增强凭据。",
+    },
+]
+
+COOKIE_ERROR_HINTS = {
+    "XIAOHONGSHU_COOKIE_REQUIRED": ("xiaohongshu", "小红书"),
+    "KUAISHOU_COOKIE_REQUIRED": ("kuaishou", "快手"),
+    "WECHAT_CHANNELS_COOKIE_REQUIRED": ("yuanbao", "微信视频号"),
+    "PINDUODUO_COOKIE_REQUIRED": ("pinduoduo", "拼多多"),
+}
+
+# 内置登录浏览器打开的平台入口（登录页优先，拿不准的用首页，用户在里面点登录即可）
+COOKIE_LOGIN_URLS = {
+    "youtube": "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&continue=https%3A%2F%2Fwww.youtube.com%2F",
+    "x": "https://x.com/i/flow/login",
+    "tiktok": "https://www.tiktok.com/login",
+    "xiaohongshu": "https://www.xiaohongshu.com/explore",
+    "kuaishou": "https://www.kuaishou.com/",
+    "bilibili": "https://passport.bilibili.com/login",
+    "douyin": "https://www.douyin.com/",
+    "weibo": "https://weibo.com/login.php",
+    "yuanbao": "https://yuanbao.tencent.com/",
+    "pinduoduo": "https://mobile.yangkeduo.com/login.html",
+    "zhihu": "https://www.zhihu.com/signin",
+    "doubao": "https://www.doubao.com/chat/",
+    "jimeng": "https://jimeng.jianying.com/",
+}
+
+# 判断「已经登录」的字段（任一命中即可）。不填时退回 required + expect 的并集。
+COOKIE_FETCH_FIELDS = {
+    "xiaohongshu": ("web_session",),
+    "kuaishou": ("passToken", "userId", "kuaishou.server.web_st"),
+    "zhihu": ("z_c0",),
+}
+
+
+def _cookie_platform(key):
+    for p in COOKIE_PLATFORMS:
+        if p["key"] == key:
+            return p
+    return None
+
+
+def _cookie_db_get(key):
+    try:
+        if not os.path.isfile(PARSER_DB):
+            return ""
+        con = sqlite3.connect(PARSER_DB, timeout=5)
+        try:
+            row = con.execute("SELECT value FROM system_settings WHERE key = ?", (key,)).fetchone()
+            return str(row[0]).strip() if row and row[0] else ""
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return ""
+
+
+def _cookie_db_set(key, value):
+    os.makedirs(os.path.dirname(PARSER_DB), exist_ok=True)
+    con = sqlite3.connect(PARSER_DB, timeout=10)
+    try:
+        con.execute("PRAGMA busy_timeout = 10000")
+        con.execute("CREATE TABLE IF NOT EXISTS system_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        con.execute(
+            "INSERT INTO system_settings(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+        con.commit()
+    finally:
+        con.close()
+
+
+def _cookie_db_del(key):
+    try:
+        if not os.path.isfile(PARSER_DB):
+            return
+        con = sqlite3.connect(PARSER_DB, timeout=10)
+        try:
+            con.execute("DELETE FROM system_settings WHERE key = ?", (key,))
+            con.commit()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        pass
+
+
+def _cookie_txt_path():
+    """cookies.txt 的读写位置：已有文件就沿用（vendor 优先），没有就新建在 vendor 目录。"""
+    return _yt_cookies_file() or os.path.join(VENDOR_DIR, "cookies.txt")
+
+
+def _domain_hit(domain, patterns):
+    d = (domain or "").strip().lower().lstrip(".").split(":")[0]
+    if not d:
+        return False
+    for pat in patterns:
+        pat = pat.lower().lstrip(".")
+        if d == pat or d.endswith("." + pat):
+            return True
+    return False
+
+
+def _parse_netscape_cookies(text):
+    rows = []
+    for raw in (text or "").splitlines():
+        line = raw.rstrip("\r\n")
+        if not line.strip():
+            continue
+        if line.startswith("#HttpOnly_"):
+            line = line[len("#HttpOnly_"):]
+        elif line.lstrip().startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) != 7:
+            continue
+        domain, flag, path, secure, expiry, name, value = parts
+        if not name.strip():
+            continue
+        rows.append({
+            "domain": domain.strip(), "flag": (flag or "TRUE").strip().upper(),
+            "path": (path or "/").strip() or "/", "secure": (secure or "TRUE").strip().upper(),
+            "expiry": (expiry or "2147483647").strip(), "name": name.strip(), "value": value.strip(),
+        })
+    return rows
+
+
+def _parse_cookie_header(text):
+    s = re.sub(r"(?i)^\s*(?:set-)?cookie\s*:\s*", "", (text or "").strip())
+    pairs = {}
+    for chunk in re.split(r"[;\r\n]+", s):
+        chunk = chunk.strip()
+        if not chunk or "=" not in chunk:
+            continue
+        k, v = chunk.split("=", 1)
+        k = k.strip().strip("'\"")
+        v = v.strip().strip("'\"")
+        if k:
+            pairs[k] = v
+    return pairs
+
+
+def _parse_cookie_input(text):
+    """统一解析三种常见格式：Cookie 头整段 / 浏览器扩展 JSON / Netscape cookies.txt。"""
+    t = (text or "").strip().lstrip("\ufeff")
+    if not t:
+        return [], ""
+    if t[0] in "[{":
+        try:
+            obj = json.loads(t)
+        except ValueError:
+            obj = None
+        if obj is not None:
+            items = None
+            if isinstance(obj, dict) and isinstance(obj.get("cookies"), list):
+                items = obj["cookies"]
+            elif isinstance(obj, list):
+                items = obj
+            elif isinstance(obj, dict):
+                out = [{"name": str(k).strip(), "value": str(v)} for k, v in obj.items() if str(k).strip()]
+                return out, "json"
+            if isinstance(items, list):
+                out = []
+                for it in items:
+                    if isinstance(it, dict) and it.get("name") not in (None, "") and it.get("value") is not None:
+                        row = {"name": str(it.get("name")).strip(), "value": str(it.get("value"))}
+                        if it.get("domain"):
+                            row["domain"] = str(it.get("domain"))
+                        out.append(row)
+                return out, "json"
+    lines = [l for l in t.splitlines() if l.strip()]
+    if any(l.startswith("#HttpOnly_") or len(l.split("\t")) == 7 for l in lines):
+        rows = _parse_netscape_cookies(t)
+        if rows:
+            return rows, "netscape"
+    pairs = _parse_cookie_header(t)
+    return [{"name": k, "value": v} for k, v in pairs.items()], "header"
+
+
+def _select_platform_entries(entries, plat):
+    """带域名信息（cookies.txt / JSON）时按平台域名过滤；纯 name=value 整段则全部采用。"""
+    with_domain = [e for e in entries if e.get("domain")]
+    if not with_domain:
+        return entries, False, []
+    picked = [e for e in entries if e.get("domain") and _domain_hit(e["domain"], plat["domains"])]
+    others = sorted({str(e["domain"]).lstrip(".") for e in with_domain if not _domain_hit(e["domain"], plat["domains"])})
+    return picked, True, others
+
+
+def _yt_file_rows():
+    p = _yt_cookies_file()
+    if not p:
+        return [], ""
+    try:
+        with open(p, encoding="utf-8", errors="ignore") as f:
+            return _parse_netscape_cookies(f.read()), p
+    except OSError:
+        return [], p
+
+
+def _platform_status(p, file_rows=None):
+    names = set()
+    configured = False
+    source = ""
+    count = 0
+    if p["kind"] == "vendor":
+        val = _cookie_db_get(p["db"])
+        if val:
+            configured, source = True, "panel"
+        else:
+            env = (os.environ.get(p["env"]) or "").strip() or _env_value(p["env"])
+            if env:
+                configured, source = True, "env"
+                val = env
+        if configured:
+            names = set(_parse_cookie_header(val).keys())
+            count = len(names)
+    else:
+        rows = [r for r in (file_rows or []) if _domain_hit(r["domain"], p["domains"])]
+        count = len(rows)
+        names = {r["name"] for r in rows}
+        configured = bool(rows)
+        source = "file" if rows else ""
+    required = list(p.get("required", ()))
+    missing = [f for f in required if f not in names] if configured else required
+    warn = ""
+    if configured and missing:
+        warn = "缺少必需字段：%s" % "、".join(missing)
+    elif configured and p.get("expect") and not any(f in names for f in p["expect"]):
+        warn = "没看到 %s 之类的登录字段，可能不是登录后的 Cookie" % " / ".join(list(p["expect"])[:3])
+    return {
+        "key": p["key"], "name": p["name"], "group": p["group"], "kind": p["kind"],
+        "configured": configured, "source": source, "count": count,
+        "missing": missing, "warn": warn, "hint": p["hint"],
+    }
+
+
+def _save_yt_cookies(plat, entries):
+    """把某个海外平台的 Cookie 合并进 cookies.txt（保留其它平台的条目）。"""
+    path = _cookie_txt_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    keep_lines = []
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8", errors="ignore") as f:
+                old = f.read()
+            for raw in old.splitlines():
+                if raw.startswith("# Netscape HTTP Cookie File") or raw.startswith("# 由清影"):
+                    continue
+                if not raw.strip():
+                    continue
+                if raw.startswith("#HttpOnly_"):
+                    probe = raw[len("#HttpOnly_"):]
+                elif raw.lstrip().startswith("#"):
+                    keep_lines.append(raw)
+                    continue
+                else:
+                    probe = raw
+                parts = probe.split("\t")
+                if len(parts) == 7 and _domain_hit(parts[0], plat["domains"]):
+                    continue
+                keep_lines.append(raw)
+        except OSError:
+            pass
+    new_rows = {}
+    for e in entries:
+        doms = [e["domain"]] if e.get("domain") else list(plat["raw_domains"])
+        for dom in doms:
+            dom = str(dom).strip()
+            if not dom:
+                continue
+            row = {
+                "domain": dom, "flag": (e.get("flag") or "TRUE"), "path": (e.get("path") or "/"),
+                "secure": (e.get("secure") or "TRUE"), "expiry": str(e.get("expiry") or "2147483647"),
+                "name": e["name"], "value": e["value"],
+            }
+            new_rows[(dom.lower(), e["name"])] = row
+    cookie_lines = [
+        "\t".join([r["domain"], r["flag"], r["path"], r["secure"], r["expiry"], r["name"], r["value"]])
+        for r in new_rows.values()
+    ]
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(YT_COOKIE_HEADER + "\n".join(cookie_lines + keep_lines) + "\n")
+    os.replace(tmp, path)
+
+
+def _clear_yt_cookies(plat):
+    path = _yt_cookies_file()
+    if not path:
+        return
+    kept = []
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            old = f.read()
+    except OSError:
+        return
+    for raw in old.splitlines():
+        if raw.startswith("# Netscape HTTP Cookie File") or raw.startswith("# 由清影") or not raw.strip():
+            continue
+        if raw.startswith("#HttpOnly_"):
+            probe = raw[len("#HttpOnly_"):]
+        elif raw.lstrip().startswith("#"):
+            kept.append(raw)
+            continue
+        else:
+            probe = raw
+        parts = probe.split("\t")
+        if len(parts) == 7 and _domain_hit(parts[0], plat["domains"]):
+            continue
+        kept.append(raw)
+    remaining = [l for l in kept if not l.lstrip().startswith("#") or l.startswith("#HttpOnly_")]
+    if remaining:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(YT_COOKIE_HEADER + "\n".join(kept) + "\n")
+    else:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+@app.get("/api/cookie/status")
+def cookie_status():
+    rows, path = _yt_file_rows()
+    return jsonify(
+        ok=True,
+        platforms=[_platform_status(p, rows) for p in COOKIE_PLATFORMS],
+        file={"path": os.path.relpath(path, BASE) if path else "", "entries": len(rows)},
+    )
+
+
+@app.post("/api/cookie/save")
+def cookie_save():
+    body = request.get_json(silent=True) or {}
+    p = _cookie_platform((body.get("platform") or "").strip())
+    if not p:
+        return jsonify(ok=False, error="未知平台"), 400
+    entries, _fmt = _parse_cookie_input(body.get("text") or "")
+    if not entries:
+        return jsonify(ok=False, error="没识别到 Cookie：请粘贴 name=value; name2=value2 这样的整段 Cookie，或扩展导出的 JSON"), 400
+    picked, _had_domain, others = _select_platform_entries(entries, p)
+    if not picked:
+        sample = "、".join(others[:3])
+        return jsonify(ok=False, error="这份内容里没有 %s 的 Cookie%s" % (p["name"], ("（只看到 %s 等域名）" % sample) if sample else "")), 400
+    if p["kind"] == "vendor":
+        header = "; ".join("%s=%s" % (e["name"], e["value"]) for e in picked)
+        try:
+            _cookie_db_set(p["db"], header)
+        except sqlite3.Error as e:
+            return jsonify(ok=False, error="写入本机配置失败：%s" % str(e)[:80]), 500
+    else:
+        try:
+            _save_yt_cookies(p, picked)
+        except OSError as e:
+            return jsonify(ok=False, error="写入 cookies.txt 失败：%s" % str(e)[:80]), 500
+    rows, _ = _yt_file_rows()
+    st = _platform_status(p, rows)
+    msg = "%s 已保存并立即生效（%d 项）" % (p["name"], st["count"])
+    if st["warn"]:
+        msg += " · " + st["warn"]
+    return jsonify(ok=True, platform=st, message=msg)
+
+
+@app.post("/api/cookie/clear")
+def cookie_clear():
+    body = request.get_json(silent=True) or {}
+    p = _cookie_platform((body.get("platform") or "").strip())
+    if not p:
+        return jsonify(ok=False, error="未知平台"), 400
+    if p["kind"] == "vendor":
+        _cookie_db_del(p["db"])
+    else:
+        _clear_yt_cookies(p)
+    rows, _ = _yt_file_rows()
+    st = _platform_status(p, rows)
+    msg = "%s 已清除" % p["name"]
+    if st["configured"]:
+        msg = "%s 的面板记录已清除；但 %s 里仍有配置，重启前仍会生效，需要的话去 .env 删掉那一行" % (p["name"], p.get("env", ".env"))
+    return jsonify(ok=True, platform=st, message=msg)
+
+
+@app.post("/api/cookie/import")
+def cookie_import():
+    body = request.get_json(silent=True) or {}
+    entries, fmt = _parse_cookie_input(body.get("text") or "")
+    if not entries:
+        return jsonify(ok=False, error="没识别到 Cookie 内容"), 400
+    if fmt == "header" or not any(e.get("domain") for e in entries):
+        return jsonify(ok=False, error="这份内容没有域名信息，没法自动分配平台：请按平台卡片粘贴，或导入浏览器扩展导出的 cookies.txt / JSON"), 400
+    done = []
+    used = set()
+    for p in COOKIE_PLATFORMS:
+        picked = [e for e in entries if e.get("domain") and _domain_hit(e["domain"], p["domains"])]
+        if not picked:
+            continue
+        if p["kind"] == "vendor":
+            header = "; ".join("%s=%s" % (e["name"], e["value"]) for e in picked)
+            try:
+                _cookie_db_set(p["db"], header)
+            except sqlite3.Error as e:
+                return jsonify(ok=False, error="写入本机配置失败：%s" % str(e)[:80]), 500
+        else:
+            try:
+                _save_yt_cookies(p, picked)
+            except OSError as e:
+                return jsonify(ok=False, error="写入 cookies.txt 失败：%s" % str(e)[:80]), 500
+        done.append("%s %d 项" % (p["name"], len(picked)))
+        used.update(id(e) for e in picked)
+    if not done:
+        return jsonify(ok=False, error="没有识别到受支持平台的 Cookie（支持：%s）" % "、".join(p["name"] for p in COOKIE_PLATFORMS)), 400
+    rows, _ = _yt_file_rows()
+    msg = "已导入并立即生效：" + "、".join(done)
+    skipped = len(entries) - len(used)
+    if skipped > 0:
+        msg += "；另有 %d 项不属于这些平台，已忽略" % skipped
+    return jsonify(ok=True, platforms=[_platform_status(p, rows) for p in COOKIE_PLATFORMS], message=msg)
+
+
+# ---------- 内置登录浏览器（Cookie 获取器，v1.8） ----------
+# 用本机已装的 Edge / Chrome 起一个「独立用户目录」的浏览器窗口，只给清影登录用：
+# - 不读你日常浏览器的 Cookie（Chrome 127+ 的 app-bound 加密不可靠），也不碰日常登录态；
+# - 用户在弹出的窗口里正常登录平台，清影通过 Chromium DevTools Protocol 的
+#   Storage.getCookies 读取这个窗口里的 Cookie，按平台域名过滤、校验登录字段后
+#   写到和面板一样的位置（vendor → SQLite；yt → cookies.txt），读完自动关闭窗口。
+# - 需要 websocket-client（纯 Python，已加入 requirements.txt）。
+
+BROWSER_SESSION = {"proc": None, "port": 0, "platform": "", "started": 0.0}
+BROWSER_LOCK = threading.Lock()
+
+
+def _find_browser_exe():
+    cands = []
+    if os.name == "nt":
+        for env_key in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+            root = os.environ.get(env_key) or ""
+            if root:
+                cands.append(os.path.join(root, "Microsoft", "Edge", "Application", "msedge.exe"))
+                cands.append(os.path.join(root, "Google", "Chrome", "Application", "chrome.exe"))
+    elif sys.platform == "darwin":
+        cands += [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+        ]
+    else:
+        for name in ("google-chrome", "chromium", "chromium-browser", "microsoft-edge"):
+            found = shutil.which(name)
+            if found:
+                cands.append(found)
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    return ""
+
+
+def _browser_profile_dir():
+    return os.path.join(CACHE_DIR, "login-browser")
+
+
+def _browser_free_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _browser_alive():
+    p = BROWSER_SESSION.get("proc")
+    return p is not None and p.poll() is None
+
+
+def _browser_close_locked():
+    p = BROWSER_SESSION.get("proc")
+    if p is not None and p.poll() is None:
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, timeout=10)
+            else:
+                p.terminate()
+                try:
+                    p.wait(timeout=5)
+                except Exception:
+                    p.kill()
+        except Exception:
+            try:
+                p.kill()
+            except Exception:
+                pass
+    BROWSER_SESSION.update(proc=None, port=0, platform="", started=0.0)
+
+
+def _browser_close():
+    with BROWSER_LOCK:
+        _browser_close_locked()
+
+
+atexit.register(_browser_close)
+
+
+def _browser_launch(platform_key):
+    """启动（或复用）独立的登录浏览器窗口；返回 (ok, info_or_error)。"""
+    exe = _find_browser_exe()
+    if not exe:
+        return False, "没找到 Edge / Chrome：请先安装其中一个，或用卡片上的「设置」手工粘贴 Cookie"
+    p = _cookie_platform(platform_key)
+    url = COOKIE_LOGIN_URLS.get(platform_key) or ("https://" + p["domains"][0])
+    with BROWSER_LOCK:
+        if _browser_alive():
+            if BROWSER_SESSION.get("platform") == platform_key:
+                return True, {"port": BROWSER_SESSION["port"], "reused": True}
+            _browser_close_locked()
+        port = _browser_free_port()
+        profile = _browser_profile_dir()
+        os.makedirs(profile, exist_ok=True)
+        args = [
+            exe,
+            "--user-data-dir=" + profile,
+            "--remote-debugging-port=%d" % port,
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-sync",
+            "--disable-features=msEdgeFirstRunExperience,msEdgeOnRampFRE",
+            "--window-size=1180,860",
+            "--new-window",
+            url,
+        ]
+        try:
+            proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            return False, "启动浏览器失败：%s" % str(e)[:100]
+        BROWSER_SESSION.update(proc=proc, port=port, platform=platform_key, started=time.time())
+    deadline = time.time() + 25
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            with BROWSER_LOCK:
+                BROWSER_SESSION.update(proc=None, port=0, platform="", started=0.0)
+            return False, "登录浏览器启动后立刻退出了（可能被安全软件拦截，或浏览器被策略禁用）"
+        try:
+            r = requests.get("http://127.0.0.1:%d/json/version" % port, timeout=1.5)
+            if r.status_code == 200 and r.json().get("webSocketDebuggerUrl"):
+                return True, {"port": port, "reused": False}
+        except Exception:
+            pass
+        time.sleep(0.4)
+    _browser_close()
+    return False, "登录浏览器没有就绪（等待 DevTools 超时），请重试"
+
+
+def _cdp_call(ws_url, method, params=None, timeout=12):
+    import websocket  # websocket-client
+    ws = websocket.create_connection(ws_url, timeout=timeout, suppress_origin=True)
+    try:
+        ws.send(json.dumps({"id": 1, "method": method, "params": params or {}}))
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            raw = ws.recv()
+            if not raw:
+                break
+            msg = json.loads(raw)
+            if msg.get("id") == 1:
+                if "error" in msg:
+                    err = msg["error"]
+                    raise RuntimeError(err.get("message") if isinstance(err, dict) else str(err))
+                return msg.get("result") or {}
+        raise TimeoutError("DevTools 没有响应")
+    finally:
+        try:
+            ws.close()
+        except Exception:
+            pass
+
+
+def _cdp_get_cookies(port):
+    info = requests.get("http://127.0.0.1:%d/json/version" % port, timeout=3).json()
+    try:
+        res = _cdp_call(info["webSocketDebuggerUrl"], "Storage.getCookies")
+        return res.get("cookies") or []
+    except Exception:
+        # 少数 Chromium 版本只在页面 target 上开放 Network.getAllCookies
+        pages = requests.get("http://127.0.0.1:%d/json/list" % port, timeout=3).json()
+        page = next((t for t in pages if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
+        if not page:
+            raise
+        res = _cdp_call(page["webSocketDebuggerUrl"], "Network.getAllCookies")
+        return res.get("cookies") or []
+
+
+def _cdp_entries(cookies):
+    entries = []
+    for c in cookies or []:
+        name = str(c.get("name") or "").strip()
+        if not name:
+            continue
+        try:
+            exp = float(c.get("expires") or 0)
+        except (TypeError, ValueError):
+            exp = 0
+        entries.append({
+            "name": name,
+            "value": str(c.get("value") or ""),
+            "domain": str(c.get("domain") or ""),
+            "path": str(c.get("path") or "/") or "/",
+            "secure": "TRUE" if c.get("secure") else "FALSE",
+            "expiry": str(int(exp) if exp > 0 else 2147483647),
+            "flag": "TRUE" if str(c.get("domain") or "").startswith(".") else "FALSE",
+        })
+    return entries
+
+
+def _login_fields(p):
+    f = COOKIE_FETCH_FIELDS.get(p["key"])
+    if f:
+        return tuple(f)
+    return tuple(p.get("required", ())) + tuple(p.get("expect", ()))
+
+
+def _entries_header(entries):
+    pairs = {}
+    for e in entries:
+        pairs[e["name"]] = e["value"]
+    return "; ".join("%s=%s" % (k, v) for k, v in pairs.items())
+
+
+def _save_platform_entries(p, entries):
+    if p["kind"] == "vendor":
+        _cookie_db_set(p["db"], _entries_header(entries))
+    else:
+        _save_yt_cookies(p, entries)
+
+
+@app.post("/api/cookie/browser/open")
+def cookie_browser_open():
+    body = request.get_json(silent=True) or {}
+    p = _cookie_platform((body.get("platform") or "").strip())
+    if not p:
+        return jsonify(ok=False, error="未知平台"), 400
+    ok, info = _browser_launch(p["key"])
+    if not ok:
+        return jsonify(ok=False, error=info), 500
+    return jsonify(
+        ok=True, platform=p["key"], name=p["name"], reused=bool(info.get("reused")),
+        url=COOKIE_LOGIN_URLS.get(p["key"], ""), browser=os.path.basename(_find_browser_exe()),
+    )
+
+
+@app.get("/api/cookie/browser/status")
+def cookie_browser_status():
+    running = _browser_alive()
+    return jsonify(ok=True, running=running, platform=(BROWSER_SESSION.get("platform") or "") if running else "")
+
+
+@app.post("/api/cookie/browser/fetch")
+def cookie_browser_fetch():
+    body = request.get_json(silent=True) or {}
+    p = _cookie_platform((body.get("platform") or "").strip())
+    if not p:
+        return jsonify(ok=False, error="未知平台"), 400
+    if not _browser_alive():
+        return jsonify(ok=False, error="登录窗口已经关闭：请重新点「登录获取」打开窗口并完成登录"), 400
+    if BROWSER_SESSION.get("platform") != p["key"]:
+        return jsonify(ok=False, error="当前登录窗口是给别的平台用的：请先关闭它，再为「%s」重新打开" % p["name"]), 400
+    try:
+        raw = _cdp_get_cookies(BROWSER_SESSION["port"])
+    except Exception as e:
+        return jsonify(ok=False, error="读取登录窗口的 Cookie 失败：%s" % str(e)[:100]), 500
+    picked, _had, _others = _select_platform_entries(_cdp_entries(raw), p)
+    if not picked:
+        return jsonify(ok=False, error="还没检测到 %s 的 Cookie：请在弹出的窗口里打开该网站并完成登录，再点一次「读取并保存」" % p["name"]), 400
+    names = {e["name"] for e in picked}
+    fields = _login_fields(p)
+    if fields and not any(f in names for f in fields):
+        return jsonify(ok=False, error="还没检测到登录成功的字段（%s）：请确认已在窗口里登录 %s，再点一次「读取并保存」" % (" / ".join(fields[:4]), p["name"])), 400
+    try:
+        _save_platform_entries(p, picked)
+    except (sqlite3.Error, OSError) as e:
+        return jsonify(ok=False, error="保存失败：%s" % str(e)[:80]), 500
+    _browser_close()
+    rows, _ = _yt_file_rows()
+    st = _platform_status(p, rows)
+    msg = "已从登录窗口读取并保存 %s 的 Cookie（%d 项），登录窗口已自动关闭" % (p["name"], st["count"])
+    if st["warn"]:
+        msg += " · " + st["warn"]
+    return jsonify(ok=True, platform=st, message=msg)
+
+
+@app.post("/api/cookie/browser/close")
+def cookie_browser_close():
+    _browser_close()
+    return jsonify(ok=True)
+
+
+@app.post("/api/cookie/browser/reset")
+def cookie_browser_reset():
+    _browser_close()
+    time.sleep(0.4)  # 等 Edge/Chrome 子进程释放用户目录里的文件句柄
+    profile = _browser_profile_dir()
+    removed = False
+    try:
+        if os.path.isdir(profile):
+            shutil.rmtree(profile, ignore_errors=True)
+            removed = True
+    except OSError:
+        pass
+    return jsonify(ok=True, removed=removed, message="登录浏览器数据已清除" if removed else "登录浏览器没有残留数据")
+
+
 def _ver_tuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", str(v))[:3]) or (0,)
 
@@ -1377,7 +2205,13 @@ def diag():
     except Exception:
         add("yt-dlp", "未安装")
     add("JS 运行时", "、".join(_yt_js_runtimes().keys()) or "未找到（YouTube 会报 403）")
-    add("YouTube cookies.txt", "已放置" if _yt_cookies_file() else "未放置（可选）")
+    try:
+        ck_rows, _ck_path = _yt_file_rows()
+        on = [p["name"] for p in COOKIE_PLATFORMS if _platform_status(p, ck_rows)["configured"]]
+    except Exception:
+        ck_rows, on = [], []
+    add("登录态", ("已配置：" + "、".join(on)) if on else "未配置（需要登录的平台在「关于清影 → 登录态」粘贴 Cookie）")
+    add("cookies.txt", ("已放置 · %d 条" % len(ck_rows)) if ck_rows else "未放置（可在「登录态」里粘贴或导入）")
     cs = _cache_stats()
     add("缓存目录", "%s（%s · %d 个文件 · %d 小时自动清理）" % (cs["path"], _fmt_bytes(cs["bytes"]), cs["files"], cs["ttl_hours"]))
     for name, path in (("web.log", os.path.join(BASE, "web.log")), ("parser.log", os.path.join(BASE, "parser.log"))):
