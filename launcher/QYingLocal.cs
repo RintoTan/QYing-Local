@@ -1419,7 +1419,7 @@ namespace QYingLocal
         private UpdForm _updForm;
         private bool _nativeBusy;
         private string _targetVer = "";
-        private const string DefaultUpdateUrl = "https://raw.githubusercontent.com/RintoTan/QYing-Local/main/version.json";
+        private const string DefaultUpdateUrl = "https://raw.githubusercontent.com/RintoTan/QYing-Local/refs/heads/main/version.json";
         private ToolStripMenuItem _aboutItem;
         private Font _fontItem;
         private Font _fontBold;
