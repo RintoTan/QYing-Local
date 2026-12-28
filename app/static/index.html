@@ -155,6 +155,8 @@
   .ck-all .stat-msg{flex:1 1 100%;min-width:0}
   .stat-msg.ok{color:var(--green)}
   .stat-msg.bad{color:var(--err-fg)}
+  .stat-link{color:var(--accent);font-weight:650;text-decoration:none;white-space:nowrap}
+  .stat-link:hover{text-decoration:underline;text-underline-offset:2px}
   .cookie-edit{display:none;margin-top:8px}
   .cookie-edit.show{display:block}
   .cookie-edit textarea{min-height:58px;border:1px solid var(--line-2);border-radius:10px;padding:8px 10px;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--surface);color:var(--ink);width:100%;resize:vertical}
@@ -185,10 +187,40 @@
   .maint-title{font-size:13px;font-weight:700;color:var(--ink);display:flex;align-items:center;gap:7px}
   .maint-sub{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.55}
   .maint-card .stat-act{margin-top:8px}
-  /* 诊断信息：先点「查看诊断情况」展开正文，正文下方才是复制按钮（v1.16） */
-  .diag-box{margin-top:9px}
-  .diag-pre{margin:0;padding:10px 11px;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--card);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.6;color:var(--ink-2);white-space:pre-wrap;word-break:break-all}
-  .diag-box .stat-act{margin-top:8px}
+  /* 诊断信息：v1.17 独立弹窗——上半屏是可视化状态条目，下半屏是原始文本与复制按钮 */
+  .diag-mask{z-index:74}
+  .diag-sheet{width:min(620px,100%);max-height:92vh;padding:22px 22px 16px;border-radius:24px}
+  .diag-head{display:flex;align-items:center;gap:12px;padding-right:40px}
+  .diag-ic{width:40px;height:40px;border-radius:13px;flex:none;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center}
+  .diag-head h4{margin:0;font-size:18px;font-weight:780;letter-spacing:-.01em;color:var(--ink)}
+  .diag-head p{margin:3px 0 0;font-size:12px;color:var(--muted);line-height:1.5}
+  .diag-sum{display:inline-flex;align-items:center;gap:5px;margin-left:auto;flex:none;font-size:11.5px;font-weight:650;color:var(--ink-2);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:4px 9px;white-space:nowrap}
+  .diag-sum i{width:6px;height:6px;border-radius:50%;background:var(--green);flex:none}
+  .diag-sum.warn i{background:#E8A33D}
+  .diag-sum.bad i{background:#E5484D}
+  .diag-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:12px 0 2px}
+  .diag-item{min-width:0;border:1px solid var(--line);background:var(--soft);border-radius:12px;padding:8px 10px 9px}
+  .diag-item.wide{grid-column:1/-1}
+  .diag-k{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.05em;color:var(--muted)}
+  .diag-k i{width:6px;height:6px;border-radius:50%;background:var(--dot);flex:none}
+  .diag-k.ok i{background:var(--green)}
+  .diag-k.warn i{background:#E8A33D}
+  .diag-k.bad i{background:#E5484D}
+  .diag-v{margin-top:3px;font-size:12px;line-height:1.52;color:var(--ink);word-break:break-all}
+  .diag-item.bad .diag-v{color:var(--err-fg)}
+  .diag-raw-h{display:flex;align-items:baseline;gap:8px;margin:10px 0 5px;flex-wrap:wrap}
+  .diag-raw-h b{font-size:12.5px;font-weight:700;color:var(--ink)}
+  .diag-raw-h span{font-size:11px;color:var(--muted)}
+  .diag-raw{margin:0;padding:8px 10px;max-height:104px;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--card);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.58;color:var(--ink-2);white-space:pre-wrap;word-break:break-all}
+  .diag-foot{display:flex;align-items:center;gap:9px;margin-top:9px;flex-wrap:wrap}
+  .diag-foot .stat-msg{flex:1 1 auto}
+  @media (max-width:520px){ .diag-grid{grid-template-columns:1fr} }
+  /* 解析结果里的登录态弱提醒（v1.17）：虚线浅底，只提一句 + 一个文字按钮，不抢结果卡的视觉 */
+  .ck-tip{display:flex;align-items:flex-start;gap:8px;margin:11px 0 0;padding:9px 11px;border:1px dashed var(--line-2);border-radius:12px;background:var(--soft);font-size:12px;line-height:1.62}
+  .ck-tip-ic{flex:none;width:16px;height:16px;margin-top:2px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;font-family:Georgia,"Times New Roman",serif;font-style:italic}
+  .ck-tip-txt{flex:1;min-width:0;color:var(--ink-2)}
+  .ck-tip-btn{flex:none;border:0;background:none;padding:0;margin:0;font:inherit;font-size:12px;font-weight:650;color:var(--accent);cursor:pointer;white-space:nowrap;line-height:1.62}
+  .ck-tip-btn:hover{text-decoration:underline;text-underline-offset:2px}
   .about-tip{font-size:11.5px;color:var(--muted);line-height:1.55;margin:0 0 10px}
 
   /* 自定义确认弹窗（不用浏览器默认 confirm） */
@@ -532,7 +564,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.16</span>本地去水印解析 · 2026-12-29</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.17</span>本地去水印解析 · 2026-12-29</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -547,6 +579,11 @@
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.17</b><span>2026-12-29</span></div><ul>
+        <li>「诊断情况」改成独立弹窗：上半屏按条目展示版本、系统、端口、解析服务、代理、ffmpeg / yt-dlp、JS 运行时、登录态、cookies.txt、浏览器扩展、缓存，带状态圆点与「N 项正常 / 异常」汇总；下半屏是原始诊断文本与「复制诊断信息」按钮（/api/diag 增加结构化条目）</li>
+        <li>解析结果新增登录态弱提醒：该平台还没配登录态时，结果卡里多一行虚线小提示，按平台实际情况说明登录能拿到什么——B 站：未登录最高 720P，登录后 1080P，大会员账号再解锁 1080P+ / 1080P60 / 4K；抖音：实况动轨 / 短剧；小红书 / 快手 / 微博 / 视频号 / 拼多多：过登录与风控；YouTube / X / TikTok：登录限制内容，清晰度不因登录提高也会明说；点提示直达对应平台登录态</li>
+        <li>检查更新默认指向公开仓库的 version.json（GitHub Releases 发布新包），不再要求本机手配 QINGYING_UPDATE_URL</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.16</b><span>2026-12-29</span></div><ul>
         <li>登录态原「清除登录浏览器数据」升级为「一键清除登录态」：一次清掉登录浏览器数据 + 全部 13 个平台已保存的 Cookie（解析引擎与 cookies.txt 都清），先弹确认框再执行（新增 /api/cookie/clear_all）</li>
         <li>「更新与诊断 → 诊断信息」改为先点「查看诊断情况」在下方展开诊断文本，文本下方才是「复制诊断信息」按钮</li>
@@ -702,17 +739,13 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新</div>
-        <div class="maint-sub" id="verSub">当前 v1.16 · 2026-12-29</div>
+        <div class="maint-sub" id="verSub">当前 v1.17 · 2026-12-29</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><span class="stat-msg" id="updMsg"></span></div>
       </div>
       <div class="maint-card">
         <div class="maint-title">诊断信息</div>
         <div class="maint-sub">版本、系统、端口、代理是否生效、ffmpeg / yt-dlp、Cookie 状态、缓存占用，加最后几行日志（Cookie 值会自动打码）。</div>
-        <div class="stat-act"><button class="mini-btn" id="diagView" type="button">查看诊断情况</button><span class="stat-msg" id="diagMsg"></span></div>
-        <div class="diag-box" id="diagBox" hidden>
-          <pre class="diag-pre" id="diagPre"></pre>
-          <div class="stat-act"><button class="mini-btn warm" id="diagCopy" type="button">复制诊断信息</button></div>
-        </div>
+        <div class="stat-act"><button class="mini-btn warm" id="diagView" type="button">查看诊断情况</button><span class="stat-msg" id="diagMsg"></span></div>
       </div>
       <div class="note-warn">把诊断信息发给别人排查前，先扫一眼里面有没有不想外传的本地路径或链接。</div>
     </div>
@@ -734,6 +767,25 @@
 <!-- 浏览器扩展：问询式安装 / 卸载弹窗 -->
 <div class="about-mask ext-mask" id="extMask">
   <div class="about-sheet confirm-sheet ext-sheet" id="extSheet" role="dialog" aria-modal="true" aria-label="浏览器扩展"></div>
+</div>
+
+<!-- 诊断情况：独立弹窗（v1.17）。上半屏是可视化状态条目，下方是原始文本与复制按钮 -->
+<div class="about-mask diag-mask" id="diagMask">
+  <div class="about-sheet diag-sheet" role="dialog" aria-modal="true" aria-labelledby="diagTitle">
+    <button class="about-close" id="diagClose" type="button" aria-label="关闭">✕</button>
+    <div class="diag-head">
+      <span class="diag-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.4-6.8 5.2 13.6L17 12h4"/></svg></span>
+      <div><h4 id="diagTitle">诊断情况</h4><p id="diagSub">正在读取本机运行状态…</p></div>
+      <span class="diag-sum" id="diagSum" hidden><i></i><span id="diagSumTxt"></span></span>
+    </div>
+    <div class="diag-grid" id="diagGrid"></div>
+    <div class="diag-raw-h"><b>原始诊断文本</b><span>确认没有不想外传的本地路径后再发给对方</span></div>
+    <pre class="diag-raw" id="diagRaw"></pre>
+    <div class="diag-foot">
+      <button class="mini-btn warm" id="diagCopy" type="button">复制诊断信息</button>
+      <span class="stat-msg" id="diagFootMsg"></span>
+    </div>
+  </div>
 </div>
 
 <!-- 确认弹窗 -->
@@ -817,6 +869,15 @@
     document.body.appendChild(a); a.click(); a.remove();
   }
 
+  /* 登录态弱提醒（v1.17）：后端按平台给出 cookie_tip，这里只负责渲染一行虚线提示 + 文字按钮 */
+  function ckTipBlock(t){
+    return `<div class="ck-tip" role="note">
+            <span class="ck-tip-ic" aria-hidden="true">i</span>
+            <span class="ck-tip-txt">${esc(t.text)}</span>
+            <button class="ck-tip-btn" type="button" data-ck-tip="${esc(t.key)}">${esc(t.action || '获取登录态')} →</button>
+          </div>`;
+  }
+
   function renderResult(d){
     const dot = PLATFORM_DOT[d.platform] || '#B9BBC2';
     let html = '';
@@ -842,6 +903,7 @@
             ${v.quality ? `<span class="sep"></span><span>${esc(v.quality)}</span>` : ''}
           </div>
           ${d.desc && d.desc !== d.title ? `<p class="desc">${esc(d.desc)}</p>` : ''}
+          ${d.cookie_tip ? ckTipBlock(d.cookie_tip) : ''}
           ${d.yt ? ((d.yt.items && d.yt.items.length > 1) ? multiBlock(d) : ytBlock(d)) : ''}
           ${!d.yt && d.qualities && d.qualities.length > 1 ? qualBlock(d) : ''}
           ${!d.yt ? audioBlock('下载源视频后在本机抽出音轨') : ''}
@@ -872,6 +934,7 @@
             <span>${esc(d.platform || '')}</span><span class="sep"></span><span>${d.images.length} 张图</span>
           </div>
           ${d.desc && d.desc !== d.title ? `<p class="desc">${esc(d.desc)}</p>` : ''}
+          ${d.cookie_tip ? ckTipBlock(d.cookie_tip) : ''}
           <div class="actions">
             <button class="btn btn-main" id="dlAll">${svg.dl} 下载全部 ${d.images.length} 张</button>
             ${d.cover_dl ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
@@ -895,6 +958,7 @@
     resultEl.classList.add('show');
 
     resultEl.querySelectorAll('[data-dl]').forEach(b => b.addEventListener('click', () => trigger(b.dataset.dl)));
+    resultEl.querySelectorAll('[data-ck-tip]').forEach(b => b.addEventListener('click', () => openAbout('cookie', b.dataset.ckTip)));
     const dlAll = $('#dlAll');
     if (dlAll) dlAll.addEventListener('click', () => {
       d.images.forEach((im, i) => setTimeout(() => trigger(im.download), i * 380));
@@ -2332,45 +2396,89 @@
       const r = await (await fetch('/api/update/check')).json();
       if (!r.ok) { m.textContent = r.error || '检查失败'; m.className = 'stat-msg bad'; }
       else if (r.has_update) {
-        m.textContent = `发现新版本 v${r.latest}（当前 v${r.current}）` + (r.notes ? '：' + r.notes : '') + (r.url ? ' · ' + r.url : '');
         m.className = 'stat-msg ok';
+        m.innerHTML = `发现新版本 v${esc(r.latest)}（当前 v${esc(r.current)}）`
+          + (r.notes ? '：' + esc(r.notes) : '')
+          + (r.url ? ` <a class="stat-link" href="${esc(r.url)}" target="_blank" rel="noopener">前往下载 →</a>` : '');
       } else if (r.configured) { m.textContent = `已是最新版本 v${r.current}`; m.className = 'stat-msg ok'; }
       else { m.textContent = `当前 v${r.current}，本机没有配置在线更新源（QINGYING_UPDATE_URL）；换新版时用新安装包覆盖即可`; }
     } catch (e) { m.textContent = '连不上本机服务'; m.className = 'stat-msg bad'; }
     updBtn.disabled = false;
   });
-  const diagBtn = $('#diagCopy');
-  const diagView = $('#diagView');
-  const diagBox = $('#diagBox');
-  const diagPre = $('#diagPre');
-  let diagCache = '';
-  async function diagFetch(){
-    const r = await (await fetch('/api/diag')).json();
-    diagCache = r.text || '';
-    return r;
+  /* ---- 诊断情况弹窗（v1.17）：上半屏可视化条目，下方原始文本 + 复制 ---- */
+  const diagMask = $('#diagMask');
+  const diagGrid = $('#diagGrid');
+  const diagRaw = $('#diagRaw');
+  const diagSum = $('#diagSum');
+  const diagSumTxt = $('#diagSumTxt');
+  const diagSub = $('#diagSub');
+  const diagFootMsg = $('#diagFootMsg');
+  const diagCopyBtn = $('#diagCopy');
+  const diagViewBtn = $('#diagView');
+  let diagText = '';
+  function diagRender(r){
+    const items = r.items || [];
+    diagText = r.text || '';
+    diagRaw.textContent = diagText;
+    diagGrid.innerHTML = items.map(it => {
+      const st = it.st || '';
+      const wide = String(it.v || '').length > 26 ? ' wide' : '';
+      return `<div class="diag-item${st === 'bad' ? ' bad' : ''}${wide}">`
+        + `<div class="diag-k ${esc(st)}"><i></i>${esc(it.k)}</div>`
+        + `<div class="diag-v">${esc(it.v)}</div></div>`;
+    }).join('');
+    const bad = items.filter(it => it.st === 'bad').length;
+    const warn = items.filter(it => it.st === 'warn').length;
+    const ok = items.filter(it => it.st === 'ok').length;
+    diagSum.hidden = false;
+    diagSum.className = 'diag-sum' + (bad ? ' bad' : (warn ? ' warn' : ''));
+    diagSumTxt.textContent = bad ? `${bad} 项异常 · ${ok} 项正常`
+      : (warn ? `${warn} 项待配置 · ${ok} 项正常` : `${ok} 项正常`);
+    diagSub.textContent = `清影 v${r.version || ''} · ${r.date || ''} · 以下内容只读自本机`;
   }
-  if (diagView) diagView.addEventListener('click', async () => {
-    const m = $('#diagMsg'); if (!diagBox) return;
-    if (!diagBox.hidden){ diagBox.hidden = true; diagView.textContent = '查看诊断情况'; m.textContent = ''; m.className = 'stat-msg'; return; }
-    diagView.disabled = true; m.textContent = '整理中…'; m.className = 'stat-msg';
+  async function diagOpen(){
+    if (!diagMask) return;
+    const m = $('#diagMsg');
+    diagMask.classList.add('show');
+    diagGrid.innerHTML = '';
+    diagSum.hidden = true;
+    diagRaw.textContent = '';
+    diagSub.textContent = '正在读取本机运行状态…';
+    if (diagFootMsg) { diagFootMsg.textContent = ''; diagFootMsg.className = 'stat-msg'; }
+    if (m) { m.textContent = ''; m.className = 'stat-msg'; }
+    const sheet = diagMask.querySelector('.about-sheet'); if (sheet) sheet.scrollTop = 0;
     try {
-      await diagFetch();
-      diagPre.textContent = diagCache;
-      diagBox.hidden = false;
-      diagView.textContent = '收起诊断情况';
-      m.textContent = ''; m.className = 'stat-msg';
-    } catch (e) { m.textContent = '连不上本机服务'; m.className = 'stat-msg bad'; }
-    diagView.disabled = false;
-  });
-  if (diagBtn) diagBtn.addEventListener('click', async () => {
-    const m = $('#diagMsg'); diagBtn.disabled = true; m.textContent = '整理中…'; m.className = 'stat-msg';
+      const r = await (await fetch('/api/diag', {cache: 'no-store'})).json();
+      if (!r.ok) throw new Error('bad');
+      diagRender(r);
+    } catch (e) {
+      diagSub.textContent = '连不上本机服务：确认清影还在运行后再试';
+      diagGrid.innerHTML = '';
+    }
+  }
+  function diagClose(){ if (diagMask) diagMask.classList.remove('show'); }
+  if (diagViewBtn) diagViewBtn.addEventListener('click', diagOpen);
+  if (diagMask) {
+    const dc = $('#diagClose'); if (dc) dc.addEventListener('click', diagClose);
+    /* 防误触：和登录态 / 浏览器扩展一样，点蒙层要双击才关 */
+    diagMask.addEventListener('dblclick', e => { if (e.target === diagMask) diagClose(); });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && diagMask.classList.contains('show')){ e.stopPropagation(); diagClose(); }
+    }, true);
+  }
+  if (diagCopyBtn) diagCopyBtn.addEventListener('click', async () => {
+    diagCopyBtn.disabled = true;
+    diagFootMsg.textContent = '整理中…'; diagFootMsg.className = 'stat-msg';
     try {
-      if (!diagCache) await diagFetch();
-      const ok = await copyText(diagCache || '');
-      m.textContent = ok ? '已复制，直接粘贴给对方即可' : '复制失败：浏览器没给剪贴板权限，可再点一次';
-      m.className = 'stat-msg ' + (ok ? 'ok' : 'bad');
-    } catch (e) { m.textContent = '连不上本机服务'; m.className = 'stat-msg bad'; }
-    diagBtn.disabled = false;
+      if (!diagText){
+        const r = await (await fetch('/api/diag', {cache: 'no-store'})).json();
+        if (r.ok) diagRender(r);
+      }
+      const ok = await copyText(diagText || '');
+      diagFootMsg.textContent = ok ? '已复制，直接粘贴给对方即可' : '复制失败：浏览器没给剪贴板权限，可再点一次';
+      diagFootMsg.className = 'stat-msg ' + (ok ? 'ok' : 'bad');
+    } catch (e) { diagFootMsg.textContent = '连不上本机服务'; diagFootMsg.className = 'stat-msg bad'; }
+    diagCopyBtn.disabled = false;
   });
 
   const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');

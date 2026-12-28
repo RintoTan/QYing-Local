@@ -52,8 +52,11 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.16"
+VERSION = "1.17"
 VERSION_DATE = "2026-12-29"
+# v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
+# 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
+DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/RintoTan/QYing-Local/main/version.json"
 
 # 开发热重载：只有 qingying_dev.py 启动时才会设置 QINGYING_DEV=1，发布包/普通启动不受影响
 DEV_MODE = os.environ.get("QINGYING_DEV") == "1"
@@ -710,6 +713,8 @@ def yt_parse(url: str):
         "music": "",
         "kind": "video",
         "elapsed": 0,
+        # v1.17：解析结果里的登录态弱提醒（B 站配了 Cookie 却只到 720P 时也会提示刷新）
+        "cookie_tip": _cookie_tip(platform, max([f.get("height") or 0 for f in formats] or [0])),
         "yt": {
             "sid": sid,
             "duration": int(primary_info.get("duration") or 0),
@@ -1256,9 +1261,20 @@ def api_parse():
     if dd.get("audio_url"):
         music = proxied(dd["audio_url"]) + "&name=" + urllib.parse.quote(base + "-audio.mp3")
 
+    platform = dd.get("platform") or ""
+    # 这次解析能达到的最高档（给 B 站判断「配了登录态却只到 720P」用）
+    top_h = 0
+    for lab in [q.get("label") for q in qualities] + [v.get("quality") for v in videos]:
+        s = str(lab or "")
+        m = re.search(r"(\d{3,4})\s*[Pp]", s)
+        if m:
+            top_h = max(top_h, int(m.group(1)))
+        elif re.search(r"4K|2160", s, re.I):
+            top_h = max(top_h, 2160)
     return jsonify(
         ok=True,
-        platform=dd.get("platform") or "",
+        platform=platform,
+        cookie_tip=_cookie_tip(platform, top_h),
         title=title,
         desc=(dd.get("desc") or "").strip(),
         author={
@@ -1717,6 +1733,120 @@ def _platform_status(p, file_rows=None):
         "configured": configured, "source": source, "count": count,
         "missing": missing, "warn": warn, "hint": p["hint"],
     }
+
+
+# ---------- v1.17：解析结果里的「登录态弱提醒」 ----------
+# 只在「该平台还没配登录态」时轻轻提一句，并且按各平台实际情况写能拿到什么：
+# 有的平台登录能提清晰度（B 站 720P → 1080P，大会员再到 4K），有的只是能过登录 / 风控（画质不变），
+# 都不夸大。文案里的能力描述与 COOKIE_PLATFORMS 的 hint、解析器实现保持一致。
+COOKIE_TIPS = {
+    "bilibili": {
+        "name": "哔哩哔哩",
+        "missing": "登录 B 站后重新解析可拿到 1080P 原画（未登录一般最高 720P）；大会员账号的 Cookie 还能解锁 1080P+ / 1080P60 / 4K 与更高码率。",
+        "low": "已配置 B 站 Cookie，但这次最高只到 {q}：Cookie 可能已过期，可在「登录态」里重新获取；1080P+ / 1080P60 / 4K 还需要大会员账号的 Cookie。",
+        "action": "获取 B 站登录态",
+    },
+    "douyin": {
+        "name": "抖音",
+        "missing": "登录抖音后可拿到更多内容：实况照片的动态轨（实况）、短剧等需要登录态（UIFID）；清晰度档位以解析结果为准，不因登录变化。",
+        "action": "获取抖音登录态",
+    },
+    "xiaohongshu": {
+        "name": "小红书",
+        "missing": "小红书部分笔记未登录会直接报 Cookie 错误；配上 Cookie（至少含 a1，登录后带 web_session）即可解析，保存的仍是原图 / 原片，画质不因登录变化。",
+        "action": "获取小红书登录态",
+    },
+    "kuaishou": {
+        "name": "快手",
+        "missing": "登录快手后可过「安全校验」（did / kpf / kpn），避免部分视频解析被拦；清晰度不因登录提高。",
+        "action": "获取快手登录态",
+    },
+    "weibo": {
+        "name": "微博",
+        "missing": "登录微博后可下载需要登录的微博视频（Cookie 核心字段 SUB）；清晰度不因登录提高。",
+        "action": "获取微博登录态",
+    },
+    "yuanbao": {
+        "name": "微信视频号",
+        "missing": "视频号的无水印能力依赖登录态（hy_user / hy_token）；未配置时通常只能拿到带水印结果或解析失败。",
+        "action": "获取视频号登录态",
+    },
+    "youtube": {
+        "name": "YouTube",
+        "missing": "YouTube 未登录时常被要求「确认不是机器人」；年龄限制、会员专属等视频必须带登录态。普通视频的清晰度上限由视频本身决定，不因登录提高。",
+        "action": "获取 YouTube 登录态",
+    },
+    "x": {
+        "name": "X",
+        "missing": "成人 / 敏感内容、受保护推文和多视频推文需要登录态（auth_token + ct0）；清晰度不因登录提高。",
+        "action": "获取 X 登录态",
+    },
+    "tiktok": {
+        "name": "TikTok",
+        "missing": "TikTok 部分视频受登录 / 地区限制，带登录态更容易解析；清晰度不因登录提高。",
+        "action": "获取 TikTok 登录态",
+    },
+    "pinduoduo": {
+        "name": "拼多多",
+        "missing": "多多视频需要登录态（PDDAccessToken）才能解析。",
+        "action": "获取拼多多登录态",
+    },
+    "zhihu": {
+        "name": "知乎",
+        "missing": "知乎配置 Cookie（z_c0 / d_c0）用于通过反爬风控、提高解析成功率；不改变清晰度。",
+        "action": "获取知乎登录态",
+    },
+    "doubao": {
+        "name": "豆包",
+        "missing": "豆包登录后（sessionid_ss）可直接拿到无水印视频；未配置时降级为带水印预览。",
+        "action": "获取豆包登录态",
+    },
+    "jimeng": {
+        "name": "即梦",
+        "missing": "即梦配置 Cookie（sessionid）是可选增强凭据，用于部分需要登录的生成结果。",
+        "action": "获取即梦登录态",
+    },
+}
+
+# 解析结果里的平台名 → COOKIE_TIPS 的 key
+COOKIE_TIP_PLATFORM = {
+    "哔哩哔哩": "bilibili", "B站": "bilibili", "bilibili": "bilibili",
+    "抖音": "douyin", "小红书": "xiaohongshu", "快手": "kuaishou", "微博": "weibo",
+    "微信视频号": "yuanbao", "视频号": "yuanbao",
+    "YouTube": "youtube", "youtube": "youtube",
+    "X": "x", "Twitter": "x", "X（Twitter）": "x",
+    "TikTok": "tiktok", "tiktok": "tiktok",
+    "拼多多": "pinduoduo", "知乎": "zhihu", "豆包": "doubao",
+    "即梦": "jimeng", "即梦AI": "jimeng", "即梦 AI": "jimeng",
+}
+
+
+def _cookie_configured(key):
+    p = _cookie_platform(key)
+    if not p:
+        return False
+    try:
+        rows, _ = _yt_file_rows()
+        return bool(_platform_status(p, rows).get("configured"))
+    except Exception:
+        return False
+
+
+def _cookie_tip(platform, top_height=0):
+    """解析成功后的登录态弱提醒；不需要提醒时返回 None（不打扰已配好登录态的人）。"""
+    key = COOKIE_TIP_PLATFORM.get((platform or "").strip())
+    if not key:
+        return None
+    tip = COOKIE_TIPS.get(key)
+    if not tip:
+        return None
+    if _cookie_configured(key):
+        # B 站：配了登录态却只拿到 720P 及以下，多半是 Cookie 失效 / 回退了老解析器，才提醒一句
+        if key == "bilibili" and 0 < (top_height or 0) <= 720:
+            return {"key": key, "name": tip["name"], "text": tip["low"].format(q="%dP" % top_height),
+                    "action": tip["action"], "state": "stale"}
+        return None
+    return {"key": key, "name": tip["name"], "text": tip["missing"], "action": tip["action"], "state": "missing"}
 
 
 def _save_yt_cookies(plat, entries):
@@ -2717,13 +2847,20 @@ def _ver_tuple(v):
 @app.get("/api/update/check")
 def update_check():
     cur = VERSION
-    url = os.environ.get("QINGYING_UPDATE_URL") or _env_value("QINGYING_UPDATE_URL")
+    url = os.environ.get("QINGYING_UPDATE_URL") or _env_value("QINGYING_UPDATE_URL") or DEFAULT_UPDATE_URL
     if not url:
         return jsonify(ok=True, configured=False, current=cur, latest=cur, has_update=False)
     try:
-        m = requests.get(url, timeout=6, headers={"Cache-Control": "no-cache"}).json()
+        rr = requests.get(url, timeout=6, headers={"Cache-Control": "no-cache"})
     except Exception as e:
         return jsonify(ok=False, configured=True, current=cur, error="连不上更新源：%s" % str(e)[:80])
+    if rr.status_code != 200:
+        return jsonify(ok=False, configured=True, current=cur,
+                       error="更新源返回 HTTP %s（仓库里可能还没有 version.json）" % rr.status_code)
+    try:
+        m = rr.json()
+    except ValueError:
+        return jsonify(ok=False, configured=True, current=cur, error="更新源不是合法 JSON，检查 version.json 格式")
     latest = str(m.get("version") or "").strip()
     if not latest:
         return jsonify(ok=False, configured=True, current=cur, error="更新源内容格式不对（需要 {\"version\":\"1.9\"}）")
@@ -2754,42 +2891,47 @@ def _scrub(line):
 def diag():
     import platform as _pf
     lines = []
+    items = []   # v1.17：给诊断弹窗用的结构化条目（k / v / st，st: ok / warn / bad / 空）
 
-    def add(k, v):
+    def add(k, v, st=""):
         lines.append("%s: %s" % (k, v))
+        items.append({"k": k, "v": v, "st": st})
 
-    add("清影版本", "%s (%s)" % (VERSION, VERSION_DATE))
+    add("清影版本", "v%s · %s" % (VERSION, VERSION_DATE))
     add("系统", "%s %s · %s" % (_pf.system(), _pf.release(), _pf.machine()))
     add("Python", "%s · %s" % (sys.version.split()[0], sys.executable))
     add("端口", "页面 127.0.0.1:%s · 解析服务 %s" % (os.environ.get("WEB_PORT", "8070"), PARSER_BASE))
     try:
         r = requests.get(PARSER_BASE + "/api/health", timeout=2)
         parser_state = "正常（HTTP %s）" % r.status_code
+        add("解析服务", parser_state, "ok" if r.status_code == 200 else "bad")
     except Exception as e:
         parser_state = "连不上：%s" % str(e)[:60]
-    add("解析服务", parser_state)
+        add("解析服务", parser_state, "bad")
     px = os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or os.environ.get("ALL_PROXY") or ""
-    add("代理", px or "未设置（YouTube 等海外平台需要）")
+    add("代理", px or "未设置（YouTube 等海外平台需要）", "ok" if px else "warn")
     fp = _ffmpeg_bin() or ""
-    add("ffmpeg", "已就绪" if (fp and os.path.isfile(fp)) else (fp or "未找到"))
+    ff_ok = bool(fp and os.path.isfile(fp))
+    add("ffmpeg", "已就绪" if ff_ok else (fp or "未找到"), "ok" if ff_ok else "bad")
     try:
         import yt_dlp
-        add("yt-dlp", getattr(yt_dlp.version, "__version__", "已安装"))
+        add("yt-dlp", getattr(yt_dlp.version, "__version__", "已安装"), "ok")
     except Exception:
-        add("yt-dlp", "未安装")
-    add("JS 运行时", "、".join(_yt_js_runtimes().keys()) or "未找到（YouTube 会报 403）")
+        add("yt-dlp", "未安装", "bad")
+    jr = list(_yt_js_runtimes().keys())
+    add("JS 运行时", "、".join(jr) or "未找到（YouTube 会报 403）", "ok" if jr else "bad")
     try:
         ck_rows, _ck_path = _yt_file_rows()
         on = [p["name"] for p in COOKIE_PLATFORMS if _platform_status(p, ck_rows)["configured"]]
     except Exception:
         ck_rows, on = [], []
-    add("登录态", ("已配置：" + "、".join(on)) if on else "未配置（需要登录的平台在「关于清影 → 登录态」粘贴 Cookie）")
-    add("cookies.txt", ("已放置 · %d 条" % len(ck_rows)) if ck_rows else "未放置（可在「登录态」里粘贴或导入）")
+    add("登录态", ("已配置：" + "、".join(on)) if on else "未配置（需要登录的平台在「关于清影 → 登录态」粘贴 Cookie）", "ok" if on else "")
+    add("cookies.txt", ("已放置 · %d 条" % len(ck_rows)) if ck_rows else "未放置（可在「登录态」里粘贴或导入）", "ok" if ck_rows else "")
     try:
         es = _ext_status()
         eb = [b["name"] for b in es["browsers"] if b.get("installed")]
         add("浏览器扩展", ("已安装（%s）" % "、".join(eb)) if eb
-            else "未检测到（可在「关于清影 → 浏览器扩展」里一键安装）")
+            else "未检测到（可在「关于清影 → 浏览器扩展」里一键安装）", "ok" if eb else "")
     except Exception:
         pass
     cs = _cache_stats()
@@ -2799,7 +2941,7 @@ def diag():
         lines.append("")
         lines.append("—— %s 最后 %d 行 ——" % (name, len(tail)))
         lines.extend(_scrub(l) for l in tail)
-    return jsonify(ok=True, version=VERSION, text="\n".join(lines))
+    return jsonify(ok=True, version=VERSION, date=VERSION_DATE, text="\n".join(lines), items=items)
 
 
 def _clean_yt_cache(max_age_hours: int = 24):
