@@ -1,16 +1,16 @@
 {
-  "version": "1.19",
+  "version": "1.20",
   "date": "2026-12-30",
-  "notes": "更新改由托盘启动器自己做：下载进度窗 / 校验 / 备份 / 安装 / 重启 / 失败回滚；托盘菜单调整顺序并新增「检查更新…」；旧启动器与无启动器仍可升级",
+  "notes": "解析队列（多条链接串行、失败保留可重试）；下载记录（重新下载 / 打开位置 / 删除）；合集 / 分P 列表选前 N 条；图集打包 ZIP 与复制直链",
   "url": "https://github.com/RintoTan/QYing-Local/releases/latest",
   "patch": {
-    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.19/QYing-Local-v1.19-patch.zip",
-    "sha256": "ea479f580e851807df2fee78cb0714c5ecfe093554d9516d61cb622e347b7a64",
-    "size": 105761,
-    "from": "1.18"
+    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.20/QYing-Local-v1.20-patch.zip",
+    "sha256": "53f6f013a471e38c4c5fb0bb7921fa60039387d154fac116f3e774d4d14fea61",
+    "size": 94706,
+    "from": "1.19"
   },
   "zip": {
-    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.19/QYing-Local-v1.19-windows-portable.zip",
-    "size": 77858750
+    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.20/QYing-Local-v1.20-windows-portable.zip",
+    "size": 77864837
   }
 }
