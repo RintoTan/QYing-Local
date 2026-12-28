@@ -36,15 +36,20 @@ namespace QYingLocal
             Dpi.Enable();
             bool noBrowser = HasArg(args, "--no-browser");
             bool stopOnly = HasArg(args, "--stop");
+            string linkHash = LinkRequest.Parse(args);   // qingying://ext → "#ext"；不是链接调用时为 null
 
             bool createdNew;
             using (Mutex mutex = new Mutex(true, MutexName, out createdNew))
             {
                 if (!createdNew)
                 {
-                    // 已有实例：默认叫它打开页面；--stop 叫它停止并退出
+                    // 已有实例：默认叫它打开页面；--stop 叫它停止并退出；链接调用把 hash 带过去
                     if (stopOnly) SignalEvent(StopEventName);
-                    else SignalEvent(OpenEventName);
+                    else
+                    {
+                        if (!string.IsNullOrEmpty(linkHash)) LinkRequest.Write(linkHash);
+                        SignalEvent(OpenEventName);
+                    }
                     return 0;
                 }
 
@@ -66,6 +71,7 @@ namespace QYingLocal
                     ServiceControl.StopAll(rt);
                     return 0;
                 }
+                Protocol.Register(baseDir);
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
@@ -82,7 +88,7 @@ namespace QYingLocal
                 using (EventWaitHandle openEvt = new EventWaitHandle(false, EventResetMode.AutoReset, OpenEventName))
                 using (EventWaitHandle stopEvt = new EventWaitHandle(false, EventResetMode.AutoReset, StopEventName))
                 {
-                    TrayContext ctx = new TrayContext(rt, noBrowser, openEvt, stopEvt);
+                    TrayContext ctx = new TrayContext(rt, noBrowser, openEvt, stopEvt, linkHash);
                     Application.Run(ctx);
                 }
                 GC.KeepAlive(mutex);
@@ -198,6 +204,131 @@ namespace QYingLocal
             {
                 return "";
             }
+        }
+    }
+
+    // qingying:// 协议注册（HKCU，无需管理员）：注册后浏览器地址栏 / 运行框输入 qingying:// 即可打开清影
+    internal static class Protocol
+    {
+        public const string Scheme = "qingying";
+
+        public static void Register(string baseDir)
+        {
+            try
+            {
+                string exe = Path.Combine(baseDir, "QYingLocal.exe");
+                if (!File.Exists(exe))
+                {
+                    try { exe = Assembly.GetExecutingAssembly().Location; } catch (Exception) { }
+                }
+                string cmd = "\"" + exe + "\" --proto \"%1\"";
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + Scheme))
+                {
+                    if (k == null) return;
+                    if (!(k.GetValue("") is string)) k.SetValue("", "URL:清影本地工具");
+                    if (!(k.GetValue("URL Protocol") is string)) k.SetValue("URL Protocol", "");
+                    using (RegistryKey ic = k.CreateSubKey(@"shell\open\command"))
+                    {
+                        if (ic == null) return;
+                        object cur = ic.GetValue("");
+                        if (!(cur is string) || (string)cur != cmd)
+                        {
+                            ic.SetValue("", cmd);
+                            LauncherLog.Write("已注册 qingying:// 链接 → " + cmd);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LauncherLog.Write("注册 qingying:// 失败: " + ex.Message);
+            }
+        }
+    }
+
+    // 单实例之间「带路径的打开请求」：已有实例在跑时，第二次用 qingying://ext 调起，就把 hash 写到
+    // cache\.open-hash，再触发已有的打开事件；对方读走即删。空 hash（qingying://）不写文件。
+    internal static class LinkRequest
+    {
+        private static string FilePath
+        {
+            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), "cache", ".open-hash"); }
+        }
+
+        /// <summary>解析命令行里的 qingying://…：不是链接调用返回 null；普通打开返回 ""。</summary>
+        public static string Parse(string[] args)
+        {
+            if (args == null) return null;
+            foreach (string raw in args)
+            {
+                if (raw == null) continue;
+                string s = raw.Trim();
+                if (!s.StartsWith("qingying:", StringComparison.OrdinalIgnoreCase)) continue;
+                string rest = s.Substring("qingying:".Length).TrimStart('/');
+                int cut = rest.IndexOfAny(new char[] { '?', '#' });
+                if (cut >= 0) rest = rest.Substring(0, cut);
+                rest = rest.TrimEnd('/').ToLowerInvariant();
+                if (rest == "ext" || rest == "extension" || rest == "extensions") return "/#ext";
+                if (rest == "cookie" || rest == "cookies" || rest == "login") return "/#cookie";
+                return "";
+            }
+            return null;
+        }
+
+        public static void Write(string hash)
+        {
+            try
+            {
+                string path = FilePath;
+                string dir = Path.GetDirectoryName(path);
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(path, hash ?? "", Encoding.UTF8);
+            }
+            catch (Exception) { }
+        }
+
+        public static string Take()
+        {
+            try
+            {
+                string path = FilePath;
+                if (!File.Exists(path)) return null;
+                string s = File.ReadAllText(path, Encoding.UTF8).Trim();
+                File.Delete(path);
+                return s;
+            }
+            catch (Exception) { return null; }
+        }
+    }
+
+    // 取页面服务报告的版本号（/api/ping 现在带 version / date）
+    internal static class WebInfo
+    {
+        public static string Version()
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(ServiceControl.Program_Url + "/api/ping");
+                req.Proxy = null;
+                req.Timeout = 1200;
+                req.ReadWriteTimeout = 1200;
+                req.KeepAlive = false;
+                using (HttpWebResponse res = (HttpWebResponse)req.GetResponse())
+                using (StreamReader sr = new StreamReader(res.GetResponseStream(), Encoding.UTF8))
+                {
+                    string body = sr.ReadToEnd();
+                    int i = body.IndexOf("\"version\"", StringComparison.Ordinal);
+                    if (i < 0) return "";
+                    int colon = body.IndexOf(':', i);
+                    if (colon < 0) return "";
+                    int q1 = body.IndexOf('"', colon + 1);
+                    if (q1 < 0) return "";
+                    int q2 = body.IndexOf('"', q1 + 1);
+                    if (q2 < 0) return "";
+                    return body.Substring(q1 + 1, q2 - q1 - 1);
+                }
+            }
+            catch (Exception) { return ""; }
         }
     }
 
@@ -376,6 +507,19 @@ namespace QYingLocal
             catch (Exception) { }
             return false;
         }
+
+        public static bool IsWin11
+        {
+            get
+            {
+                try
+                {
+                    Version v = Environment.OSVersion.Version;
+                    return v.Major >= 10 && v.Build >= 22000;
+                }
+                catch (Exception) { return false; }
+            }
+        }
     }
 
     // 托盘菜单配色（v1.10）：深色 = 截图同款哑光墨色，浅色 = 暖白 + 品牌橙
@@ -480,7 +624,7 @@ namespace QYingLocal
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
-            int pad = (int)Math.Round(16.0 * _scale);
+            int pad = (int)Math.Round(19.0 * _scale);   // 与条目文字左缘对齐：菜单边距 5 + 条目左内边距 14
             int y = e.Item.Height / 2;
             int right = Math.Max(pad, e.Item.Width - pad);
             using (Pen pen = new Pen(_t.Line, 1f))
@@ -501,6 +645,373 @@ namespace QYingLocal
             p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             p.CloseFigure();
             return p;
+        }
+    }
+
+    // 「关于清影启动器」（v1.11）：自绘卡片窗口 —— Logo、启动器版本药丸、清影版本 / 运行模式 / 页面地址 /
+    // Python / 日志分块排版，页面地址和按钮可点；跟随系统深浅色、按 DPI 缩放、Win11 圆角（Win10 用 Region）。
+    internal sealed class AboutForm : Form
+    {
+        private const string LauncherVersion = "v1.3";
+        private const int LogicalW = 452;
+        private const int LogicalH = 456;
+
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        private readonly RuntimeInfo _rt;
+        private readonly string _appVer;
+        private readonly string _stateText;
+        private readonly Action _openPage;
+        private readonly Action _openLog;
+        private readonly QyMenuTheme _t;
+        private readonly bool _dark;
+        private readonly float _s;
+        private readonly Color _accent;
+        private readonly Color _accentSoft;
+        private readonly Color _accentHover;
+        private readonly Font _fTitle;
+        private readonly Font _fSub;
+        private readonly Font _fLabel;
+        private readonly Font _fValue;
+        private readonly Font _fMono;
+        private readonly Font _fNote;
+        private readonly Font _fBtn;
+        private readonly Font _fBtnBold;
+        private readonly Font _fPill;
+        private readonly Bitmap _logo;
+        private int _hover = -1;
+
+        public AboutForm(RuntimeInfo rt, string stateText, string appVersion, Action openPage, Action openLog)
+        {
+            _rt = rt;
+            _stateText = stateText ?? "";
+            _appVer = appVersion ?? "";
+            _openPage = openPage;
+            _openLog = openLog;
+
+            _dark = Theme.IsDark();
+            _t = QyMenuTheme.For(_dark);
+            _s = Math.Max(1f, Math.Min(3f, Dpi.CursorScale()));
+            _accent = _dark ? Color.FromArgb(255, 107, 61) : Color.FromArgb(255, 90, 42);
+            _accentSoft = Blend(_t.Bg, _accent, 0.16);
+            _accentHover = Blend(_accent, Color.White, 0.12);
+
+            _fTitle = MakeFont(17f, FontStyle.Bold);
+            _fSub = MakeFont(11.5f, FontStyle.Regular);
+            _fLabel = MakeFont(11.5f, FontStyle.Regular);
+            _fValue = MakeFont(12.5f, FontStyle.Regular);
+            _fMono = MakeMono(11f);
+            _fNote = MakeFont(11.5f, FontStyle.Regular);
+            _fBtn = MakeFont(12.5f, FontStyle.Regular);
+            _fBtnBold = MakeFont(12.5f, FontStyle.Bold);
+            _fPill = MakeFont(11f, FontStyle.Bold);
+            _logo = LoadLogo(Px(38));
+
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            ShowInTaskbar = false;
+            KeyPreview = true;
+            Text = "关于清影启动器";
+            BackColor = _t.Bg;
+            DoubleBuffered = true;
+            ClientSize = new Size(Px(LogicalW), Px(LogicalH));
+            Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Location = new Point(wa.X + (wa.Width - Width) / 2, wa.Y + (wa.Height - Height) / 2);
+        }
+
+        private int Px(float logical) { return (int)Math.Round(logical * _s); }
+        private Rectangle R(float x, float y, float w, float h) { return new Rectangle(Px(x), Px(y), Px(w), Px(h)); }
+
+        private Font MakeFont(float px, FontStyle style)
+        {
+            return new Font("Microsoft YaHei UI", px * _s, style, GraphicsUnit.Pixel);
+        }
+
+        private Font MakeMono(float px)
+        {
+            try { return new Font("Consolas", px * _s, FontStyle.Regular, GraphicsUnit.Pixel); }
+            catch (Exception) { return new Font("Courier New", px * _s, FontStyle.Regular, GraphicsUnit.Pixel); }
+        }
+
+        private static Bitmap LoadLogo(int size)
+        {
+            try
+            {
+                using (Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream("QYingLocal.app.ico"))
+                {
+                    if (st != null)
+                    {
+                        using (Icon ic = new Icon(st, new Size(size, size)))
+                        {
+                            return ic.ToBitmap();
+                        }
+                    }
+                }
+            }
+            catch (Exception) { }
+            try
+            {
+                using (Icon ic = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
+                {
+                    if (ic != null) return ic.ToBitmap();
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
+        private static Color Blend(Color a, Color b, double t)
+        {
+            return Color.FromArgb(
+                (int)Math.Round(a.R + (b.R - a.R) * t),
+                (int)Math.Round(a.G + (b.G - a.G) * t),
+                (int)Math.Round(a.B + (b.B - a.B) * t));
+        }
+
+        private Rectangle RClose { get { return R(LogicalW - 24 - 28, 20, 28, 28); } }
+        private Rectangle RCloseBtn { get { return R(150, 398, 64, 36); } }
+        private Rectangle RLog { get { return R(222, 398, 92, 36); } }
+        private Rectangle ROpen { get { return R(324, 398, 104, 36); } }
+        private Rectangle RLink { get { return R(100, 158, 220, 26); } }
+
+        private int HitTest(Point p)
+        {
+            if (RClose.Contains(p)) return 0;
+            if (ROpen.Contains(p)) return 1;
+            if (RLog.Contains(p)) return 2;
+            if (RCloseBtn.Contains(p)) return 3;
+            if (RLink.Contains(p)) return 4;
+            return -1;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (SolidBrush bg = new SolidBrush(_t.Bg)) g.FillRectangle(bg, ClientRectangle);
+
+            // 头部：Logo + 标题 + 版本药丸 + 副标题
+            if (_logo != null) g.DrawImage(_logo, R(24, 23, 38, 38));
+            TextRenderer.DrawText(g, "清影启动器", _fTitle, R(74, 21, 220, 28), _t.Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            int titleW = TextRenderer.MeasureText(g, "清影启动器", _fTitle, new Size(1000, 100), TextFormatFlags.NoPadding).Width;
+            Size pillTxt = TextRenderer.MeasureText(g, LauncherVersion, _fPill, new Size(200, 100), TextFormatFlags.NoPadding);
+            Rectangle pill = new Rectangle(Px(74) + titleW + Px(8), Px(26), pillTxt.Width + Px(14), Px(21));
+            using (GraphicsPath p = QyMenuRenderer.Rounded(pill, Px(10)))
+            using (SolidBrush b = new SolidBrush(_accentSoft))
+            {
+                g.FillPath(b, p);
+            }
+            TextRenderer.DrawText(g, LauncherVersion, _fPill, pill, _accent,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            TextRenderer.DrawText(g, "清影本地工具 · 托盘守护", _fSub, R(74, 48, 260, 20), _t.SubText,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+
+            // 关闭按钮
+            Rectangle rc = RClose;
+            if (_hover == 0)
+            {
+                using (GraphicsPath p = QyMenuRenderer.Rounded(rc, Px(8)))
+                using (SolidBrush b = new SolidBrush(_t.Hover))
+                {
+                    g.FillPath(b, p);
+                }
+            }
+            using (Pen pen = new Pen(_hover == 0 ? _t.Text : _t.SubText, Math.Max(1.2f, 1.6f * _s)))
+            {
+                int m = Px(9);
+                g.DrawLine(pen, rc.Left + m, rc.Top + m, rc.Right - m, rc.Bottom - m);
+                g.DrawLine(pen, rc.Right - m, rc.Top + m, rc.Left + m, rc.Bottom - m);
+            }
+
+            // 分隔线
+            using (Pen line = new Pen(_t.Line, 1f))
+            {
+                g.DrawLine(line, Px(24), Px(84), Px(LogicalW - 24), Px(84));
+                g.DrawLine(line, Px(24), Px(298), Px(LogicalW - 24), Px(298));
+            }
+
+            // 信息块
+            string ver = string.IsNullOrEmpty(_appVer) ? ("未检测到（" + _stateText + "）") : ("v" + _appVer + " · " + _stateText);
+            DrawRow(g, "清影版本", ver, 98, 26, _fValue, _t.Text, false, false);
+            DrawRow(g, "运行模式", _rt.ModeName, 128, 26, _fValue, _t.Text, false, false);
+            DrawRow(g, "页面地址", "http://127.0.0.1:8070", 158, 26, _fValue, _accent, false, _hover == 4);
+            DrawRow(g, "Python", _rt.PythonPath, 190, 46, _fMono, _t.Text, true, false);
+            DrawRow(g, "日志", LauncherLog.PathName, 240, 46, _fMono, _t.Text, true, false);
+
+            // 说明
+            DrawNote(g, "托盘菜单：打开清影 · 浏览器扩展 · 重启 · 停止并退出 · 查看日志", 308);
+            DrawNote(g, "快捷链接：qingying://ext 直达扩展页 · qingying://open 打开主页", 328);
+            DrawNote(g, "再次双击 QYingLocal.exe 会直接打开页面，不会重复启动。", 348);
+
+            // 底部按钮
+            DrawButton(g, RCloseBtn, "关闭", _hover == 3, 0);
+            DrawButton(g, RLog, "查看日志", _hover == 2, 1);
+            DrawButton(g, ROpen, "打开清影", _hover == 1, 2);
+        }
+
+        private void DrawRow(Graphics g, string label, string value, float y, float h, Font f, Color color, bool wrap, bool underline)
+        {
+            Rectangle lr = R(24, y, 68, h);
+            Rectangle vr = R(100, y, 328, h);
+            TextFormatFlags lf = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
+            TextRenderer.DrawText(g, label, _fLabel, lr, _t.SubText, lf);
+            TextFormatFlags vf;
+            if (wrap)
+            {
+                vf = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding;
+                vr = new Rectangle(vr.X, vr.Y + Px(2), vr.Width, vr.Height - Px(2));
+            }
+            else
+            {
+                vf = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
+            }
+            TextRenderer.DrawText(g, value ?? "", f, vr, color, vf);
+            if (underline)
+            {
+                Size sz = TextRenderer.MeasureText(g, value ?? "", f, new Size(vr.Width, vr.Height), TextFormatFlags.NoPadding);
+                using (Pen pen = new Pen(color, 1f))
+                {
+                    int yy = vr.Top + (vr.Height - sz.Height) / 2 + sz.Height - Px(2);
+                    g.DrawLine(pen, vr.Left, yy, vr.Left + Math.Min(sz.Width, vr.Width), yy);
+                }
+            }
+        }
+
+        private void DrawNote(Graphics g, string text, float y)
+        {
+            Rectangle r = R(24, y, LogicalW - 48, 20);
+            TextRenderer.DrawText(g, text, _fNote, r, _t.SubText,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+        }
+
+        private void DrawButton(Graphics g, Rectangle r, string text, bool hover, int kind)
+        {
+            int rad = Px(10);
+            if (kind == 2)
+            {
+                using (GraphicsPath p = QyMenuRenderer.Rounded(r, rad))
+                using (SolidBrush b = new SolidBrush(hover ? _accentHover : _accent))
+                {
+                    g.FillPath(b, p);
+                }
+                TextRenderer.DrawText(g, text, _fBtnBold, r, Color.White,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+                return;
+            }
+            if (hover)
+            {
+                using (GraphicsPath p = QyMenuRenderer.Rounded(r, rad))
+                using (SolidBrush b = new SolidBrush(_t.Hover))
+                {
+                    g.FillPath(b, p);
+                }
+            }
+            if (kind == 1)
+            {
+                Rectangle rr = r;
+                rr.Inflate(-1, -1);
+                using (GraphicsPath p = QyMenuRenderer.Rounded(rr, rad))
+                using (Pen pen = new Pen(_t.Line, 1f))
+                {
+                    g.DrawPath(pen, p);
+                }
+            }
+            TextRenderer.DrawText(g, text, _fBtn, r, kind == 0 ? (hover ? _t.Text : _t.SubText) : _t.Text,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int h = HitTest(e.Location);
+            if (h != _hover)
+            {
+                _hover = h;
+                Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
+                Invalidate();
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            if (_hover != -1)
+            {
+                _hover = -1;
+                Invalidate();
+            }
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                int h = HitTest(e.Location);
+                if (h == 0 || h == 3) { Close(); return; }
+                if (h == 1) { Close(); if (_openPage != null) _openPage(); return; }
+                if (h == 2) { if (_openLog != null) _openLog(); return; }
+                if (h == 4) { if (_openPage != null) _openPage(); return; }
+                if (e.Y < Px(80))
+                {
+                    ReleaseCapture();
+                    SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);
+                    return;
+                }
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape || e.KeyCode == Keys.Enter)
+            {
+                Close();
+                e.Handled = true;
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            try { Activate(); Focus(); } catch (Exception) { }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                // 实测 DWM 圆角对无边框 Form 不生效（角落仍是直角），统一用 Region 圆角，半径 14×scale
+                using (GraphicsPath p = QyMenuRenderer.Rounded(new Rectangle(0, 0, Width, Height), Px(14)))
+                {
+                    Region = new Region(p);
+                }
+            }
+            catch (Exception) { }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                try { if (_logo != null) _logo.Dispose(); } catch (Exception) { }
+                try { _fTitle.Dispose(); } catch (Exception) { }
+                try { _fSub.Dispose(); } catch (Exception) { }
+                try { _fLabel.Dispose(); } catch (Exception) { }
+                try { _fValue.Dispose(); } catch (Exception) { }
+                try { _fMono.Dispose(); } catch (Exception) { }
+                try { _fNote.Dispose(); } catch (Exception) { }
+                try { _fBtn.Dispose(); } catch (Exception) { }
+                try { _fBtnBold.Dispose(); } catch (Exception) { }
+                try { _fPill.Dispose(); } catch (Exception) { }
+            }
+            base.Dispose(disposing);
         }
     }
 
@@ -544,13 +1055,15 @@ namespace QYingLocal
         private bool _balloonShown;
         private bool _disposed;
         private volatile bool _stopRequested;
+        private string _pendingHash = "";
 
-        public TrayContext(RuntimeInfo rt, bool noBrowser, EventWaitHandle openEvt, EventWaitHandle stopEvt)
+        public TrayContext(RuntimeInfo rt, bool noBrowser, EventWaitHandle openEvt, EventWaitHandle stopEvt, string initialHash)
         {
             _rt = rt;
             _noBrowser = noBrowser;
             _openEvt = openEvt;
             _stopEvt = stopEvt;
+            _pendingHash = initialHash ?? "";
 
             LauncherLog.Write("========== QYingLocal 启动 ==========");
             LauncherLog.Write("模式: " + rt.ModeName + " | Python: " + rt.PythonPath);
@@ -700,15 +1213,15 @@ namespace QYingLocal
             _menu.Font = _fontItem;
             int img = (int)Math.Round(16.0 * s);
             _menu.ImageScalingSize = new Size(img, img);
-            int edge = (int)Math.Round(6.0 * s);
-            int gap = (int)Math.Round(6.0 * s);
+            int edge = (int)Math.Round(5.0 * s);
+            int gap = (int)Math.Round(5.0 * s);
             _menu.Padding = new Padding(edge, gap, edge, gap);
 
-            int padH = (int)Math.Round(16.0 * s);
-            int padV = (int)Math.Round(9.0 * s);
+            int padH = (int)Math.Round(14.0 * s);
+            int padV = (int)Math.Round(6.5 * s);
             int padStatusV = (int)Math.Round(2.0 * s);
             int itemGap = (int)Math.Round(1.0 * s);
-            int sepGap = (int)Math.Round(6.0 * s);
+            int sepGap = (int)Math.Round(5.0 * s);
             foreach (ToolStripItem it in _menu.Items)
             {
                 ToolStripMenuItem mi = it as ToolStripMenuItem;
@@ -1039,6 +1552,9 @@ namespace QYingLocal
 
         private void OpenOrStart()
         {
+            // 其它实例（第二个 exe / qingying:// 链接）触发的打开请求：先看有没有带 hash 的
+            string hash = LinkRequest.Take();
+            if (!string.IsNullOrEmpty(hash)) _pendingHash = hash;
             if (_state == "running")
             {
                 OpenBrowserNow();
@@ -1104,7 +1620,9 @@ namespace QYingLocal
 
         private void OpenBrowserNow()
         {
-            OpenUrl(Url, "打开清影");
+            string hash = _pendingHash;
+            _pendingHash = "";
+            OpenUrl(Url + hash, "打开清影");
         }
 
         private void OpenExtPage()
@@ -1162,16 +1680,19 @@ namespace QYingLocal
 
         private void ShowAbout()
         {
-            string info = "QYingLocal · 清影本地启动器 v1.2\n\n" +
-                          "运行模式：" + _rt.ModeName + "\n" +
-                          "页面地址：" + Url + "\n" +
-                          "Python：" + _rt.PythonPath + "\n" +
-                          "日志：" + LauncherLog.PathName + "\n\n" +
-                          "托盘菜单：打开清影 / 浏览器扩展 / 重启 / 停止并退出 / 查看日志\n" +
-                          "高分屏（125% / 150% / 200% 缩放）下托盘菜单按真实像素绘制，不会发虚。\n" +
-                          "托盘菜单跟随 Windows 深色 / 浅色自动切换（圆角、哑光墨色 / 暖白橙）。\n" +
-                          "再次双击 QYingLocal.exe 会直接打开页面，不会重复启动。";
-            MessageBox.Show(_ui, info, "关于清影启动器", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            string state = "已停止";
+            if (_state == "running") state = "运行中";
+            else if (_state == "starting") state = "正在启动";
+            else if (_state == "restarting") state = "正在重启";
+            else if (_state == "stopping") state = "正在停止";
+            string appVer = WebInfo.Version();
+            // 关于窗口打开期间由它自己读时钟主题，和托盘菜单各自按当时的系统深浅色
+            using (AboutForm f = new AboutForm(_rt, state, appVer,
+                delegate { OpenUrl(Url, "打开清影"); },
+                delegate { OpenLog(); }))
+            {
+                f.ShowDialog(_ui);
+            }
         }
 
         protected override void Dispose(bool disposing)

@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.10"
+VERSION = "1.11"
 VERSION_DATE = "2026-12-29"
 
 # 开发热重载：只有 qingying_dev.py 启动时才会设置 QINGYING_DEV=1，发布包/普通启动不受影响
@@ -145,7 +145,7 @@ def dev_reload_js():
 
 @app.get("/api/ping")
 def ping():
-    return jsonify(ok=True)
+    return jsonify(ok=True, version=VERSION, date=VERSION_DATE)
 
 
 def first_url(text: str):
@@ -2350,14 +2350,153 @@ def _ext_status():
     }
 
 
-def _ext_open_url(exe, url):
+_WIN32_API = None
+
+
+def _win32_api():
+    """惰性声明 user32 / kernel32 的原型（不设 argtypes 时 64 位句柄会被截断成 32 位）。"""
+    global _WIN32_API
+    if _WIN32_API is not None:
+        return _WIN32_API
+    import ctypes
+    from ctypes import wintypes
+    u32 = ctypes.windll.user32
+    k32 = ctypes.windll.kernel32
+    u32.IsWindowVisible.argtypes = [wintypes.HWND]
+    u32.IsWindowVisible.restype = wintypes.BOOL
+    u32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    u32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    u32.GetForegroundWindow.argtypes = []
+    u32.GetForegroundWindow.restype = wintypes.HWND
+    u32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    u32.SetForegroundWindow.restype = wintypes.BOOL
+    u32.BringWindowToTop.argtypes = [wintypes.HWND]
+    u32.BringWindowToTop.restype = wintypes.BOOL
+    u32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    u32.ShowWindow.restype = wintypes.BOOL
+    u32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    u32.AttachThreadInput.restype = wintypes.BOOL
+    u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    u32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    u32.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ctypes.c_void_p]
+    k32.GetCurrentThreadId.restype = wintypes.DWORD
+    _WIN32_API = {"u32": u32, "k32": k32, "wintypes": wintypes}
+    return _WIN32_API
+
+
+def _win_browser_windows():
+    """当前可见、有标题的浏览器顶层窗口句柄集合（Edge / Chrome 的窗口类都是 Chrome_WidgetWin_1）。"""
+    res = set()
     try:
-        kwargs = {}
-        if os.name == "nt":
-            kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW，不闪黑窗
-        subprocess.Popen([exe, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
+        import ctypes
+        api = _win32_api()
+        u32 = api["u32"]
+        from ctypes import wintypes
+        proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def cb(h, _):
+            try:
+                if u32.IsWindowVisible(h):
+                    cls = ctypes.create_unicode_buffer(128)
+                    u32.GetClassNameW(h, cls, 128)
+                    if cls.value == "Chrome_WidgetWin_1":
+                        title = ctypes.create_unicode_buffer(256)
+                        u32.GetWindowTextW(h, title, 256)
+                        if title.value:
+                            res.add(int(h))
+            except Exception:
+                pass
+            return True
+
+        u32.EnumWindows(proc(cb), 0)
+    except Exception:
+        pass
+    return res
+
+
+def _win_to_foreground(hwnd):
+    """确认 hwnd 是前台窗口；不是就试着拉一次，再复核。返回最终是否前台。"""
+    try:
+        api = _win32_api()
+        u32, k32 = api["u32"], api["k32"]
+        if int(u32.GetForegroundWindow() or 0) == int(hwnd):
+            return True
+        cur = k32.GetCurrentThreadId()
+        tgt = u32.GetWindowThreadProcessId(hwnd, None)
+        u32.AttachThreadInput(cur, tgt, True)
+        u32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        u32.SetForegroundWindow(hwnd)
+        u32.BringWindowToTop(hwnd)
+        u32.AttachThreadInput(cur, tgt, False)
+        time.sleep(0.3)
+        return int(u32.GetForegroundWindow() or 0) == int(hwnd)
+    except Exception:
+        return False
+
+
+def _win_key(vk):
+    u32 = _win32_api()["u32"]
+    u32.keybd_event(vk, 0, 0, None)
+    time.sleep(0.02)
+    u32.keybd_event(vk, 0, 2, None)
+    time.sleep(0.02)
+
+
+def _win_type_ascii(text):
+    u32 = _win32_api()["u32"]
+    for ch in text:
+        code = ord(ch)
+        if code > 127:
+            continue
+        u32.keybd_event(0, code, 4, None)  # KEYEVENTF_UNICODE
+        time.sleep(0.012)
+        u32.keybd_event(0, code, 6, None)  # KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+        time.sleep(0.012)
+
+
+def _ext_open_url(exe, url):
+    """启动浏览器并让它打开内部页面（edge://extensions/ 之类）。
+
+    实测 Edge 159：已有实例在跑时，命令行里的 edge:// 地址会被丢掉，只弹一个「新建标签页」
+    （用户反馈的截图就是这样）。所以 Windows 上改为：启动浏览器的空白新窗口 → 确认新窗口
+    在前台 → 模拟 Ctrl+L、输入地址、回车。任何一步对不上（没等到新窗口 / 没到前台）就放弃
+    按键并返回失败，绝不往别的窗口里盲打；失败时前端会提示用户手动在地址栏打开。
+    """
+    kwargs = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW，不闪黑窗
+    try:
+        if os.name != "nt":
+            subprocess.Popen([exe, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True, ""
+        before = _win_browser_windows()
+        subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
+        hwnd = 0
+        t0 = time.time()
+        while time.time() - t0 < 8.0:
+            time.sleep(0.12)
+            fresh = [h for h in _win_browser_windows() if h not in before]
+            if fresh:
+                hwnd = fresh[0]
+                break
+        if not hwnd:
+            return False, "浏览器起来了，但没等到新窗口，请手动在地址栏打开 " + url
+        time.sleep(0.55)  # 等新窗口把地址栏渲染出来
+        if not _win_to_foreground(hwnd):
+            return False, "浏览器窗口没有到前台，已放弃自动输入，请手动在地址栏打开 " + url
+        u32 = _win32_api()["u32"]
+        u32.keybd_event(0x11, 0, 0, None)  # Ctrl
+        time.sleep(0.02)
+        _win_key(0x4C)                     # L
+        u32.keybd_event(0x11, 0, 2, None)
+        time.sleep(0.32)
+        _win_type_ascii(url)
+        time.sleep(0.32)
+        _win_key(0x0D)                     # Enter
         return True, ""
     except OSError as e:
+        return False, "打开浏览器失败：%s" % str(e)[:100]
+    except Exception as e:
         return False, "打开浏览器失败：%s" % str(e)[:100]
 
 

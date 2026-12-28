@@ -421,19 +421,26 @@
   .ext-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:11px}
   .ext-actions .stat-msg{flex:1 1 100%;min-width:0;margin:0}
   .ext-mask{z-index:72}
-  .ext-sheet{width:min(480px,100%);max-height:86vh;overflow:auto}
+  .ext-sheet{width:min(448px,100%);max-height:86vh;overflow:auto;padding:22px 22px 18px}
   .ext-sheet h4{padding-right:8px}
-  .ext-sheet .ext-lead{font-size:12.5px;line-height:1.65;color:var(--ink-2);margin:8px 0 0}
+  .ext-sheet .ext-lead{font-size:12.5px;line-height:1.65;color:var(--ink-2);margin:6px 0 0}
   .ext-sheet .ext-lead b{color:var(--ink);font-weight:650}
-  .ext-nlist{margin-top:12px}
-  .ext-steps{margin:12px 0 0;padding:0 0 0 20px;display:flex;flex-direction:column;gap:7px}
-  .ext-steps li{font-size:13px;line-height:1.65;color:var(--ink-2)}
-  .ext-steps li::marker{color:var(--accent);font-weight:700}
-  .ext-steps b{color:var(--ink);font-weight:650}
+  .ext-nlist{margin:12px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:7px}
+  .ext-nlist li{font-size:12.5px;line-height:1.62;color:var(--ink-2)}
+  .ext-nlist li b{color:var(--ink);font-weight:650}
+  /* 两步向导：用自绘序号块代替 <ol> 默认标记，避免序号和文字挤在一起 */
+  .ext-steps{margin:14px 0 0;display:flex;flex-direction:column;gap:12px}
+  .ext-step{display:flex;gap:11px;align-items:flex-start}
+  .ext-n{flex:none;width:20px;height:20px;margin-top:1px;border-radius:7px;background:var(--accent-soft);color:var(--accent);font-size:11.5px;font-weight:750;display:inline-flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+  .ext-st{flex:1;min-width:0}
+  .ext-st b{display:block;font-size:13px;font-weight:650;color:var(--ink);line-height:1.5}
+  .ext-st span{display:block;margin-top:2px;font-size:12px;line-height:1.65;color:var(--muted)}
+  .ext-st kbd{margin:0 1px;vertical-align:1px}
+  .ext-steps-hint{margin:12px 0 0;font-size:11.5px;line-height:1.6;color:var(--faint)}
   .ext-path{margin-top:12px;display:flex;align-items:center;gap:8px;padding:9px 11px;border:1px solid var(--line-2);border-radius:11px;background:var(--soft)}
   .ext-path code{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.5;color:var(--ink-2);overflow-wrap:anywhere;user-select:all}
-  .ext-sheet .confirm-ic{width:46px;height:46px;border-radius:15px;padding:0;background:none;display:flex;align-items:center;justify-content:center;margin-bottom:14px}
-  .ext-sheet .confirm-ic .mark{width:46px;height:46px;border-radius:15px}
+  .ext-sheet .confirm-ic{width:44px;height:44px;border-radius:15px;padding:0;background:none;display:flex;align-items:center;justify-content:center;margin-bottom:12px}
+  .ext-sheet .confirm-ic .mark{width:44px;height:44px;border-radius:14px}
   .ext-wait{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-right:auto}
   .ext-wait i{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:extpulse 1.2s ease-in-out infinite}
   @keyframes extpulse{50%{opacity:.25;transform:scale(.8)}}
@@ -514,7 +521,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.10</span>本地去水印解析 · 2026-12-29</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.11</span>本地去水印解析 · 2026-12-29</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -529,6 +536,13 @@
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.11</b><span>2026-12-29</span></div><ul>
+        <li>修复「打开扩展页」只弹出新建标签页：新版 Edge 在已有实例时会忽略命令行里的 edge:// 地址，改为打开新窗口后在地址栏输入并回车（先确认前台窗口是我们的，不会往别的窗口盲打；失败就提示手动打开）</li>
+        <li>安装 / 卸载向导弹窗重排：步骤改成自绘序号块 + 标题 / 说明两层，按钮收进底栏，行距与字号统一</li>
+        <li>托盘菜单收紧行高与左右留白，分隔线与文字左缘对齐（QYingLocal.exe v1.3）</li>
+        <li>「关于启动器」改成正式窗口（QYingLocal.exe v1.3）：Logo、启动器版本、清影版本、运行模式、页面地址（可点击）、Python 与日志路径、快捷链接提示，底部 打开清影 / 查看日志 / 关闭；跟随系统深浅色与 DPI；窗口圆角、可拖动</li>
+        <li>新增 qingying:// 链接（自动注册到当前用户，不需要管理员）：qingying://open 打开主页、qingying://ext 直达「浏览器扩展」、qingying://cookie 直达「登录态」；未运行时也会先拉起清影再打开</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.10</b><span>2026-12-29</span></div><ul>
         <li>托盘菜单换新风格（QYingLocal.exe v1.2）：深色 = 哑光墨色（#202126 底、#F2F2F4 文字、#34363E 圆角悬停胶囊、内缩细线分隔），浅色 = 暖白 #FCFBF8 + 品牌橙悬停；窗口圆角用 Windows 11 原生圆角（Win10 退回圆角裁剪），行距更宽松</li>
         <li>托盘菜单跟随 Windows「应用深浅色」自动切换：每次弹出前读取系统设置，系统切到浅色 / 深色后下一次右键立即生效，不用重启启动器</li>
@@ -636,7 +650,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新</div>
-        <div class="maint-sub" id="verSub">当前 v1.10 · 2026-12-29</div>
+        <div class="maint-sub" id="verSub">当前 v1.11 · 2026-12-29</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><span class="stat-msg" id="updMsg"></span></div>
       </div>
       <div class="maint-card">
@@ -2004,18 +2018,20 @@
       </div>`;
   }
   function extHtmlInstallSteps(b, r){
-    const where = b.key === 'edge' ? '页面左侧栏底部' : '页面右上角';
+    const where = b.key === 'edge' ? '扩展页左侧栏底部' : '扩展页右上角';
     return `<div class="confirm-ic"><span class="mark"></span></div>
       <h4>在 ${esc(extShort(b))} 里完成最后两步</h4>
-      <ol class="ext-steps">
-        <li>切到刚打开的「扩展」页，打开<b>开发人员模式</b>开关（${where}）</li>
-        <li>点<b>加载解压缩的扩展</b>，在弹出的选择框顶部地址栏按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴路径（已复制），回车选中文件夹</li>
-      </ol>
-      <div class="ext-path"><code>${esc(r.path || '')}</code><button class="mini-btn" type="button" data-ext-copy>再复制一次</button></div>
-      <p class="ext-lead">装好后这里会自动变成「装好了」，不用手动刷新。没看到扩展页？<button class="link-btn" type="button" data-ext-reopen="${esc(b.key)}">重新打开扩展页</button></p>
+      <p class="ext-lead">已打开扩展页，并把扩展文件夹复制到剪贴板。</p>
+      <div class="ext-steps">
+        <div class="ext-step"><span class="ext-n">1</span><div class="ext-st"><b>打开「开发人员模式」</b><span>${where}</span></div></div>
+        <div class="ext-step"><span class="ext-n">2</span><div class="ext-st"><b>点「加载解压缩的扩展」</b><span>在弹窗地址栏按 <kbd>Ctrl</kbd><kbd>V</kbd> 粘贴路径，回车选中文件夹</span></div></div>
+      </div>
+      <div class="ext-path"><code>${esc(r.path || '')}</code><button class="mini-btn" type="button" data-ext-copy>复制路径</button></div>
+      <p class="ext-steps-hint">装好后这里会自动提示，不用刷新。</p>
       <div class="confirm-actions">
         <span class="ext-wait"><i></i>等待你在浏览器里确认…</span>
-        <button class="btn btn-sub" type="button" data-ext-cancel>先关掉</button>
+        <button class="mini-btn" type="button" data-ext-reopen="${esc(b.key)}">重新打开扩展页</button>
+        <button class="btn btn-sub" type="button" data-ext-cancel>收起</button>
       </div>`;
   }
   function extHtmlAskUninstall(b){
@@ -2030,15 +2046,16 @@
   }
   function extHtmlUninstallSteps(b){
     return `<div class="confirm-ic"><span class="mark"></span></div>
-      <h4>在 ${esc(extShort(b))} 里点「删除」</h4>
-      <ol class="ext-steps">
-        <li>切到刚打开的扩展详情页（没看到？<button class="link-btn" type="button" data-ext-reopen="${esc(b.key)}">重新打开</button>）</li>
-        <li>点<b>删除</b> / <b>移除</b> 并确认</li>
-      </ol>
-      <p class="ext-lead">卸载完成后这里会自动提示，不用手动刷新。</p>
+      <h4>在 ${esc(extShort(b))} 里移除扩展</h4>
+      <p class="ext-lead">已打开「清影 Cookie 助手」的扩展详情页。</p>
+      <div class="ext-steps">
+        <div class="ext-step"><span class="ext-n">1</span><div class="ext-st"><b>点「删除」并确认</b><span>在详情页操作，或卡片上的 ⋮ → 移除</span></div></div>
+        <div class="ext-step"><span class="ext-n">2</span><div class="ext-st"><b>回到这里</b><span>检测到已卸载会自动提示</span></div></div>
+      </div>
       <div class="confirm-actions">
         <span class="ext-wait"><i></i>等待你在浏览器里确认…</span>
-        <button class="btn btn-sub" type="button" data-ext-cancel>先关掉</button>
+        <button class="mini-btn" type="button" data-ext-reopen="${esc(b.key)}">重新打开详情页</button>
+        <button class="btn btn-sub" type="button" data-ext-cancel>收起</button>
       </div>`;
   }
   function extHtmlDone(mode, b, name){
