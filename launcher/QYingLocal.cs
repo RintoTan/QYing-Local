@@ -2,10 +2,11 @@
 // 定位：零依赖便携启动器 —— 双击拉起清影（8051 解析 + 8070 页面），打开浏览器；
 //       无黑窗，常驻托盘，可打开 / 重启 / 停止并退出 / 查看日志。
 // 编译：launcher\build.ps1（.NET Framework 4.8 自带 csc.exe，C# 5 语法）
-// 用法：QYingLocal.exe [--no-browser] [--open] [--stop]
+// 用法：QYingLocal.exe [--no-browser] [--open] [--stop] [--apply-patch <stage目录>]
 //   --no-browser  启动但不自动打开浏览器
 //   --open        通知已运行的实例打开页面（再次双击默认行为）
 //   --stop        通知已运行的实例停止清影并退出（它会自己关掉服务）
+//   --apply-patch 停掉服务后应用 update\stage 里的补丁并重新拉起（无托盘模式，供升级脚本兜底）
 
 using System;
 using System.Collections.Generic;
@@ -29,12 +30,36 @@ namespace QYingLocal
         private const string MutexName = "Local\\QYingLocal_SingleInstance";
         private const string OpenEventName = "Local\\QYingLocal_Open";
         private const string StopEventName = "Local\\QYingLocal_Stop";
+        private const string UpdateEventName = "Local\\QYingLocal_Update";
         private const string Url = "http://127.0.0.1:8070";
 
         [STAThread]
         private static int Main(string[] args)
         {
             Dpi.Enable();
+            // v1.6：命令行入口 —— 停掉服务后在无托盘状态下应用补丁并重新拉起
+            string applyArg = ArgValue(args, "--apply-patch");
+            if (applyArg != null)
+            {
+                string bd0 = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+                RuntimeInfo rtx = RuntimeInfo.Detect(bd0);
+                if (rtx == null) return 2;
+                LauncherLog.Init(bd0);
+                LauncherLog.Write("命令行更新：应用 " + applyArg);
+                ServiceControl.StopAll(rtx);
+                bool okA = PatchApplier.Apply(bd0, applyArg, null);
+                if (okA)
+                {
+                    try
+                    {
+                        ProcessStartInfo psiA = new ProcessStartInfo(Path.Combine(bd0, "QYingLocal.exe"), "--no-browser");
+                        psiA.WorkingDirectory = bd0;
+                        Process.Start(psiA);
+                    }
+                    catch (Exception ex) { LauncherLog.Write("更新后拉起启动器失败: " + ex.Message); }
+                }
+                return okA ? 0 : 1;
+            }
             bool noBrowser = HasArg(args, "--no-browser");
             bool stopOnly = HasArg(args, "--stop");
 
@@ -83,13 +108,23 @@ namespace QYingLocal
 
                 using (EventWaitHandle openEvt = new EventWaitHandle(false, EventResetMode.AutoReset, OpenEventName))
                 using (EventWaitHandle stopEvt = new EventWaitHandle(false, EventResetMode.AutoReset, StopEventName))
+                using (EventWaitHandle updateEvt = new EventWaitHandle(false, EventResetMode.AutoReset, UpdateEventName))
                 {
-                    TrayContext ctx = new TrayContext(rt, noBrowser, openEvt, stopEvt);
+                    TrayContext ctx = new TrayContext(rt, noBrowser, openEvt, stopEvt, updateEvt);
                     Application.Run(ctx);
                 }
                 GC.KeepAlive(mutex);
             }
             return 0;
+        }
+
+        private static string ArgValue(string[] args, string name)
+        {
+            for (int i = 0; i + 1 < args.Length; i++)
+            {
+                if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase)) return args[i + 1];
+            }
+            return null;
         }
 
         private static bool HasArg(string[] args, string name)
@@ -395,6 +430,135 @@ namespace QYingLocal
         }
     }
 
+    /// <summary>v1.6：应用增量补丁 —— 备份旧文件 → 逐个覆盖 → 失败按备份回滚。只动白名单里的源码/前端/扩展文件。</summary>
+    internal static class PatchApplier
+    {
+        private static readonly string[] AllowDirs = { "static/", "extension/", "tools/", "vendor-media-parser/" };
+        private static readonly string[] AllowFiles = { "qingying_web.py", "qingying_run.py", "使用说明.txt", "start.bat", "stop.bat" };
+        private static readonly string[] DenyParts = { "vendor-media-parser/data/", "vendor-media-parser/logs/", "vendor-media-parser/.env", "vendor-media-parser/cookies.txt", "__pycache__/", ".env" };
+
+        private static bool IsAllowed(string rel)
+        {
+            rel = rel.Replace('\\', '/');
+            if (rel.Length == 0 || rel.StartsWith("/")) return false;
+            foreach (string seg in rel.Split('/')) { if (seg == ".." || seg == ".") return false; }
+            if (string.Equals(rel, "QYingLocal.exe", StringComparison.OrdinalIgnoreCase)) return true;
+            bool okFile = false;
+            foreach (string f in AllowFiles) { if (string.Equals(rel, f, StringComparison.OrdinalIgnoreCase)) { okFile = true; break; } }
+            if (!okFile)
+            {
+                bool okDir = false;
+                foreach (string dir in AllowDirs) { if (rel.StartsWith(dir, StringComparison.OrdinalIgnoreCase)) { okDir = true; break; } }
+                if (!okDir) return false;
+            }
+            string low = rel.ToLowerInvariant();
+            foreach (string bad in DenyParts) { if (low.IndexOf(bad, StringComparison.OrdinalIgnoreCase) >= 0) return false; }
+            return true;
+        }
+
+        private static void TryDelete(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
+        }
+
+        public static bool Apply(string baseDir, string stageDir, Action<string> log)
+        {
+            if (log == null) log = LauncherLog.Write;
+            string baseFull = Path.GetFullPath(baseDir).TrimEnd('\\') + "\\";
+            string stageFull = Path.GetFullPath(stageDir).TrimEnd('\\') + "\\";
+            if (!Directory.Exists(stageDir)) { log("更新包目录不存在: " + stageDir); return false; }
+
+            List<string> files = new List<string>();
+            string pend = Path.Combine(baseDir, @"update\pending.txt");
+            if (File.Exists(pend))
+            {
+                foreach (string line in File.ReadAllLines(pend, Encoding.UTF8))
+                {
+                    if (line.StartsWith("file="))
+                    {
+                        string rel = line.Substring(5).Trim();
+                        if (rel.Length > 0) files.Add(rel.Replace('/', '\\'));
+                    }
+                }
+            }
+            if (files.Count == 0)
+            {
+                foreach (string f in Directory.GetFiles(stageDir, "*", SearchOption.AllDirectories))
+                {
+                    string rel = f.Substring(stageFull.Length);
+                    if (string.Equals(rel, "patch.json", StringComparison.OrdinalIgnoreCase)) continue;
+                    files.Add(rel);
+                }
+            }
+            if (files.Count == 0) { log("更新清单为空"); return false; }
+
+            string backupDir = Path.Combine(baseDir, @"update\backup");
+            List<string> done = new List<string>();
+            try
+            {
+                if (Directory.Exists(backupDir)) Directory.Delete(backupDir, true);
+                Directory.CreateDirectory(backupDir);
+                // 先整体校验路径，避免写了一半才发现越界
+                foreach (string rel in files)
+                {
+                    string src = Path.GetFullPath(Path.Combine(stageDir, rel));
+                    string dst = Path.GetFullPath(Path.Combine(baseDir, rel));
+                    if (!src.StartsWith(stageFull, StringComparison.OrdinalIgnoreCase) ||
+                        !dst.StartsWith(baseFull, StringComparison.OrdinalIgnoreCase))
+                        throw new Exception("路径越界: " + rel);
+                    if (!IsAllowed(rel)) throw new Exception("补丁包含不允许的路径: " + rel);
+                    if (!File.Exists(src)) throw new Exception("补丁缺少文件: " + rel);
+                }
+                // 1) 备份将被覆盖的旧文件
+                foreach (string rel in files)
+                {
+                    string dst = Path.Combine(baseDir, rel);
+                    if (File.Exists(dst))
+                    {
+                        string bak = Path.Combine(backupDir, rel);
+                        Directory.CreateDirectory(Path.GetDirectoryName(bak));
+                        File.Copy(dst, bak, true);
+                    }
+                }
+                // 2) 覆盖（v1.6 第一版不替换正在运行的 QYingLocal.exe，启动器更新走完整包）
+                int copied = 0, skippedExe = 0;
+                foreach (string rel in files)
+                {
+                    if (string.Equals(rel, "QYingLocal.exe", StringComparison.OrdinalIgnoreCase)) { skippedExe++; continue; }
+                    string src = Path.Combine(stageDir, rel);
+                    string dst = Path.Combine(baseDir, rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                    File.Copy(src, dst, true);
+                    done.Add(rel);
+                    copied++;
+                }
+                log("补丁已应用：覆盖 " + copied + " 个文件" + (skippedExe > 0 ? "；跳过 QYingLocal.exe（启动器随完整包更新）" : ""));
+                // 3) 清理待安装标记与暂存目录
+                TryDelete(Path.Combine(baseDir, @"update\pending.txt"));
+                TryDelete(Path.Combine(baseDir, @"update\pending.json"));
+                TryDelete(Path.Combine(baseDir, @"update\patch.zip"));
+                try { Directory.Delete(backupDir, true); } catch (Exception) { }
+                try { Directory.Delete(stageDir, true); } catch (Exception) { }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                log("应用补丁失败，开始回滚: " + ex.Message);
+                foreach (string rel in done)
+                {
+                    try
+                    {
+                        string bak = Path.Combine(backupDir, rel);
+                        string dst = Path.Combine(baseDir, rel);
+                        if (File.Exists(bak)) File.Copy(bak, dst, true);
+                    }
+                    catch (Exception ex2) { log("回滚失败: " + rel + " · " + ex2.Message); }
+                }
+                return false;
+            }
+        }
+    }
+
     // DPI：清单里已声明 Per-Monitor V2，这里再做一层兜底 + 取鼠标所在显示器的缩放
     internal static class Dpi
     {
@@ -643,7 +807,7 @@ namespace QYingLocal
     // 关闭 / 重启 / 查看日志 / 打开清影。自绘、跟随系统深浅色与 DPI、Region 圆角。
     internal sealed class AboutForm : Form
     {
-        private const string LauncherVersion = "v1.5";
+        private const string LauncherVersion = "v1.6";
         private const int LogicalW = 452;
 
         [DllImport("user32.dll")]
@@ -1109,6 +1273,7 @@ namespace QYingLocal
         private readonly bool _noBrowser;
         private readonly EventWaitHandle _openEvt;
         private readonly EventWaitHandle _stopEvt;
+        private readonly EventWaitHandle _updateEvt;   // v1.6：后端 /api/update/patch/apply 发信号过来
         private readonly Form _ui;
         private readonly Icon _icon;
         private Stream _iconStream;
@@ -1131,6 +1296,7 @@ namespace QYingLocal
         private System.Windows.Forms.Timer _timer;
         private RegisteredWaitHandle _openReg;
         private RegisteredWaitHandle _stopReg;
+        private RegisteredWaitHandle _updateReg;
 
         private Process _child;
         private volatile bool _expectedExit;
@@ -1141,12 +1307,13 @@ namespace QYingLocal
         private bool _disposed;
         private volatile bool _stopRequested;
 
-        public TrayContext(RuntimeInfo rt, bool noBrowser, EventWaitHandle openEvt, EventWaitHandle stopEvt)
+        public TrayContext(RuntimeInfo rt, bool noBrowser, EventWaitHandle openEvt, EventWaitHandle stopEvt, EventWaitHandle updateEvt)
         {
             _rt = rt;
             _noBrowser = noBrowser;
             _openEvt = openEvt;
             _stopEvt = stopEvt;
+            _updateEvt = updateEvt;
 
             LauncherLog.Write("========== QYingLocal 启动 ==========");
             LauncherLog.Write("模式: " + rt.ModeName + " | Python: " + rt.PythonPath);
@@ -1184,6 +1351,8 @@ namespace QYingLocal
                 delegate(object s, bool timedOut) { PostUi(delegate { OpenOrStart(); }); }, null, Timeout.Infinite, false);
             _stopReg = ThreadPool.RegisterWaitForSingleObject(_stopEvt,
                 delegate(object s, bool timedOut) { PostUi(delegate { StopAndExit(); }); }, null, Timeout.Infinite, false);
+            _updateReg = ThreadPool.RegisterWaitForSingleObject(_updateEvt,
+                delegate(object s, bool timedOut) { PostUi(delegate { ApplyUpdateAndRestart(); }); }, null, Timeout.Infinite, false);
 
             SetState("starting", null);
             Thread t = new Thread(delegate() { DoStart(true); });
@@ -1703,6 +1872,46 @@ namespace QYingLocal
                 Thread.Sleep(400);
                 _expectedExit = false;
                 DoStart(true);
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        /// <summary>v1.6：收到后端更新信号 → 停服务 → 备份并覆盖补丁文件 → 重新启动（失败自动回滚）</summary>
+        private void ApplyUpdateAndRestart()
+        {
+            if (_state == "starting" || _state == "stopping" || _state == "restarting" || _state == "updating") return;
+            _state = "updating";
+            _statusItem.Text = "● 正在更新…";
+            _tray.Text = "清影 · 正在更新…";
+            _openItem.Enabled = false;
+            _actionItem.Enabled = false;
+            _stopExitItem.Enabled = false;
+            LauncherLog.Write("收到更新请求，开始应用补丁…");
+            Thread t = new Thread(delegate()
+            {
+                _expectedExit = true;
+                Process p = _child;
+                _child = null;
+                ServiceControl.KillTree(p);
+                ServiceControl.StopAll(_rt);
+                Thread.Sleep(500);
+                bool ok = false;
+                try { ok = PatchApplier.Apply(_rt.BaseDir, Path.Combine(_rt.BaseDir, @"update\stage"), null); }
+                catch (Exception ex) { LauncherLog.Write("应用补丁异常: " + ex); }
+                _expectedExit = false;
+                if (ok)
+                {
+                    LauncherLog.Write("更新完成，重新启动清影");
+                    DoStart(true);
+                    PostUi(delegate { ShowBalloon("清影已更新", "补丁已应用并重启完成。"); });
+                }
+                else
+                {
+                    LauncherLog.Write("更新失败，恢复运行原版本");
+                    DoStart(true);
+                    PostUi(delegate { ShowBalloon("更新没有完成", "已保留原版本并重新启动，详见启动器日志。"); });
+                }
             });
             t.IsBackground = true;
             t.Start();
