@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.15"
+VERSION = "1.16"
 VERSION_DATE = "2026-12-29"
 
 # 开发热重载：只有 qingying_dev.py 启动时才会设置 QINGYING_DEV=1，发布包/普通启动不受影响
@@ -1862,6 +1862,49 @@ def cookie_clear():
     if st["configured"]:
         msg = "%s 的面板记录已清除；但 %s 里仍有配置，重启前仍会生效，需要的话去 .env 删掉那一行" % (p["name"], p.get("env", ".env"))
     return jsonify(ok=True, platform=st, message=msg)
+
+
+@app.post("/api/cookie/clear_all")
+def cookie_clear_all():
+    """一键清除（v1.16）：独立登录浏览器数据 + 所有平台已保存的 Cookie（面板 DB 与 cookies.txt）。
+
+    逐平台复用 cookie_clear 的清理方式；仍被 .env / 其它文件配置着的平台会在提示里点名。
+    """
+    _browser_close()
+    time.sleep(0.4)  # 等 Edge/Chrome 子进程释放登录浏览器目录里的文件句柄
+    profile = _browser_profile_dir()
+    removed = False
+    try:
+        if os.path.isdir(profile):
+            shutil.rmtree(profile, ignore_errors=True)
+            removed = True
+    except OSError:
+        pass
+    for p in COOKIE_PLATFORMS:
+        try:
+            if p["kind"] == "vendor":
+                _cookie_db_del(p["db"])
+            else:
+                _clear_yt_cookies(p)
+        except Exception:
+            pass
+    # cookies.txt 里可能混有手动导入的国内平台行（导入时整份合并进来的），一并清成只剩表头
+    try:
+        yt_path = _yt_cookies_file()
+        if yt_path:
+            with open(yt_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(YT_COOKIE_HEADER if YT_COOKIE_HEADER.endswith("\n") else YT_COOKIE_HEADER + "\n")
+    except OSError:
+        pass
+    rows, _ = _yt_file_rows()
+    plats = [_platform_status(p, rows) for p in COOKIE_PLATFORMS]
+    left = [s["name"] for s in plats if s.get("configured")]
+    msg = "已一键清除：登录浏览器数据 + %d 个平台的登录态" % len(COOKIE_PLATFORMS)
+    if not removed:
+        msg = "登录浏览器没有残留数据；已清除 %d 个平台的登录态" % len(COOKIE_PLATFORMS)
+    if left:
+        msg += "；这些平台仍有 .env 等文件配置在生效：%s" % "、".join(left)
+    return jsonify(ok=True, removed=removed, platforms=plats, message=msg)
 
 
 @app.post("/api/cookie/import")
