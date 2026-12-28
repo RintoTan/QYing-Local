@@ -2459,7 +2459,13 @@
   }
   if (updBtn) updBtn.addEventListener('click', () => updCheckRun(false));
   if (updDo) updDo.addEventListener('click', async () => {
-    const r = updState; if (!r || !r.patch) return;
+    const r = updState; const m0 = $('#updMsg');
+    if (!r || !r.patch) {
+      m0.textContent = (!r || !r.has_update) ? '当前没有可用更新：已经是最新版本，或刚检查完状态还没更新。'
+        : '这次更新不支持增量补丁：请点上方「前往下载」下载完整包覆盖。';
+      m0.className = 'stat-msg';
+      return;
+    }
     const m = $('#updMsg');
     const kb = r.patch.size ? Math.max(1, Math.round(r.patch.size / 1024)) + ' KB' : '几十 KB';
     const yes = await askConfirm({ title: `下载并更新到 v${r.latest}？`,
