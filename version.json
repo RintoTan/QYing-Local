@@ -1,16 +1,16 @@
 {
   "version": "1.20",
   "date": "2026-12-30",
-  "notes": "解析队列（多条链接串行、失败保留可重试）；下载记录（重新下载 / 打开位置 / 删除）；合集 / 分P 列表选前 N 条；图集打包 ZIP 与复制直链",
+  "notes": "解析队列（多条链接串行、失败保留可重试）；下载记录（重新下载 / 打开位置 / 删除）；合集 / 分P 列表选前 N 条；图集打包 ZIP 与复制直链；更新源改用 refs/heads 路径避免 raw 缓存旧版本",
   "url": "https://github.com/RintoTan/QYing-Local/releases/latest",
   "patch": {
     "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.20/QYing-Local-v1.20-patch.zip",
-    "sha256": "53f6f013a471e38c4c5fb0bb7921fa60039387d154fac116f3e774d4d14fea61",
-    "size": 94706,
+    "sha256": "0b9e7da309ccd55684b03057fea61befec060bd7cc48001340ba138eeb2b5a09",
+    "size": 94713,
     "from": "1.19"
   },
   "zip": {
     "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.20/QYing-Local-v1.20-windows-portable.zip",
-    "size": 77864837
+    "size": 77864860
   }
 }
