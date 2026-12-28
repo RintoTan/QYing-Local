@@ -47,7 +47,7 @@ namespace QYingLocal
                 LauncherLog.Init(bd0);
                 LauncherLog.Write("命令行更新：应用 " + applyArg);
                 ServiceControl.StopAll(rtx);
-                bool okA = PatchApplier.Apply(bd0, applyArg, null);
+                bool okA = PatchApplier.Apply(bd0, applyArg, null, false);
                 if (okA)
                 {
                     try
@@ -430,6 +430,87 @@ namespace QYingLocal
         }
     }
 
+    /// <summary>v1.7：更新进度小窗口（无边框、跟随系统深浅色、自绘进度条）</summary>
+    internal sealed class UpdForm : Form
+    {
+        private readonly bool _dark;
+        private readonly QyMenuTheme _t;
+        private readonly float _s;
+        private readonly Color _accent;
+        private string _phase = "check";
+        private string _message = "";
+        private int _percent = -1;
+
+        public UpdForm()
+        {
+            _dark = Theme.IsDark();
+            _t = QyMenuTheme.For(_dark);
+            _s = Math.Max(1f, Math.Min(3f, Dpi.CursorScale()));
+            _accent = _dark ? Color.FromArgb(255, 107, 61) : Color.FromArgb(255, 90, 42);
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterScreen;
+            ShowInTaskbar = false;
+            TopMost = true;
+            KeyPreview = true;
+            BackColor = _t.Bg;
+            int w = (int)Math.Round(400 * _s), h = (int)Math.Round(150 * _s);
+            Width = w; Height = h;
+            try { Region = new Region(QyMenuRenderer.Rounded(new Rectangle(0, 0, w, h), (int)Math.Round(12 * _s))); } catch (Exception) { }
+        }
+
+        public void SetPhase(string phase, int percent, string message)
+        {
+            if (InvokeRequired)
+            {
+                try { BeginInvoke(new Action<string, int, string>(SetPhase), phase, percent, message); } catch (Exception) { }
+                return;
+            }
+            _phase = phase ?? ""; _percent = percent; _message = message ?? "";
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.Clear(_t.Bg);
+            int pad = (int)Math.Round(22 * _s);
+            string title = (_phase == "done") ? "清影 · 更新完成" : ((_phase == "failed" || _phase == "rollback") ? "清影 · 更新未完成" : "清影 · 正在更新");
+            using (Font ft = new Font("Microsoft YaHei UI", 14.5f * _s, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (SolidBrush bt = new SolidBrush(_t.Text))
+                g.DrawString(title, ft, bt, pad, pad - (int)(2 * _s));
+            using (Font fs = new Font("Microsoft YaHei UI", 12f * _s, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (SolidBrush bs = new SolidBrush(_t.SubText))
+            using (StringFormat sf = new StringFormat())
+            {
+                sf.Trimming = StringTrimming.EllipsisCharacter;
+                sf.FormatFlags = StringFormatFlags.NoWrap;
+                g.DrawString(_message, fs, bs, new RectangleF(pad, pad + (int)(34 * _s), Width - pad * 2, (int)(22 * _s)), sf);
+            }
+            int barY = pad + (int)(70 * _s);
+            int barH = (int)Math.Round(8 * _s);
+            Rectangle bar = new Rectangle(pad, barY, Width - pad * 2, barH);
+            using (GraphicsPath gp = QyMenuRenderer.Rounded(bar, barH / 2))
+            using (SolidBrush bg = new SolidBrush(_t.Hover)) g.FillPath(bg, gp);
+            int pct = _percent;
+            if (pct < 0) pct = (_phase == "done") ? 100 : 12;
+            if (pct > 100) pct = 100;
+            if (pct > 0)
+            {
+                int fw = Math.Max(barH, bar.Width * pct / 100);
+                Rectangle fill = new Rectangle(bar.X, bar.Y, fw, bar.Height);
+                using (GraphicsPath gp2 = QyMenuRenderer.Rounded(fill, barH / 2))
+                using (SolidBrush af = new SolidBrush(_phase == "failed" ? Color.FromArgb(229, 72, 77) : _accent)) g.FillPath(af, gp2);
+            }
+            using (Font fp = new Font("Microsoft YaHei UI", 11f * _s, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (SolidBrush bp = new SolidBrush(_t.SubText))
+            {
+                string txt = (_percent >= 0 ? (_percent + "%") : "") + "  ·  可以关掉这个窗口，更新会在后台继续";
+                g.DrawString(txt, fp, bp, pad, barY + barH + (int)(10 * _s));
+            }
+        }
+    }
+
     /// <summary>v1.6：应用增量补丁 —— 备份旧文件 → 逐个覆盖 → 失败按备份回滚。只动白名单里的源码/前端/扩展文件。</summary>
     internal static class PatchApplier
     {
@@ -461,7 +542,34 @@ namespace QYingLocal
             try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
         }
 
-        public static bool Apply(string baseDir, string stageDir, Action<string> log)
+        /// <summary>用上一次 Apply 留下的备份目录把文件逐个写回（启动自检失败时回滚）。</summary>
+        public static bool Restore(string baseDir, string backupDir, Action<string> log)
+        {
+            if (log == null) log = LauncherLog.Write;
+            try
+            {
+                if (!Directory.Exists(backupDir)) { log("没有可回滚的备份目录: " + backupDir); return false; }
+                string full = Path.GetFullPath(backupDir).TrimEnd('\\') + "\\";
+                int n = 0;
+                foreach (string f in Directory.GetFiles(backupDir, "*", SearchOption.AllDirectories))
+                {
+                    string rel = f.Substring(full.Length);
+                    string dst = Path.Combine(baseDir, rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                    File.Copy(f, dst, true);
+                    n++;
+                }
+                log("已回滚 " + n + " 个文件");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                log("回滚失败: " + ex.Message);
+                return false;
+            }
+        }
+
+        public static bool Apply(string baseDir, string stageDir, Action<string> log, bool keepBackup)
         {
             if (log == null) log = LauncherLog.Write;
             string baseFull = Path.GetFullPath(baseDir).TrimEnd('\\') + "\\";
@@ -537,7 +645,7 @@ namespace QYingLocal
                 TryDelete(Path.Combine(baseDir, @"update\pending.txt"));
                 TryDelete(Path.Combine(baseDir, @"update\pending.json"));
                 TryDelete(Path.Combine(baseDir, @"update\patch.zip"));
-                try { Directory.Delete(backupDir, true); } catch (Exception) { }
+                if (!keepBackup) { try { Directory.Delete(backupDir, true); } catch (Exception) { } }
                 try { Directory.Delete(stageDir, true); } catch (Exception) { }
                 return true;
             }
@@ -807,7 +915,7 @@ namespace QYingLocal
     // 关闭 / 重启 / 查看日志 / 打开清影。自绘、跟随系统深浅色与 DPI、Region 圆角。
     internal sealed class AboutForm : Form
     {
-        private const string LauncherVersion = "v1.6";
+        internal const string LauncherVersion = "v1.7";
         private const int LogicalW = 452;
 
         [DllImport("user32.dll")]
@@ -1286,6 +1394,11 @@ namespace QYingLocal
         private ToolStripMenuItem _actionItem;
         private ToolStripMenuItem _stopExitItem;
         private ToolStripMenuItem _logItem;
+        private ToolStripMenuItem _updateItem;
+        private UpdForm _updForm;
+        private bool _nativeBusy;
+        private string _targetVer = "";
+        private const string DefaultUpdateUrl = "https://raw.githubusercontent.com/RintoTan/QYing-Local/main/version.json";
         private ToolStripMenuItem _aboutItem;
         private Font _fontItem;
         private Font _fontBold;
@@ -1314,6 +1427,7 @@ namespace QYingLocal
             _openEvt = openEvt;
             _stopEvt = stopEvt;
             _updateEvt = updateEvt;
+            WriteLauncherCaps(rt.BaseDir);
 
             LauncherLog.Write("========== QYingLocal 启动 ==========");
             LauncherLog.Write("模式: " + rt.ModeName + " | Python: " + rt.PythonPath);
@@ -1426,16 +1540,19 @@ namespace QYingLocal
             _logItem.Click += delegate { OpenLog(); };
             _aboutItem = new ToolStripMenuItem("关于启动器");
             _aboutItem.Click += delegate { ShowAbout(); };
+            _updateItem = new ToolStripMenuItem("检查更新…");
+            _updateItem.Click += delegate { ApplyUpdateAndRestart(); };
 
+            // v1.7：顺序按参考图调整 —— 打开清影 / 查看日志 / 关于启动器 / 浏览器扩展… / 检查更新… / 重启清影 / 停止并退出
             _menu.Items.Add(_statusItem);
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(_openItem);
-            _menu.Items.Add(_extItem);
-            _menu.Items.Add(_actionItem);
-            _menu.Items.Add(_stopExitItem);
-            _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(_logItem);
             _menu.Items.Add(_aboutItem);
+            _menu.Items.Add(_extItem);
+            _menu.Items.Add(_updateItem);
+            _menu.Items.Add(_actionItem);
+            _menu.Items.Add(_stopExitItem);
 
             ApplyMenuScale(Dpi.CursorScale());
             ApplyMenuTheme(_themeDark);
@@ -1489,7 +1606,7 @@ namespace QYingLocal
                         ? new Padding(padH, padStatusV, padH, padStatusV)
                         : new Padding(padH, padV, padH, padV);
                     if (isStatus) mi.Margin = new Padding(0, outerGap, 0, itemGap);
-                    else if (ReferenceEquals(mi, _aboutItem)) mi.Margin = new Padding(0, itemGap, 0, outerGap);
+                    else if (ReferenceEquals(mi, _stopExitItem)) mi.Margin = new Padding(0, itemGap, 0, outerGap);
                     else mi.Margin = new Padding(0, itemGap, 0, itemGap);
                     mi.ForeColor = isStatus ? _theme.SubText : _theme.Text;
                     continue;
@@ -1877,44 +1994,370 @@ namespace QYingLocal
             t.Start();
         }
 
-        /// <summary>v1.6：收到后端更新信号 → 停服务 → 备份并覆盖补丁文件 → 重新启动（失败自动回滚）</summary>
-        private void ApplyUpdateAndRestart()
+        // ================= v1.7：启动器原生更新（自己下载 / 校验 / 安装 / 重启） =================
+
+        private static void WriteLauncherCaps(string baseDir)
         {
-            if (_state == "starting" || _state == "stopping" || _state == "restarting" || _state == "updating") return;
-            _state = "updating";
-            _statusItem.Text = "● 正在更新…";
-            _tray.Text = "清影 · 正在更新…";
-            _openItem.Enabled = false;
-            _actionItem.Enabled = false;
-            _stopExitItem.Enabled = false;
-            LauncherLog.Write("收到更新请求，开始应用补丁…");
+            try
+            {
+                string dir = Path.Combine(baseDir, "update");
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "launcher.json"),
+                    "{\"version\":\"" + AboutForm.LauncherVersion + "\",\"native_update\":true,\"pid\":" + Process.GetCurrentProcess().Id + "}",
+                    new UTF8Encoding(false));
+            }
+            catch (Exception) { }
+        }
+
+        private void WriteUpdateState(string phase, int percent, string ver, string message)
+        {
+            try
+            {
+                string dir = Path.Combine(_rt.BaseDir, "update");
+                Directory.CreateDirectory(dir);
+                string msg = (message ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
+                string json = "{\"phase\":\"" + phase + "\",\"percent\":" + percent + ",\"version\":\"" + (ver ?? "") +
+                              "\",\"message\":\"" + msg + "\",\"at\":" + (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds + "}";
+                string tmp = Path.Combine(dir, "state.json.tmp");
+                File.WriteAllText(tmp, json, new UTF8Encoding(false));
+                if (File.Exists(Path.Combine(dir, "state.json"))) File.Delete(Path.Combine(dir, "state.json"));
+                File.Move(tmp, Path.Combine(dir, "state.json"));
+            }
+            catch (Exception) { }
+        }
+
+        private static string HttpGetText(string url, int timeoutMs, out int status)
+        {
+            status = 0;
+            try
+            {
+                System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072;
+                System.Net.HttpWebRequest req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
+                req.UserAgent = "QYingLocal/1.7";
+                req.Timeout = timeoutMs;
+                req.ReadWriteTimeout = timeoutMs;
+                using (System.Net.HttpWebResponse resp = (System.Net.HttpWebResponse)req.GetResponse())
+                using (Stream s = resp.GetResponseStream())
+                using (StreamReader r = new StreamReader(s, Encoding.UTF8))
+                {
+                    status = (int)resp.StatusCode;
+                    return r.ReadToEnd();
+                }
+            }
+            catch (System.Net.WebException we)
+            {
+                System.Net.HttpWebResponse wr = we.Response as System.Net.HttpWebResponse;
+                if (wr != null) status = (int)wr.StatusCode;
+                return null;
+            }
+            catch (Exception) { return null; }
+        }
+
+        private static string JsonStr(string json, string key)
+        {
+            if (json == null) return null;
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
+                json, "\"" + System.Text.RegularExpressions.Regex.Escape(key) + "\"\\s*:\\s*\"([^\"]*)\"");
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
+        private static int JsonNum(string json, string key)
+        {
+            if (json == null) return 0;
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
+                json, "\"" + System.Text.RegularExpressions.Regex.Escape(key) + "\"\\s*:\\s*(\\d+)");
+            int v = 0;
+            return (m.Success && int.TryParse(m.Groups[1].Value, out v)) ? v : 0;
+        }
+
+        private static int CompareVer(string a, string b)
+        {
+            string[] pa = (a ?? "").Trim().Split('.');
+            string[] pb = (b ?? "").Trim().Split('.');
+            int n = Math.Max(pa.Length, pb.Length);
+            for (int i = 0; i < n; i++)
+            {
+                int x = 0, y = 0;
+                if (i < pa.Length) int.TryParse(pa[i], out x);
+                if (i < pb.Length) int.TryParse(pb[i], out y);
+                if (x != y) return x < y ? -1 : 1;
+            }
+            return 0;
+        }
+
+        private static System.Net.IWebProxy ReadProxy(string baseDir)
+        {
+            try
+            {
+                string[] cands = new string[] { Path.Combine(baseDir, @"vendor-media-parser\.env"), Path.Combine(baseDir, ".env") };
+                foreach (string p in cands)
+                {
+                    if (!File.Exists(p)) continue;
+                    foreach (string line in File.ReadAllLines(p, Encoding.UTF8))
+                    {
+                        string t = line.Trim();
+                        if (t.Length == 0 || t.StartsWith("#")) continue;
+                        int i = t.IndexOf('=');
+                        if (i <= 0) continue;
+                        string k = t.Substring(0, i).Trim().ToUpperInvariant();
+                        if (k == "QINGYING_PROXY" || k == "HTTPS_PROXY" || k == "ALL_PROXY")
+                        {
+                            string v = t.Substring(i + 1).Trim().Trim('"').Trim('\'');
+                            if (v.Length > 0) return new System.Net.WebProxy(v);
+                        }
+                    }
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
+        private static string Sha256File(string path)
+        {
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            using (FileStream fs = File.OpenRead(path))
+            {
+                byte[] h = sha.ComputeHash(fs);
+                StringBuilder sb = new StringBuilder(64);
+                foreach (byte x in h) sb.Append(x.ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
+        private delegate void DownloadProgress(int percent, long got, long total);
+
+        private static bool DownloadPatch(string url, string dest, System.Net.IWebProxy proxy, DownloadProgress progress)
+        {
+            try
+            {
+                System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072;
+                System.Net.HttpWebRequest req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
+                req.UserAgent = "QYingLocal/1.7";
+                req.Timeout = 30000;
+                req.ReadWriteTimeout = 30000;
+                if (proxy != null) req.Proxy = proxy;
+                using (System.Net.HttpWebResponse resp = (System.Net.HttpWebResponse)req.GetResponse())
+                using (Stream s = resp.GetResponseStream())
+                using (FileStream fs = new FileStream(dest, FileMode.Create, FileAccess.Write))
+                {
+                    long total = resp.ContentLength;
+                    byte[] buf = new byte[64 * 1024];
+                    int n; long got = 0; int last = -1;
+                    while ((n = s.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        fs.Write(buf, 0, n);
+                        got += n;
+                        int pct = total > 0 ? (int)(got * 100 / total) : 0;
+                        if (pct != last)
+                        {
+                            last = pct;
+                            if (progress != null) progress(pct, got, total);
+                        }
+                    }
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LauncherLog.Write("补丁下载失败: " + ex.Message);
+                return false;
+            }
+        }
+
+        private static bool VerifyPatchFiles(string stage, string pjson)
+        {
+            System.Text.RegularExpressions.MatchCollection ms = System.Text.RegularExpressions.Regex.Matches(
+                pjson, "\"path\"\\s*:\\s*\"([^\"]+)\"[\\s\\S]*?\"sha256\"\\s*:\\s*\"([0-9a-f]{64})\"");
+            if (ms.Count == 0) return false;
+            foreach (System.Text.RegularExpressions.Match m in ms)
+            {
+                string full = Path.Combine(stage, m.Groups[1].Value.Replace('/', '\\'));
+                if (!File.Exists(full)) return false;
+                if (Sha256File(full) != m.Groups[2].Value.ToLowerInvariant()) return false;
+            }
+            return true;
+        }
+
+        private void TryDeletePath(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
+            try { if (Directory.Exists(path)) Directory.Delete(path, true); } catch (Exception) { }
+        }
+
+        private void UpdShow(string phase, int percent, string message)
+        {
+            WriteUpdateState(phase, percent, _targetVer, message);
+            UpdForm f = _updForm;
+            if (f != null && !f.IsDisposed) f.SetPhase(phase, percent, message);
+        }
+
+        private void CloseUpdLater(int ms)
+        {
             Thread t = new Thread(delegate()
             {
-                _expectedExit = true;
-                Process p = _child;
-                _child = null;
-                ServiceControl.KillTree(p);
-                ServiceControl.StopAll(_rt);
-                Thread.Sleep(500);
-                bool ok = false;
-                try { ok = PatchApplier.Apply(_rt.BaseDir, Path.Combine(_rt.BaseDir, @"update\stage"), null); }
-                catch (Exception ex) { LauncherLog.Write("应用补丁异常: " + ex); }
-                _expectedExit = false;
-                if (ok)
-                {
-                    LauncherLog.Write("更新完成，重新启动清影");
-                    DoStart(true);
-                    PostUi(delegate { ShowBalloon("清影已更新", "补丁已应用并重启完成。"); });
-                }
-                else
-                {
-                    LauncherLog.Write("更新失败，恢复运行原版本");
-                    DoStart(true);
-                    PostUi(delegate { ShowBalloon("更新没有完成", "已保留原版本并重新启动，详见启动器日志。"); });
-                }
+                try { Thread.Sleep(ms); } catch (Exception) { }
+                PostUi(delegate { if (_updForm != null && !_updForm.IsDisposed) _updForm.Close(); });
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        private void FailUpdate(string msg)
+        {
+            LauncherLog.Write("更新未完成: " + msg);
+            UpdShow("failed", -1, msg);
+            CloseUpdLater(4000);
+        }
+
+        /// <summary>v1.7：收到页面事件或点了托盘「检查更新…」→ 打开更新窗口，由启动器自己完成下载 / 校验 / 安装 / 重启</summary>
+        private void ApplyUpdateAndRestart()
+        {
+            if (_nativeBusy) return;
+            if (_state == "starting" || _state == "stopping" || _state == "restarting" || _state == "updating") return;
+            _nativeBusy = true;
+            try
+            {
+                if (_updForm == null || _updForm.IsDisposed) _updForm = new UpdForm();
+                _updForm.SetPhase("check", -1, "正在读取更新源…");
+                _updForm.Show();
+                _updForm.BringToFront();
+            }
+            catch (Exception) { }
+            LauncherLog.Write("开始检查更新（启动器原生）");
+            Thread t = new Thread(RunNativeUpdate);
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private void RunNativeUpdate()
+        {
+            string baseDir = _rt.BaseDir;
+            string upd = Path.Combine(baseDir, "update");
+            string stage = Path.Combine(upd, "stage");
+            string zip = Path.Combine(upd, "patch.zip");
+            try { Directory.CreateDirectory(upd); } catch (Exception) { }
+            try
+            {
+                UpdShow("check", -1, "正在读取更新源…");
+                string urlSrc = Environment.GetEnvironmentVariable("QINGYING_UPDATE_URL");
+                if (string.IsNullOrEmpty(urlSrc)) urlSrc = DefaultUpdateUrl;
+                int code0;
+                string vjson = HttpGetText(urlSrc, 12000, out code0);
+                if (vjson == null) { FailUpdate("连不上更新源（HTTP " + code0 + "），检查网络或代理后再试。"); return; }
+                string latest = JsonStr(vjson, "version") ?? "";
+                int pingCode;
+                string ping = HttpGetText("http://127.0.0.1:8070/api/ping", 4000, out pingCode);
+                string cur = ping != null ? (JsonStr(ping, "version") ?? "") : "";
+                _targetVer = latest;
+                if (latest.Length == 0) { FailUpdate("更新源内容格式不对（缺少 version）。"); return; }
+                if (cur.Length == 0) { FailUpdate("页面服务没有响应，无法确定当前版本，先等清影启动完成再试。"); return; }
+                if (CompareVer(latest, cur) <= 0)
+                {
+                    UpdShow("done", 100, "已是最新版本 v" + cur);
+                    CloseUpdLater(1600);
+                    return;
+                }
+                int pi = vjson.IndexOf("\"patch\"");
+                string pblock = pi >= 0 ? vjson.Substring(pi) : "";
+                string purl = JsonStr(pblock, "url") ?? "";
+                string psha = (JsonStr(pblock, "sha256") ?? "").ToLowerInvariant();
+                string pfrom = JsonStr(pblock, "from") ?? "";
+                if (purl.Length == 0 || psha.Length != 64)
+                {
+                    FailUpdate("v" + latest + " 没有可用的增量补丁，请到页面「更新与诊断」点「前往下载」下载完整包。");
+                    return;
+                }
+                if (pfrom != cur)
+                {
+                    FailUpdate("这个补丁不是从 v" + cur + " 升级的（from " + pfrom + "），请下载完整包覆盖。");
+                    return;
+                }
+                System.Net.IWebProxy proxy = ReadProxy(baseDir);
+                UpdShow("download", 0, "正在下载 v" + latest + " 的增量补丁…");
+                if (!DownloadPatch(purl, zip, proxy, delegate(int pct, long got, long total)
+                    {
+                        long tot = total > 0 ? total : got;
+                        UpdShow("download", pct, "正在下载补丁 " + pct + "%（" + (got / 1024) + " / " + (tot / 1024) + " KB）");
+                    }))
+                {
+                    FailUpdate("补丁下载失败：检查网络 / 代理后重试。");
+                    return;
+                }
+                UpdShow("verify", 100, "正在校验 sha256…");
+                if (Sha256File(zip) != psha) { TryDeletePath(zip); FailUpdate("补丁校验不通过（sha256 不一致），已丢弃。"); return; }
+                TryDeletePath(stage);
+                Directory.CreateDirectory(stage);
+                System.IO.Compression.ZipFile.ExtractToDirectory(zip, stage);
+                string pjson = File.ReadAllText(Path.Combine(stage, "patch.json"), Encoding.UTF8);
+                if ((JsonStr(pjson, "version") ?? "") != latest || (JsonStr(pjson, "from") ?? "") != cur)
+                {
+                    TryDeletePath(stage); FailUpdate("补丁清单版本不匹配，已丢弃。"); return;
+                }
+                UpdShow("verify", 100, "正在校验补丁里的文件…");
+                if (!VerifyPatchFiles(stage, pjson)) { TryDeletePath(stage); FailUpdate("补丁内有文件校验失败，已丢弃。"); return; }
+                TryDeletePath(Path.Combine(stage, "patch.json"));
+
+                UpdShow("stop", 100, "正在停止清影服务…");
+                try
+                {
+                    _expectedExit = true;
+                    Process p = _child; _child = null;
+                    ServiceControl.KillTree(p);
+                }
+                catch (Exception) { }
+                ServiceControl.StopAll(_rt);
+                Thread.Sleep(700);
+                _expectedExit = false;
+
+                UpdShow("apply", 100, "正在安装 v" + latest + "…");
+                bool ok = false;
+                try { ok = PatchApplier.Apply(baseDir, stage, null, true); }
+                catch (Exception ex) { LauncherLog.Write("应用补丁异常: " + ex.Message); }
+                if (!ok)
+                {
+                    PatchApplier.Restore(baseDir, Path.Combine(upd, "backup"), null);
+                    DoStart(true);
+                    FailUpdate("安装失败，已恢复原版本并重新启动（详见启动器日志）。");
+                    return;
+                }
+                UpdShow("start", 100, "正在启动 v" + latest + "…");
+                DoStart(true);
+                bool healthy = false;
+                for (int i = 0; i < 20; i++)
+                {
+                    Thread.Sleep(1000);
+                    int c2;
+                    string pj = HttpGetText("http://127.0.0.1:8070/api/ping", 2500, out c2);
+                    if (pj != null && (JsonStr(pj, "version") ?? "") == latest) { healthy = true; break; }
+                }
+                if (!healthy)
+                {
+                    LauncherLog.Write("新版本启动自检失败，回滚到 v" + cur);
+                    UpdShow("rollback", 100, "新版本没有正常启动，正在回滚到 v" + cur + "…");
+                    try { ServiceControl.KillTree(_child); } catch (Exception) { }
+                    try { ServiceControl.StopAll(_rt); } catch (Exception) { }
+                    PatchApplier.Restore(baseDir, Path.Combine(upd, "backup"), null);
+                    DoStart(true);
+                    FailUpdate("v" + latest + " 启动失败，已回滚到 v" + cur + "（详见启动器日志）。");
+                    return;
+                }
+                TryDeletePath(Path.Combine(upd, "backup"));
+                TryDeletePath(Path.Combine(upd, "pending.txt"));
+                TryDeletePath(Path.Combine(upd, "pending.json"));
+                TryDeletePath(Path.Combine(upd, "patch.zip"));
+                LauncherLog.Write("已更新到 v" + latest);
+                UpdShow("done", 100, "已更新到 v" + latest);
+                CloseUpdLater(2200);
+            }
+            catch (Exception ex)
+            {
+                LauncherLog.Write("更新异常: " + ex);
+                FailUpdate("更新出错：" + ex.Message);
+            }
+            finally
+            {
+                _nativeBusy = false;
+            }
         }
 
         private void StopAndExit()

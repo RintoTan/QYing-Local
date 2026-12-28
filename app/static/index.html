@@ -581,7 +581,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.18</span>本地去水印解析 · 2026-12-30</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.19</span>本地去水印解析 · 2026-12-30</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -597,6 +597,11 @@
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.19</b><span>2026-12-30</span></div><ul>
+        <li>更新改由托盘启动器自己做（启动器 v1.7）：点「一键更新」只负责叫醒启动器，下载补丁、sha256 校验、停服务、备份、安装、重启、失败自动回滚全部在启动器里完成，并弹出跟随深浅色的进度小窗；下载期间网页照常可用，安装时服务只停 1–2 秒，页面每 0.8 秒读一次进度并显示在更新卡片里</li>
+        <li>启动器启动时写 update\launcher.json 能力标记：旧启动器（v1.6）仍走「网页下载 + 启动器替换」，没有启动器（start.bat）仍走下载升级脚本，三种情况都能升到 1.19</li>
+        <li>托盘右键菜单顺序调整：打开清影 / 查看日志 / 关于启动器 / 浏览器扩展… / 检查更新… / 重启清影 / 停止并退出</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.18</b><span>2026-12-30</span></div><ul>
         <li>一键更新（增量补丁）：检查更新后点「一键更新到 vX.Y」，只下载改动过的文件（几十 KB，sha256 校验），由托盘启动器停服务 → 备份 → 覆盖 → 重启完成；登录态、cookies.txt、缓存都不动；目录不可写或没开启动器时退回「升级脚本 / 完整包」</li>
         <li>浏览器扩展 1.1：只按受支持域名逐个读取 Cookie（不再整库读取）；右键菜单「用清影解析当前链接」；弹窗显示各平台登录态概览，高亮当前站点并支持「点哪个只发哪个」；清影没启动时工具栏图标显示红点；弹窗里可两次点击清除清影已保存的登录态</li>
@@ -763,7 +768,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新<i class="u-dot" id="verDot" hidden></i></div>
-        <div class="maint-sub" id="verSub">当前 v1.18 · 2026-12-30</div>
+        <div class="maint-sub" id="verSub">当前 v1.19 · 2026-12-30</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><button class="mini-btn" id="updDo" type="button" disabled>一键更新</button><span class="stat-msg" id="updMsg"></span><div class="upd-bar" id="updBar" hidden><i id="updBarFill"></i></div></div>
       </div>
       <div class="maint-card">
@@ -2472,6 +2477,40 @@
       text: `只下载改动过的文件（约 ${kb}），sha256 校验后由启动器停服务 → 备份 → 覆盖 → 重启。登录态、cookies.txt、缓存不会动；更新期间正在进行的下载 / 转码会中断。`,
       okText: '下载更新' });
     if (!yes) return;
+    if (r.native_update) {
+      /* v1.19：由启动器 v1.7 原生更新 —— 只发信号，然后读 update\state.json 显示进度、等版本号变化后刷新 */
+      updDo.disabled = true; updBtn.disabled = true;
+      m.textContent = '已交给托盘启动器，正在下载并安装 v' + r.latest + '…'; m.className = 'stat-msg ok';
+      try {
+        const ap = await (await fetch('/api/update/patch/apply', {method: 'POST'})).json();
+        if (!ap.ok) { m.textContent = ap.error || '没能启动更新'; m.className = 'stat-msg bad'; updDo.disabled = false; updBtn.disabled = false; return; }
+        const t0 = Date.now();
+        const timer = setInterval(async () => {
+          let phase = '', msg = '', pct = null;
+          try {
+            const st = await (await fetch('/api/update/patch/state', {cache: 'no-store'})).json();
+            const pr = st && st.progress;
+            if (pr) { phase = pr.phase || ''; msg = pr.message || ''; pct = pr.percent; if (msg) { m.textContent = msg + (pct >= 0 && phase === 'download' ? '' : ''); } }
+          } catch (e) {}
+          try {
+            const pj = await (await fetch('/api/ping', {cache: 'no-store'})).json();
+            if (pj && pj.ok && pj.version === r.latest) { clearInterval(timer); location.reload(); return; }
+          } catch (e) {}
+          if (phase === 'failed') {
+            clearInterval(timer);
+            m.className = 'stat-msg bad';
+            m.textContent = (msg || '更新失败') + '（页面仍是旧版本，可以重试或下载完整包）';
+            updDo.disabled = false; updBtn.disabled = false;
+          } else if (Date.now() - t0 > 180000) {
+            clearInterval(timer);
+            m.className = 'stat-msg bad';
+            m.textContent = '等了 3 分钟还没完成：看托盘里的更新窗口或启动器日志，也可以点「检查更新」重试';
+            updDo.disabled = false; updBtn.disabled = false;
+          }
+        }, 800);
+      } catch (e) { m.textContent = '连不上本机服务'; m.className = 'stat-msg bad'; updDo.disabled = false; updBtn.disabled = false; }
+      return;
+    }
     updDo.disabled = true; updBtn.disabled = true;
     m.textContent = '正在下载补丁…'; m.className = 'stat-msg';
     if (updBar) { updBar.hidden = false; updBarFill.style.width = '35%'; }
