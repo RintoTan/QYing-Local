@@ -56,7 +56,7 @@ VERSION = "1.20"
 VERSION_DATE = "2026-12-30"
 # v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
 # 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
-DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/RintoTan/QYing-Local/main/version.json"
+DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/RintoTan/QYing-Local/refs/heads/main/version.json"
 
 # 开发热重载：只有 qingying_dev.py 启动时才会设置 QINGYING_DEV=1，发布包/普通启动不受影响
 DEV_MODE = os.environ.get("QINGYING_DEV") == "1"
