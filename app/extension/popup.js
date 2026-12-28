@@ -221,7 +221,7 @@ if (addBatch) addBatch.addEventListener('click', () => {
     else say('加入失败：' + ((res && res.error) || '清影没有启动'), 'bad');
   });
 });
-if (openBatch) openBatch.addEventListener('click', () => { chrome.runtime.sendMessage({ type: 'qy-open-batch' }); window.close(); });
+if (openBatch) openBatch.addEventListener('click', () => { try { chrome.tabs.create({ url: API + '/batch' }); setTimeout(function(){ window.close(); }, 80); } catch (e) { window.open(API + '/batch'); } });
 
 parseCur.addEventListener('click', () => {
   if (!CUR.url) return;

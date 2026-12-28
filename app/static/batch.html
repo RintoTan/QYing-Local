@@ -160,6 +160,16 @@
   details.h .body li{margin:2px 0}
   details.h .body .warn{display:block; margin-top:8px; padding:8px 11px; border-radius:10px; background:var(--err-bg); border:1px solid var(--err-bd); color:var(--err-fg); font-size:12px}
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11.5px; background:var(--chip); padding:1px 5px; border-radius:5px}
+  .dirnow{display:flex; flex-direction:column; gap:4px; padding:10px 12px; border:1px dashed var(--line-2); border-radius:12px; background:var(--soft); margin-bottom:8px}
+  .dirnow span{font-size:11px; color:var(--muted)}
+  .dirnow b{font-size:12.5px; font-weight:650; color:var(--ink); word-break:break-all; line-height:1.5}
+  .aboutframe{width:min(620px,100%); height:min(86vh,780px); border-radius:24px; overflow:hidden; box-shadow:0 40px 100px rgba(0,0,0,.45)}
+  .aboutframe iframe{width:100%; height:100%; border:0; display:block; background:transparent}
+  /* 自绘下拉菜单（替代系统原生 <select> 弹出的灰色菜单） */
+  .qy-selmenu{position:fixed; z-index:90; background:var(--card); border:1px solid var(--line-2); border-radius:12px; box-shadow:0 20px 44px -18px rgba(0,0,0,.55); padding:5px; max-height:260px; overflow:auto}
+  .qy-selmenu .qi{padding:7px 10px; border-radius:8px; font-size:12.5px; color:var(--ink-2); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.4}
+  .qy-selmenu .qi:hover{background:var(--hover); color:var(--ink)}
+  .qy-selmenu .qi.on{color:var(--accent-ink); font-weight:700; background:var(--sel-bg)}
   /* ===== 页脚 ===== */
   footer.site{margin-top:26px; padding-top:14px; border-top:1px solid var(--line); display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:11.5px; color:var(--muted)}
   footer.site .sp{flex:1}
@@ -197,10 +207,10 @@
         <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg>
       </button>
       <a class="about-btn" href="/" title="回到单条解析">← 单条解析</a>
-      <a class="about-btn" href="/#about" target="_blank" rel="noopener" title="关于清影">
+      <button class="about-btn" id="aboutBtn2" type="button" title="关于清影（与主页完全相同的内容，在当前页查看）">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.2"/></svg>
         <span>关于清影</span>
-      </a>
+      </button>
     </div>
   </header>
 
@@ -275,7 +285,7 @@
         <b>4. 下载</b>
         <ol>
           <li>勾好行后点底部「下载所选 (N)」，任务进入本页下方「下载队列」：真实百分比进度、可「取消」、完成后「打开位置」。</li>
-          <li>下载由本机后台写文件到「下载目录」，默认就是系统的下载文件夹（Windows 读注册表的 Downloads）；点「更改目录」可改成任意绝对路径，留空并保存恢复默认。</li>
+          <li>下载由本机后台写文件到「下载目录」，默认就是系统的下载文件夹（Windows 读注册表的 Downloads）；点「更改目录」后在系统弹窗里选择文件夹即可；选「恢复默认」回到系统下载文件夹。</li>
           <li>完成后自动写进主页「关于清影 → 更新与诊断 → 下载记录」，可在那里重新下载 / 打开位置 / 删除。</li>
         </ol>
       </div>
@@ -326,19 +336,22 @@
   </div>
 </div></div>
 
-<!-- 更改下载目录弹窗（替代浏览器原生 prompt，样式与整站统一） -->
+<!-- 更改下载目录弹窗：点按钮弹系统原生「选择文件夹」对话框，不手输路径 -->
 <div class="mask" id="dirMask" hidden><div class="sheet small">
   <h4>更改下载目录</h4>
-  <p class="tip">批量下载的文件会保存到这里。填本机绝对路径，例如 <code>D:\Downloads</code>；留空并保存则恢复系统默认下载文件夹。</p>
-  <input type="text" id="dirInput" placeholder="例如 D:\Downloads" autocomplete="off" spellcheck="false">
-  <div class="hintline" id="dirDefault">默认：—</div>
+  <p class="tip">批量下载的文件会保存到这里。点下面的按钮，在系统窗口里选一个文件夹，选好立即生效；也可以恢复成系统默认的下载文件夹。</p>
+  <div class="dirnow"><span>当前下载目录</span><b id="dirNow">—</b></div>
+  <div class="hintline" id="dirDefault">默认下载文件夹：—</div>
   <div class="err" id="dirErr"></div>
   <div class="acts">
     <button class="btn mini" id="dirReset" type="button">恢复默认</button>
     <button class="btn mini" id="dirCancel" type="button">取消</button>
-    <button class="btn mini warm" id="dirSave" type="button">保存</button>
+    <button class="btn mini warm" id="dirPick" type="button">选择文件夹…</button>
   </div>
 </div></div>
+
+<!-- 关于清影：当前页弹层，内嵌首页关于面板（同源 iframe，内容与主页完全同步） -->
+<div class="mask" id="aboutMask2" hidden><div class="aboutframe"><iframe id="aboutFrame" title="关于清影" src="about:blank"></iframe></div></div>
 
 <div class="toast" id="toast" hidden></div>
 <script>
@@ -599,32 +612,42 @@
     if (b.dataset.j === 'open') { var r = await fetch('/api/reveal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: b.dataset.jpath }) }); var d = await r.json(); if (!d.ok) toast(d.error || '打不开'); }
   });
 
-  // 下载目录：自定义弹窗（不用浏览器原生 prompt）
+  // 下载目录：弹系统原生「选择文件夹」对话框（不手输路径；路径按各人系统自动适配）
   var DIR_DEFAULT = '';
+  function setDirUI(p){ $('#dlDir').textContent = p; $('#dlDir').title = p; if ($('#dirNow')) $('#dirNow').textContent = p; }
   async function loadSettings(){
-    try { var d = await (await fetch('/api/settings')).json(); if (d.ok) { $('#dlDir').textContent = d.download_dir; $('#dlDir').title = d.download_dir; DIR_DEFAULT = d.default_download_dir || ''; $('#dirDefault').textContent = '默认下载文件夹：' + DIR_DEFAULT; } } catch (e) {}
-  }
-  async function saveDir(val){
-    try {
-      var r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ download_dir: val }) });
-      var d = await r.json();
-      if (d.ok) { $('#dlDir').textContent = d.download_dir; $('#dlDir').title = d.download_dir; toast('下载目录已更新'); return true; }
-      $('#dirErr').textContent = d.error || '保存失败';
-      return false;
-    } catch (e) { $('#dirErr').textContent = '连不上本机服务'; return false; }
+    try { var d = await (await fetch('/api/settings')).json(); if (d.ok) { setDirUI(d.download_dir); DIR_DEFAULT = d.default_download_dir || ''; $('#dirDefault').textContent = '默认下载文件夹：' + DIR_DEFAULT; } } catch (e) {}
   }
   function openDirModal(){
-    $('#dirInput').value = ($('#dlDir').textContent && $('#dlDir').textContent !== '…') ? $('#dlDir').textContent : '';
+    var cur = $('#dlDir').textContent; setDirUI(cur && cur !== '…' ? cur : '—');
     $('#dirErr').textContent = '';
     $('#dirMask').hidden = false;
-    setTimeout(function(){ $('#dirInput').focus(); }, 30);
+  }
+  async function pickDir(){
+    var btn = $('#dirPick'), old = btn.textContent;
+    btn.disabled = true; btn.textContent = '等待选择…'; $('#dirErr').textContent = '';
+    try {
+      var r = await fetch('/api/settings/pick_dir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      var d = await r.json();
+      if (d.ok) { setDirUI(d.download_dir); DIR_DEFAULT = d.default_download_dir || DIR_DEFAULT; toast('下载目录已更新'); $('#dirMask').hidden = true; }
+      else if (d.error && d.error !== '已取消') { $('#dirErr').textContent = d.error || '选择失败'; }
+    } catch (e) { $('#dirErr').textContent = '连不上本机服务'; }
+    btn.disabled = false; btn.textContent = old;
+  }
+  async function resetDir(){
+    $('#dirErr').textContent = '';
+    try {
+      var r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ download_dir: '' }) });
+      var d = await r.json();
+      if (d.ok) { setDirUI(d.download_dir); toast('已恢复默认下载文件夹'); $('#dirMask').hidden = true; }
+      else { $('#dirErr').textContent = d.error || '保存失败'; }
+    } catch (e) { $('#dirErr').textContent = '连不上本机服务'; }
   }
   $('#dirBtn').addEventListener('click', openDirModal);
+  $('#dirPick').addEventListener('click', pickDir);
+  $('#dirReset').addEventListener('click', resetDir);
   $('#dirCancel').addEventListener('click', function(){ $('#dirMask').hidden = true; });
   $('#dirMask').addEventListener('click', function(e){ if (e.target === $('#dirMask')) $('#dirMask').hidden = true; });
-  $('#dirSave').addEventListener('click', async function(){ if (await saveDir($('#dirInput').value.trim())) $('#dirMask').hidden = true; });
-  $('#dirReset').addEventListener('click', async function(){ if (await saveDir('')) $('#dirMask').hidden = true; });
-  $('#dirInput').addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); $('#dirSave').click(); } if (e.key === 'Escape') $('#dirMask').hidden = true; });
 
   // 设置记忆
   $('#parseConc').value = localStorage.getItem('qingying.batch.parseConc') || '2';
@@ -660,6 +683,45 @@
       }
     } catch (e) {}
   }
+
+  // 关于清影：当前页弹层（iframe 加载首页的关于面板，与主页完全一致、同步更新）
+  var aboutMask2 = $('#aboutMask2'), aboutFrame = $('#aboutFrame');
+  $('#aboutBtn2').addEventListener('click', function(){
+    if (aboutFrame.src.indexOf('embed=about') < 0) aboutFrame.src = '/?embed=about';
+    aboutMask2.hidden = false;
+  });
+  aboutMask2.addEventListener('click', function(e){ if (e.target === aboutMask2) aboutMask2.hidden = true; });
+  window.addEventListener('message', function(e){ if (e.data && e.data.type === 'qy-about-close') aboutMask2.hidden = true; });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && !aboutMask2.hidden) aboutMask2.hidden = true; });
+
+  // 自绘下拉菜单：拦截所有 <select>，用主题化的浮层列表代替系统原生灰色菜单
+  var SEL_MENU = null;
+  function closeSelMenu(){ if (SEL_MENU && SEL_MENU.parentNode) SEL_MENU.parentNode.removeChild(SEL_MENU); SEL_MENU = null; }
+  function openSelMenu(sel){
+    closeSelMenu();
+    var r = sel.getBoundingClientRect();
+    var m = document.createElement('div'); m.className = 'qy-selmenu';
+    m.style.minWidth = Math.max(120, Math.min(r.width, 260)) + 'px';
+    Array.prototype.forEach.call(sel.options, function(o, idx){
+      var it = document.createElement('div'); it.className = 'qi' + (idx === sel.selectedIndex ? ' on' : ''); it.textContent = o.textContent;
+      it.addEventListener('mousedown', function(ev){ ev.preventDefault(); ev.stopPropagation(); });
+      it.addEventListener('click', function(ev){ ev.stopPropagation(); sel.selectedIndex = idx; sel.dispatchEvent(new Event('change', { bubbles: true })); closeSelMenu(); });
+      m.appendChild(it);
+    });
+    document.body.appendChild(m);
+    var left = Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 8));
+    var top = r.bottom + 6;
+    if (top + m.offsetHeight > window.innerHeight - 8) top = Math.max(8, r.top - m.offsetHeight - 6);
+    m.style.left = left + 'px'; m.style.top = top + 'px';
+    SEL_MENU = m;
+  }
+  document.addEventListener('mousedown', function(e){
+    var sel = e.target && e.target.closest ? e.target.closest('select') : null;
+    if (sel) { e.preventDefault(); openSelMenu(sel); return; }
+    if (SEL_MENU && !(e.target.closest && e.target.closest('.qy-selmenu'))) closeSelMenu();
+  }, true);
+  window.addEventListener('resize', closeSelMenu);
+  window.addEventListener('scroll', closeSelMenu, true);
 
   syncCnt(); render(); loadSettings(); pollJobs(); pullInbox();
 })();
