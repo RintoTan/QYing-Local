@@ -8,28 +8,47 @@
   :root{
     --bg:#F7F5F0; --card:#FFFFFF; --ink:#17181C; --ink2:#4A4C55; --muted:#7B7E88;
     --line:rgba(22,23,27,.1); --accent:#FF5A2A; --green:#0E9F6E; --red:#C0392B; --amber:#B7791F;
+    --soft:rgba(22,23,27,.045);
   }
   @media (prefers-color-scheme: dark){
-    :root{ --bg:#17181C; --card:#22242A; --ink:#F2F1ED; --ink2:#C6C8D0; --muted:#8F939E; --line:rgba(255,255,255,.12); --green:#3DD68C; --red:#FF7B6B; --amber:#F0B45A; }
+    :root{ --bg:#17181C; --card:#22242A; --ink:#F2F1ED; --ink2:#C6C8D0; --muted:#8F939E; --line:rgba(255,255,255,.12); --green:#3DD68C; --red:#FF7B6B; --amber:#F0B45A; --soft:rgba(255,255,255,.06); }
   }
   *{box-sizing:border-box}
-  body{margin:0;width:340px;background:var(--bg);color:var(--ink);font:13px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+  body{margin:0;width:352px;background:var(--bg);color:var(--ink);font:13px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
   .wrap{padding:14px 14px 12px}
-  .head{display:flex;align-items:center;gap:9px;margin-bottom:6px}
+  .head{display:flex;align-items:center;gap:9px;margin-bottom:8px}
   .head img{width:26px;height:26px;border-radius:7px}
   .head b{font-size:15px;letter-spacing:.01em}
   .head span{font-size:11px;color:var(--muted);margin-left:auto}
   .tip{margin:0 0 10px;font-size:12px;color:var(--ink2)}
+  .cur{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:9px 10px;margin-bottom:9px}
+  .cur .t{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);margin-bottom:6px}
+  .cur .t b{color:var(--ink);font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tag{font-size:10.5px;font-weight:650;border-radius:999px;padding:1px 7px;background:var(--soft);color:var(--ink2);white-space:nowrap}
+  .tag.on{background:rgba(14,159,110,.14);color:var(--green)}
+  .tag.cur{background:rgba(255,90,42,.14);color:var(--accent)}
   button#go{width:100%;border:0;border-radius:12px;padding:11px 12px;font-size:13.5px;font-weight:700;color:#fff;background:linear-gradient(135deg,#FF7A3D,#FF4D1F);cursor:pointer;box-shadow:0 8px 20px -10px rgba(255,90,42,.7)}
   button#go:disabled{opacity:.6;cursor:default}
+  .btn2{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:7px 10px;font:inherit;font-size:12px;font-weight:650;color:var(--ink2);cursor:pointer}
+  .btn2:hover{border-color:var(--accent);color:var(--accent)}
+  .btn2[disabled]{opacity:.45;cursor:default}
   #msg{margin:9px 0 0;font-size:12px;color:var(--ink2);min-height:18px}
   #msg.ok{color:var(--green)} #msg.bad{color:var(--red)} #msg.warn{color:var(--amber)}
-  #list{margin:8px 0 0;display:flex;flex-direction:column;gap:5px}
-  .row{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:12px}
-  .row .name{font-weight:650}
-  .row .st{margin-left:auto;font-size:11.5px}
-  .row.ok .st{color:var(--green)} .row.skip .st{color:var(--muted)} .row.bad .st{color:var(--red)}
+  .ov-h{display:flex;align-items:baseline;gap:6px;margin:12px 0 6px;font-size:11.5px;color:var(--muted)}
+  .ov-h b{font-size:12.5px;color:var(--ink);font-weight:700}
+  .ov-h span{margin-left:auto}
+  #list{margin:0;display:flex;flex-direction:column;gap:5px;max-height:230px;overflow:auto}
+  .row{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:12px}
+  .row .name{font-weight:650;white-space:nowrap}
+  .row .st{margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap}
+  .row.ok .st{color:var(--green)}
+  .row.cur{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+  .row .send{border:0;background:none;padding:0 0 0 6px;font:inherit;font-size:11.5px;font-weight:650;color:var(--accent);cursor:pointer;white-space:nowrap}
+  .row .send:hover{text-decoration:underline;text-underline-offset:2px}
+  .row .send[disabled]{color:var(--muted);cursor:default;text-decoration:none}
   .foot{margin-top:11px;padding-top:9px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+  .foot .danger{border:0;background:none;padding:0;font:inherit;font-size:11.5px;font-weight:650;color:var(--muted);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+  .foot .danger:hover,.foot .danger.armed{color:var(--red)}
 </style>
 </head>
 <body>
@@ -39,11 +58,23 @@
     <b>清影 · Cookie 助手</b>
     <span id="conn"></span>
   </div>
+
+  <div class="cur">
+    <div class="t"><span>当前页面</span><b id="curHost">—</b><span class="tag cur" id="curPlat" hidden></span></div>
+    <button id="parseCur" class="btn2" type="button" disabled>用清影解析当前链接</button>
+  </div>
+
   <p class="tip">直接读取当前浏览器里<strong>已经登录</strong>平台的 Cookie，发送给本机清影并保存，不用再登录一次。</p>
   <button id="go" type="button">一键获取并发送到清影</button>
   <div id="msg"></div>
+
+  <div class="ov-h"><b>清影里的登录态</b><span id="ovSum"></span></div>
   <div id="list"></div>
-  <div class="foot">只读取受支持平台的 Cookie，只发送到本机 127.0.0.1:8070，不经过任何外部网络。发送后在清影「关于清影 → 登录态」里即可看到已配置。</div>
+
+  <div class="foot">
+    <div>只按受支持平台的域名读取 Cookie，只发送到本机 127.0.0.1:8070，不经过外部网络。未登录的平台会跳过，不会覆盖已保存的配置。</div>
+    <div style="margin-top:6px"><button id="clearAll" class="danger" type="button">清除清影里已保存的登录态</button></div>
+  </div>
 </div>
 <script src="popup.js"></script>
 </body>
