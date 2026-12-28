@@ -1,6 +1,16 @@
 {
-  "version": "1.17",
-  "date": "2026-12-29",
-  "notes": "诊断情况改为独立弹窗；解析结果新增登录态弱提醒；检查更新默认走 GitHub 公开仓库",
-  "url": "https://github.com/RintoTan/QYing-Local/releases/latest"
+  "version": "1.18",
+  "date": "2026-12-30",
+  "notes": "一键更新（只下几十 KB 增量补丁，由启动器停服务后备份覆盖）；扩展 1.1（按域名读 Cookie、右键用清影解析、登录态概览、未启动红点、弹窗清除）；?url= 直达解析；更新小红点",
+  "url": "https://github.com/RintoTan/QYing-Local/releases/latest",
+  "patch": {
+    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.18/QYing-Local-v1.18-patch.zip",
+    "sha256": "f001cacd03c8e5376844124008fd7de2e40061d75b467882d9c7dad73d6fad99",
+    "size": 102835,
+    "from": "1.17"
+  },
+  "zip": {
+    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.18/QYing-Local-v1.18-windows-portable.zip",
+    "size": 77848552
+  }
 }

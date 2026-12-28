@@ -1,0 +1,124 @@
+# -*- coding: utf-8 -*-
+"""清影增量补丁：从免安装 zip 生成清单、对比上一版、打出只含改动文件的补丁包。
+
+用法（在项目根目录）：
+    python scripts/build_patch.py snapshot 1.17           # 把当前 release zip 记成基线清单
+    python scripts/build_patch.py make 1.18 --from 1.17  # 对比基线 → 出补丁 + 新清单，并打印 version.json 片段
+
+只收录白名单里的源码/前端/扩展/文档；runtime、用户数据（data/ .env cookies.txt）、缓存、
+QYingLocal.exe（启动器更新走完整包）永不进补丁。
+"""
+import hashlib
+import json
+import os
+import sys
+import time
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ZIP_PATH = os.path.join(ROOT, "release", "清影-Windows-免安装.zip")
+PKG = "清影-Windows-免安装/"
+MANI_DIR = os.path.join(ROOT, "release", "manifests")
+PATCH_DIR = os.path.join(ROOT, "release", "patches")
+ALLOW_FILES = ("qingying_web.py", "qingying_run.py", "使用说明.txt", "start.bat", "stop.bat")
+ALLOW_DIRS = ("static/", "extension/", "tools/", "vendor-media-parser/")
+DENY_PARTS = ("vendor-media-parser/data/", "vendor-media-parser/logs/", "vendor-media-parser/.env",
+              "vendor-media-parser/cookies.txt", "__pycache__/", ".env", "/.git/")
+PATCH_EXCLUDE = ("QYingLocal.exe",)   # 第一版：启动器本体不进补丁
+
+
+def sha(blob):
+    return hashlib.sha256(blob).hexdigest()
+
+
+def allowed(rel):
+    if rel in PATCH_EXCLUDE:
+        return False
+    if not (rel in ALLOW_FILES or any(rel.startswith(d) for d in ALLOW_DIRS)):
+        return False
+    low = rel.lower()
+    return not any(x in low for x in DENY_PARTS)
+
+
+def read_pkg():
+    """读当前 zip，返回 {rel: bytes}（只含白名单文件）。"""
+    out = {}
+    with zipfile.ZipFile(ZIP_PATH) as z:
+        for it in z.infolist():
+            n = it.filename.replace("\\", "/")
+            if not n.startswith(PKG) or n.endswith("/"):
+                continue
+            rel = n[len(PKG):]
+            if allowed(rel):
+                out[rel] = z.read(n)
+    return out
+
+
+def manifest_of(files):
+    return {"files": [{"path": k, "size": len(v), "sha256": sha(v)} for k, v in sorted(files.items())]}
+
+
+def cmd_snapshot(ver):
+    files = read_pkg()
+    os.makedirs(MANI_DIR, exist_ok=True)
+    m = manifest_of(files)
+    m["version"] = ver
+    m["at"] = int(time.time())
+    p = os.path.join(MANI_DIR, ver + ".json")
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(m, f, ensure_ascii=False, indent=1)
+    print("snapshot %s -> %s（%d 个文件）" % (ver, p, len(files)))
+
+
+def cmd_make(to_ver, from_ver):
+    files = read_pkg()
+    with open(os.path.join(MANI_DIR, from_ver + ".json"), encoding="utf-8") as f:
+        base = json.load(f)
+    old = {x["path"]: x for x in base["files"]}
+    new = {x["path"]: x for x in manifest_of(files)["files"]}
+    changed = sorted(k for k in new if k not in old or old[k]["sha256"] != new[k]["sha256"])
+    removed = sorted(k for k in old if k not in new)
+    if not changed and not removed:
+        print("没有变化，不需要补丁")
+        return 1
+    os.makedirs(MANI_DIR, exist_ok=True)
+    os.makedirs(PATCH_DIR, exist_ok=True)
+    patch_json = {
+        "version": to_ver, "from": from_ver, "date": time.strftime("%Y-%m-%d"),
+        "notes": "增量补丁：只含改动过的文件，校验后由启动器在停服务状态下覆盖",
+        "files": [{"path": k, "size": new[k]["size"], "sha256": new[k]["sha256"]} for k in changed],
+        "remove": removed,
+    }
+    ppath = os.path.join(PATCH_DIR, "QYing-Local-v%s-patch.zip" % to_ver)
+    with zipfile.ZipFile(ppath, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as z:
+        z.writestr("patch.json", json.dumps(patch_json, ensure_ascii=False, indent=1))
+        for k in changed:
+            z.writestr(k, files[k])
+    blob = open(ppath, "rb").read()
+    nm = manifest_of(files)
+    nm["version"] = to_ver
+    nm["at"] = int(time.time())
+    with open(os.path.join(MANI_DIR, to_ver + ".json"), "w", encoding="utf-8") as f:
+        json.dump(nm, f, ensure_ascii=False, indent=1)
+    print("补丁：%s（%d 字节，压缩后）" % (ppath, len(blob)))
+    print("改动文件 %d 个：%s" % (len(changed), ", ".join(changed)))
+    if removed:
+        print("删除文件 %d 个：%s" % (len(removed), ", ".join(removed)))
+    print("patch.sha256 = %s" % sha(blob))
+    print("patch.size   = %d" % len(blob))
+    return 0
+
+
+def main():
+    a = sys.argv[1:]
+    if len(a) >= 2 and a[0] == "snapshot":
+        cmd_snapshot(a[1])
+    elif len(a) >= 4 and a[0] == "make" and a[2] == "--from":
+        sys.exit(cmd_make(a[1], a[3]))
+    else:
+        print(__doc__)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()
