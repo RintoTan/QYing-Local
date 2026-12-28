@@ -1,64 +1,139 @@
-# 清影 Qingying · Local
+<div align="center">
 
-**粘贴一条分享链接，拿到无水印原片。** 抖音、小红书、快手、B 站、视频号、微博、知乎等 50+ 平台，以及 YouTube / X（Twitter）/ TikTok —— 无水印视频、图集、实况、封面、音频一次拿全。全部请求只经过 `127.0.0.1`：不需要注册账号，不上传文件，没有广告，也不限次数。
+# 清影 · QYing Local
 
-当前版本：**v1.17**（2026-12-29）· Windows 10 / 11 x64
+**粘贴一条分享链接，拿到无水印原片。**
 
-![清影首页](docs/screenshots/home.png)
+抖音 / 小红书 / 快手 / B 站 / 视频号 / 微博 / 知乎 等 50+ 平台，以及 YouTube / X（Twitter）/ TikTok —— 无水印视频、图集、实况、封面、音频一次拿全。
 
-## 主要特性
+![version](https://img.shields.io/badge/version-v1.26-FF6A2B?style=flat-square)
+![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6?style=flat-square)
+![python](https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
+![license](https://img.shields.io/badge/license-MIT-2EA043?style=flat-square)
 
-- **原片直取**：拿的是平台给出的原始文件，不转码、不二次压缩、不带水印。
-- **清晰度自选**：抖音多码率、B 站按档位、YouTube 多档（带真实体积），每档标注编码与大小。
-- **B 站高画质**：配好 B 站登录 Cookie 后改走 DASH 音视频分离流，由内置 ffmpeg 在本机合并成 MP4，普通账号到 1080P，大会员账号可拿到 1080P+ / 1080P60 / 4K。
-- **登录态提醒**：某平台还没配置登录态时，解析结果里会有一行轻提示，说明这个平台登录后能拿到什么（B 站 720P → 1080P、大会员 4K；抖音实况 / 短剧；小红书与视频号的内容权限等），不会把「登录」说成「必然更高画质」。
-- **音频提取**：只要声音 → MP3（192 kbps）或 M4A（AAC 直取，体积更小）。
-- **封面多尺寸**：探测封面候选的真实像素尺寸，按需挑最大或最小的一张。
-- **多图 / 实况 / GIF**：一条链接里的多个媒体逐条列卡片；小红书实况保留动态画面；X 推文的 GIF 可在本机转成真正的 `.gif`（四档画质）。
-- **登录态面板**：按平台粘贴浏览器 Cookie 即时生效；也可以点「登录获取」在独立小窗登录后自动读取；支持导入 `cookies.txt` / Cookie-Editor 导出的 JSON，自动按域名分发。全部只保存在本机。
-- **浏览器扩展「清影 Cookie 助手」**：读取日常浏览器里已登录平台的 Cookie，一键发送给本机清影，不用重新登录。默认只读 Cookie、不碰网页，装不装都可以正常使用其它功能。
-- **桌面启动器 `QYingLocal.exe`**：托盘守护、双击无黑窗启动，菜单可打开页面 / 浏览器扩展 / 重启 / 停止，托盘菜单跟随系统深色与浅色、按系统缩放适配高分屏；设置窗口里有开机自启开关（默认关闭）。
-- **解析队列**：输入框里粘多条链接（≥2 条时出现「批量加入队列」）逐条串行解析；失败保留原因、可单条重试或移除；完成项点「查看」直接载入结果卡，队列存在本地，关页不丢。
-- **下载记录**：视频 / GIF / 音频 / 图集 ZIP 下载完成后留档（文件名、平台、大小、时间），可重新下载、打开所在文件夹、删除；被 24 小时缓存清理的会标「文件已清理」。
-- **合集 / 播放列表**：结果卡「合集 / 分P」用 yt-dlp 只读列表，可选前 10 / 20 / 50 条，逐条解析或全部加入队列。
-- **图集打包与直链**：多图结果一键「打包下载 ZIP」；视频卡「复制直链」给出本机代理的绝对地址，可直接贴给 IDM / aria2 / 迅雷。
-- **诊断与维护**：缓存占用可视并一键清空；「诊断情况」弹窗用条目卡片展示版本、系统、端口、服务状态、代理、ffmpeg / yt-dlp、登录态、扩展与缓存，下方可复制脱敏后的原始文本；检查更新直接读取本仓库的 [`version.json`](version.json)。
-- **深色模式**：页面与托盘菜单跟随系统，也可以手动切换。
+全部请求只经过 `127.0.0.1` · 不需要注册账号 · 不上传文件 · 没有广告 · 不限次数
+
+[下载最新版](https://github.com/RintoTan/QYing-Local/releases/latest) · [更新说明](https://github.com/RintoTan/QYing-Local/releases) · [问题反馈](https://github.com/RintoTan/QYing-Local/issues)
+
+</div>
+
+![清影主页](docs/screenshots/home.png)
+
+## 为什么是清影
+
+| | |
+|---|---|
+| **原片直取** | 拿的是平台给出的原始文件：不转码、不二次压缩、不带水印。 |
+| **清晰度自选** | 抖音多码率、B 站按档位、YouTube / X 多档（带真实体积），每档标注编码与大小。 |
+| **B 站高画质** | 配好 B 站登录 Cookie 后改走 DASH 音视频分离流，本机 ffmpeg 合并 MP4：普通账号 1080P，大会员 1080P+ / 1080P60 / 4K。 |
+| **音频 / GIF / 封面** | 只要声音 → MP3（192 kbps）或 M4A（AAC 直取）；X 推文动图本机转成真正的 `.gif`（四档画质）；封面按实测像素尺寸挑。 |
+| **图集与实况** | 一条链接多个媒体逐条列卡片；小红书实况保留动态画面；图集可逐张、可选几张，也可一键打包 ZIP。 |
+| **批量解析** | 独立的 `/batch` 页面：一长串链接排队解析（并发可调）、逐行选清晰度 / 类型 / 图集方式、后台下载队列、自选下载目录。 |
+| **免登录拿 Cookie** | 浏览器扩展一键把日常浏览器里**已登录**平台的 Cookie 发给本机清影；没有扩展也可以用面板粘贴、内置登录小窗或 `cookies.txt` 导入。 |
+| **纯粹本机** | 两个 Flask 进程只监听回环地址；登录态只存在本机 SQLite / `cookies.txt`；无遥测、无云端。 |
+| **开源可改** | MIT 许可。前端是单个 HTML，后端是一个 Python 文件，内嵌 MIT 的解析引擎，改起来没有门槛。 |
+
+## 界面一览
+
+<div align="center">
+
+| 主页 · 浅色 | 主页 · 深色 |
+|---|---|
+| ![主页浅色](docs/screenshots/home.png) | ![主页深色](docs/screenshots/home-dark.png) |
+
+| 批量解析 `/batch` | 关于清影 · 更新日志 |
+|---|---|
+| ![批量解析](docs/screenshots/batch.png) | ![关于清影](docs/screenshots/about.png) |
+
+</div>
 
 ### 登录态与提醒
 
-![登录态面板](docs/screenshots/login-panel.png)
-
-### 解析结果里的登录态提示
-
-![解析结果里的登录态提示](docs/screenshots/cookie-tip.png)
+| 登录态面板 | 解析结果里的登录态弱提醒 | 扩展弹窗（深色） |
+|---|---|---|
+| ![登录态面板](docs/screenshots/login-panel.png) | ![登录态提醒](docs/screenshots/cookie-tip.png) | ![扩展弹窗](docs/screenshots/extension-popup.png) |
 
 ## 下载与运行（Windows 免安装）
 
-1. 打开 [Releases](https://github.com/RintoTan/QYing-Local/releases/latest)，下载最新的 `QYing-Local-v1.17-windows-portable.zip`（解压后是「清影-Windows-免安装」文件夹，里面的 `QYingLocal.exe` 就是启动器）。
-2. **解压后**双击里面的 `QYingLocal.exe`（不要直接在压缩包里点）。它会启动托盘程序、打开浏览器，页面地址固定是 <http://127.0.0.1:8070>。
-3. 右上角托盘图标右键可以 打开清影 / 浏览器扩展… / 重启清影 / 停止并退出 / 查看日志 / 关于启动器；不想用启动器时，包里的 `start.bat` 也能启动，`stop.bat` 停止。
+1. 打开 [Releases](https://github.com/RintoTan/QYing-Local/releases/latest)，下载最新的 `QYing-Local-vX.Y-windows-portable.zip`。
+2. **解压后**双击里面的 `QYingLocal.exe`（不要直接在压缩包里点）。它会启动托盘程序并打开浏览器，页面地址固定是 <http://127.0.0.1:8070>。
+3. 托盘图标右键：打开清影 / 查看日志 / 关于启动器 / 浏览器扩展… / 检查更新… / 批量解析… / 重启清影 / 停止并退出。不想用启动器时，包里的 `start.bat` 也能启动，`stop.bat` 停止。
 
 免安装包自带 Python 3.11 运行时与全部依赖（`yt-dlp`、`ffmpeg`、`quickjs` 等），**不需要另外安装 Python 或 Node**。
 
-**要求与说明**
-
 - Windows 10 / 11 x64。
-- 正常情况下全程直连本机，不需要联网；只有解析 YouTube / X / TikTok 时才需要访问外网。需要代理时，在 `app/vendor-media-parser/.env`（免安装包内是 `vendor-media-parser/.env`）写 `QINGYING_PROXY=http://127.0.0.1:7890`，重启清影即可，`yt-dlp` 与 requests 共用。
-- 登录态只存在本机的 `vendor-media-parser/data/media_parser.db`、`cookies.txt`，不会上传到任何地方。
+- 平时全程只走本机；只有解析 YouTube / X / TikTok 时才需要访问外网。需要代理时在包内 `vendor-media-parser/.env` 写 `QINGYING_PROXY=http://127.0.0.1:7890`，重启清影即可（`yt-dlp` 与 requests 共用）。
+- 登录态只落在本机 `vendor-media-parser/data/media_parser.db` 与 `cookies.txt`，不会上传。
 
-## 浏览器扩展（可选）
+## 批量解析页 `/batch`
 
-扩展在 [`app/extension/`](app/extension)（免安装包里是 `extension/` 文件夹），Chromium 内核的 Edge / Chrome 通用：
+批量解析是一个**单独页面**（<http://127.0.0.1:8070/batch>），和主页互不影响：
 
-- 推荐方式：页面右上角「关于清影 → 浏览器扩展」→ 按提示点「安装到 Edge / Chrome」。清影只负责打开浏览器扩展管理页、把扩展目录复制到剪贴板、每 2 秒检测是否装好；最后一步「加载解压缩的扩展」由你在浏览器里亲自确认，清影不会改动你的浏览器配置。
-- 手动方式：Edge 打开 `edge://extensions`（Chrome 是 `chrome://extensions`）→ 打开「开发人员模式」→「加载解压缩的扩展」→ 选择 `app/extension` 目录 → 固定到工具栏，点图标即可「一键获取并发送到清影」。
-- 它会读什么：只读受支持平台域名在当前浏览器里的 Cookie，只发到 `127.0.0.1:8070`；不改网页、不连外网、不上传。未登录的平台自动跳过，不会覆盖已经保存的配置。
-- 其他浏览器：Firefox 需要单独打包并在 addons.mozilla.org 签名；Safari 只能在 macOS 上用 Xcode 转换。任何浏览器都可以用「导入 cookies.txt / JSON」这条通用路径。
+- 入口：主页顶栏「批量解析 ↗」、托盘菜单「批量解析…」、扩展弹窗「打开批量解析」。
+- 粘贴多行链接（整段分享文案也行，会自动抽取链接）→「开始解析」，解析并发默认 2、可调 1–5。
+- 每行可选清晰度、类型（视频 / 音频）、图集取「全部图片（逐张）」还是「打包 ZIP」，也能只挑其中几张。
+- 顶栏「统一清晰度」选一档后「应用到已勾选」批量设定；没有想要的档位就选「自定义…」输关键词（如 `1080`、`2K`、`原画`）。
+- 下载进入后台队列，下载并发默认 3、可调 1–5，逐条显示速度 / 进度 / 失败原因。
+- 下载目录点「更改目录」弹系统「选择文件夹」对话框，选完即生效并记住；默认是系统的「下载」文件夹。
+- 浏览器扩展右键「加入清影批量列表」攒下来的链接，会在批量页提示一键导入。
+- 「关于清影」在批量页是当前页弹出的层，内容与主页同步。
+
+## 更新机制（v1.26 起 · 规则 A–F）
+
+页面「关于清影 → 更新与诊断 → 检查更新」读取仓库根目录的 [`version.json`](version.json)（可用 `QINGYING_UPDATE_URL` 指向镜像）。免安装包 + 托盘启动器在跑时，更新由**启动器**完成：下载 → sha256 校验 → 停服务 → 备份 → 覆盖 → 启动自检（`/api/ping` 版本号）→ 失败自动回滚。
+
+| 情况 | 页面按钮 | 实际动作 |
+|---|---|---|
+| 有「从你的版本到最新」的增量补丁 | 一键更新到 vX.Y（橙色） | 只下几十 KB 的补丁，停服务后覆盖改动文件；登录态 / cookies / 下载记录 / 缓存不动 |
+| 没有匹配补丁 | 下载完整包并更新（约 78 MB） | 启动器下载完整包 → 校验 → 覆盖程序文件；`vendor-media-parser/data`、`cookies.txt`、`.env`、下载记录、缓存全部保留 |
+| 不是免安装包 / 没有启动器 | 不支持增量更新（灰色） | 点「前往下载」下完整包，或用 `update\apply_update.cmd` 兜底 |
+
+**出不出增量补丁由发版侧按规则决定**（全部满足才出补丁，否则只给完整包）：
+
+| 规则 | 内容 |
+|---|---|
+| A | 同一个主版本（`1.x → 1.x`，跨大版本一律全量） |
+| B | runtime 指纹一致（换了 Python / 依赖 / ffmpeg / quickjs 即自动全量） |
+| C | 你当前那份包里的启动器 ≥ v1.8（更旧的启动器不会自更新，只能全量） |
+| D | 在最近 5 个正式版窗口内（v1.26 给 1.21–1.25 出补丁，1.20 及更早走全量） |
+| E | 补丁不臃肿：≤ 完整包的 20% 且 ≤ 5 MB |
+| F | 本次发版没有被标记 `require_full`（数据结构迁移 / 扩展权限变化 / 目录大改） |
+
+其他细节：
+
+- **多基线补丁**：`patches[]` 同时列出多份补丁（各自带 `from` / `sha256` / `size`），客户端按自己的版本挑对应那份；顶层 `patch` 保留给旧客户端。
+- **启动器自更新**：补丁里可以带新的 `QYingLocal.exe`；新版本自检通过后，启动器把正在运行的自己改名 `QYingLocal.old.exe` 让位、写入新 exe、延迟 2 秒拉起新启动器。
+- **更新清单双通道**：`raw.githubusercontent.com` 有 CDN 缓存；它返回的版本不比当前新时，再查 GitHub API（`contents/version.json`，不走 raw 缓存）取更高的一份。
+- **troubleshooting**：发版脚本会把每份基线「接受 / 拒绝 + 原因」写进 `release/patches/index-<版本>.json`，由发版脚本 `scripts/build_patch.py` 生成（该脚本随开发仓库维护，不随公开源码分发）。
+
+## macOS
+
+仓库里的 `app/` 就是全套跨平台源码（后端与前端没有 Windows 依赖），在 Mac 上：
+
+```bash
+cd app
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python qingying_run.py        # 或双击 app/start.command
+```
+
+打开 <http://127.0.0.1:8070>（批量页是 `/batch`）。Releases 里的 `QYing-Local-vX.Y-macos-source.zip` 就是同一份源码打包，方便不想 clone 的人。
+
+与 Windows 版的差异只有一个：`QYingLocal.exe` 是 Windows 专用的托盘启动器（C# WinForms，用系统自带的 `csc.exe` 编译），macOS 上不运行它，因此没有「启动器一键更新 / 全量替换」这条链路——检查更新会显示新版本、更新说明与仓库链接，更新方式是拉最新源码覆盖（保留 `vendor-media-parser/data` 与 `cookies.txt` 即可保留登录态）。在 Mac 上可以直接基于这个仓库继续迭代 macOS 版本，功能代码（`app/`）是共用的。
+
+## 浏览器扩展「清影 Cookie 助手」（可选）
+
+扩展在 [`app/extension/`](app/extension)（免安装包里是 `extension/` 文件夹），Chromium 内核的 Edge / Chrome 通用，当前版本 1.2.1：
+
+- 推荐安装：页面右上角「关于清影 → 浏览器扩展」→ 按提示点「安装到 Edge / Chrome」。清影只负责打开扩展管理页、把扩展目录复制到剪贴板、每 2 秒检测是否装好；最后一步「加载解压缩的扩展」由你亲自确认，清影不改你的浏览器配置。
+- 固定安装目录：清影把扩展同步到 `%LOCALAPPDATA%\QYingLocal\extension`（macOS 为 `~/Library/Application Support/QYingLocal/extension`），以后更新清影或换解压目录都不会让扩展失效；更新扩展后浏览器里点一次「重新加载」即可。
+- 能做什么：一键把已登录平台的 Cookie 发到本机（未登录的自动跳过、不覆盖已有配置）；弹窗显示本浏览器已登录哪些平台与清影已保存几个平台；右键菜单有「用清影解析此链接 / 当前页面」「加入清影批量列表（此链接 / 当前页·视频帖子）」；X / 微博会先找出当前页里的视频帖子链接再存，避免存进主页。
+- 它只读受支持平台域名下的 Cookie，只发到 `127.0.0.1:8070`；不改网页、不连外网、不上传。
+- 其他浏览器：Firefox 需另打包上 AMO 签名；Safari 只能 macOS + Xcode 转换。任何浏览器都可以走「导入 cookies.txt / JSON」这条通用路径。
 
 ## 从源码运行
 
-需要 Python 3.10+（开发机用的是 3.12）。
+需要 Python 3.10+（开发机是 3.12）。
 
 ```powershell
 cd app
@@ -69,57 +144,40 @@ python -m venv .venv
 .venv\Scripts\python.exe qingying_run.py --stop     # 停止
 ```
 
-macOS 上建好 `.venv` 后双击 `app/start.command`。启动器 `QYingLocal.exe` 的源码在 [`launcher/`](launcher)，用 Windows 自带的 .NET Framework `csc.exe` 编译：`pwsh -File launcher\build.ps1`。
+启动器源码在 [`launcher/`](launcher)，用 Windows 自带的 .NET Framework `csc.exe` 编译：`pwsh -File launcher\build.ps1`。
 
 ## 仓库结构
 
 ```
-app/                       程序本体（薄后端 + 单文件前端 + 内嵌解析引擎）
-  qingying_web.py            页面外壳：解析入口、下载代理、登录态、扩展管理、诊断、更新检查
+app/
+  qingying_web.py            薄后端：解析入口、下载代理、批量任务表、登录态、扩展管理、诊断、更新检查
   qingying_run.py            跨平台启动器（停旧服务 → 起解析服务 → 起页面 → 开浏览器）
   qingying_dev.py            开发热重载守护（不进发布包）
-  static/index.html          全部界面（CSS / JS / 模板内联）
-  extension/                 「清影 Cookie 助手」MV3 扩展
+  static/index.html          主页（CSS / JS / 模板全内联）
+  static/batch.html          批量解析页（独立单文件）
+  extension/                 「清影 Cookie 助手」MV3 扩展（1.2.1）
   vendor-media-parser/       内嵌解析引擎（MIT，见其 LICENSE）
   tools/qjs/                 quickjs-ng，给 yt-dlp 解 YouTube 的 JS 挑战
-launcher/                  QYingLocal.exe 启动器源码（C# WinForms + DPI 清单 + 构建脚本）
-docs/                      文档与截图
-清影-开发文档.md            架构、API、打包、测试与历史记录（开发向，含本机打包路径说明）
-version.json               更新检查源（见下文）
-LICENSE                    MIT
+  requirements.txt            Python 依赖
+  start.command / start.bat  macOS / Windows 兜底启动脚本
+  使用说明.txt                面向用户的功能与排障说明
+launcher/                    QYingLocal.exe 启动器源码（C# WinForms + DPI 清单 + 构建脚本）
+docs/screenshots/            界面截图（README 用）
+清影-开发文档.md              架构、API、打包、发布与历史记录（开发向）
+version.json                 更新检查源 / 更新清单（见上文「更新机制」）
+LICENSE                      MIT
 ```
 
-> 仓库是精简后的发布源码：发布用的免安装包、逐版本验收截图、介绍片工程等大体积产物不放在仓库里，成品统一从 Releases 下载。
+> 仓库只放源码与文档：免安装包、逐版本验收截图、介绍片工程等大体积产物不在这里，成品统一从 Releases 下载。
 
-## 更新机制
+## 发版流程（维护者）
 
-- 仓库根目录的 [`version.json`](version.json) 是唯一的更新源，格式：
-
-  ```json
-  {
-    "version": "1.17",
-    "date": "2026-12-29",
-    "notes": "这一版改了什么",
-    "url": "https://github.com/RintoTan/QYing-Local/releases/latest"
-  }
-  ```
-
-- 客户端「关于清影 → 更新与诊断 → 检查更新」会请求
-  `https://raw.githubusercontent.com/RintoTan/QYing-Local/main/version.json`（可用环境变量或 `.env` 里的 `QINGYING_UPDATE_URL` 覆盖成镜像），把 `version` 与当前版本按数字比较：有新版本就显示版本号、更新说明和「前往下载 →」；已是最新则直接说明。
-- 为什么不自动替换文件：Windows 上正在运行的程序无法覆盖自己，强行自更新容易把安装目录弄坏；所以只做「提示 + 打开 Releases」，由你解压覆盖。
-
-- 增量补丁（v1.18 起）：`version.json` 的 `patch` 指向只含改动文件的补丁包（`from` 是本机当前版本时可用），`zip` 指向完整包。免安装包用户检查更新后会看到「一键更新到 vX.Y」：客户端下载补丁、校验 sha256、解包，再由托盘启动器在停服务后备份并覆盖（登录态、cookies.txt、缓存不动），失败自动回滚；不是免安装包运行或目录不可写时退回完整包 / 升级脚本。v1.19 起改为**由托盘启动器自己完成更新**（启动器 v1.7：读 version.json → 下载补丁并显示进度窗 → sha256 校验 → 停服务 → 备份 → 安装 → 重启 → 失败自动回滚）；网页只保留红点与「一键更新」按钮，点击后叫醒启动器并通过 `update/state.json` 显示同一步进度。启动器会在 `update/launcher.json` 写能力标记，旧启动器（v1.6）与没有启动器（start.bat）的情况自动走上面的旧流程。
-- **多基线补丁（v1.21 起）**：`version.json` 的 `patches[]` 同时列出多份「从某个版本到最新」的补丁（各带 sha256），客户端按自己的版本挑对应那份；顶层 `patch` 保留给旧客户端。
-- **启动器自更新（v1.21 起，启动器 v1.8+）**：补丁可以带新的 `QYingLocal.exe`——新版本自检通过后，启动器把正在运行的自己改名 `QYingLocal.old.exe` 让位、写入新 exe、延迟 2 秒拉起新启动器；改名失败会保留旧启动器并提示，不影响其它文件。
-- **更新清单双通道（v1.22 起）**：`raw.githubusercontent.com` 的 CDN 有缓存；当它返回的版本不比当前新时会再查 GitHub API（`/repos/RintoTan/QYing-Local/contents/version.json`，不走 raw 缓存），取更高的一份。自定义 `QINGYING_UPDATE_URL` 时只用自己的源。
-
-**发版步骤（维护者）**
-
-0. 打包前先记上一版基线：`python scripts/build_patch.py snapshot <上一版>`；新包打好后 `python scripts/build_patch.py make <新版> --from <上一版>` 生成补丁并打印 sha256 / 大小，写进 `version.json` 的 `patch` 与 `zip`，补丁 zip 与完整包一起上传 Release。
-
-1. 改 `app/qingying_web.py` 顶部的 `VERSION` / `VERSION_DATE`，更新界面「关于清影」里的版本徽标与更新日志。
-2. 重新打包免安装 zip（见 `清影-开发文档.md` 的打包章节），在 GitHub 上新建 tag 与 Release，上传 zip。
-3. 把 `version.json` 的 `version` / `date` / `notes` 改成新版本并提交到 `main`。客户端下次点「检查更新」即可看到。
+1. 改 `app/qingying_web.py` 顶部 `VERSION` / `VERSION_DATE`，更新 `index.html` 关于面板的版本徽标与更新日志、`使用说明.txt`、README。
+2. 需要改启动器时改 `launcher/QYingLocal.cs` 的 `LauncherVersion` 并重新编译 `app/QYingLocal.exe`。
+3. 重打包 `release/清影-Windows-免安装.zip`；`python scripts/build_patch.py snapshot <版本>` 记录基线；`python scripts/build_patch.py make <版本> --recent 5` 按规则 A–F 生成补丁与 `index-<版本>.json`。
+4. 用 `index-<版本>.json` 写 `version.json`（`zip` 放最后，含 `size` / `sha256`）。
+5. 新建 tag 与 Release，上传完整包 `QYing-Local-vX.Y-windows-portable.zip`、各补丁 `QYing-Local-vX.Y-from-A.B-patch.zip`、macOS 源码包 `QYing-Local-vX.Y-macos-source.zip`；旧 Release 说明顶部标注「已被 vX.Y 取代」。
+6. 提交 `version.json` 到 `main`。客户端下次「检查更新」即可看到。
 
 ## 免责声明
 

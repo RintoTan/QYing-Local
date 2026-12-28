@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyProduct("QYing Local")]
 [assembly: System.Reflection.AssemblyDescription("QYing Local 启动器")]
 [assembly: System.Reflection.AssemblyCompany("QYing Local")]
-[assembly: System.Reflection.AssemblyFileVersion("1.11.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.11")]
+[assembly: System.Reflection.AssemblyFileVersion("1.12.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.12")]
 
 namespace QYingLocal
 {
@@ -552,6 +552,78 @@ namespace QYingLocal
             try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
         }
 
+        /// <summary>v1.12：全量更新 —— 用解压好的完整包覆盖程序文件；保留用户数据（data / cookies.txt / .env / logs / update）；
+        /// 备份将被覆盖的非 runtime 文件，失败可逐个写回。QYingLocal.exe 同样只暂存，由自检通过后改名让位替换。</summary>
+        public static bool ApplyFull(string baseDir, string srcDir, Action<string> log, bool keepBackup)
+        {
+            if (log == null) log = LauncherLog.Write;
+            StagedExe = "";
+            string baseFull = Path.GetFullPath(baseDir).TrimEnd('\\') + "\\";
+            string srcFull = Path.GetFullPath(srcDir).TrimEnd('\\') + "\\";
+            if (!Directory.Exists(srcDir)) { log("完整包目录不存在: " + srcDir); return false; }
+            string backupDir = Path.Combine(baseDir, @"update\backup");
+            string[] preserved = new string[] { "vendor-media-parser/data/", "vendor-media-parser/logs/", "vendor-media-parser/.env",
+                                                "vendor-media-parser/cookies.txt", ".env", "cookies.txt", "update/" };
+            List<string> done = new List<string>();
+            int copied = 0, backed = 0, skipped = 0;
+            try
+            {
+                if (Directory.Exists(backupDir)) Directory.Delete(backupDir, true);
+                Directory.CreateDirectory(backupDir);
+                foreach (string f in Directory.GetFiles(srcDir, "*", SearchOption.AllDirectories))
+                {
+                    string rel = f.Substring(srcFull.Length).Replace('\\', '/');
+                    string low = rel.ToLowerInvariant();
+                    bool skip = false;
+                    foreach (string pat in preserved) { if (low == pat || low.StartsWith(pat)) { skip = true; break; } }
+                    if (skip) { skipped++; continue; }
+                    string dst = Path.GetFullPath(Path.Combine(baseDir, rel.Replace('/', '\\')));
+                    if (!dst.StartsWith(baseFull, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (string.Equals(rel, "QYingLocal.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try
+                        {
+                            string sx = Path.Combine(baseDir, @"update\QYingLocal.new.exe");
+                            File.Copy(f, sx, true);
+                            StagedExe = sx;
+                        }
+                        catch (Exception exs) { log("暂存新启动器失败（将保留旧启动器）: " + exs.Message); }
+                        continue;
+                    }
+                    bool isRuntime = low.StartsWith("runtime/");
+                    if (File.Exists(dst) && !isRuntime)
+                    {
+                        string bak = Path.Combine(backupDir, rel.Replace('/', '\\'));
+                        Directory.CreateDirectory(Path.GetDirectoryName(bak));
+                        File.Copy(dst, bak, true);
+                        backed++;
+                    }
+                    Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                    File.Copy(f, dst, true);
+                    if (!isRuntime) done.Add(rel.Replace('/', '\\'));
+                    copied++;
+                }
+                log("完整包已应用：覆盖 " + copied + " 个文件（备份 " + backed + " 个，保留用户数据跳过 " + skipped + " 个）");
+                if (!keepBackup) { try { Directory.Delete(backupDir, true); } catch (Exception) { } }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                log("完整包应用失败，开始回滚: " + ex.Message);
+                foreach (string rel in done)
+                {
+                    try
+                    {
+                        string bak = Path.Combine(backupDir, rel);
+                        string dst = Path.Combine(baseDir, rel);
+                        if (File.Exists(bak)) File.Copy(bak, dst, true);
+                    }
+                    catch (Exception ex2) { log("回滚失败: " + rel + " · " + ex2.Message); }
+                }
+                return false;
+            }
+        }
+
         /// <summary>用上一次 Apply 留下的备份目录把文件逐个写回（启动自检失败时回滚）。</summary>
         public static bool Restore(string baseDir, string backupDir, Action<string> log)
         {
@@ -582,7 +654,6 @@ namespace QYingLocal
         public static bool Apply(string baseDir, string stageDir, Action<string> log, bool keepBackup)
         {
             if (log == null) log = LauncherLog.Write;
-            StagedExe = "";
             StagedExe = "";
             string baseFull = Path.GetFullPath(baseDir).TrimEnd('\\') + "\\";
             string stageFull = Path.GetFullPath(stageDir).TrimEnd('\\') + "\\";
@@ -952,7 +1023,7 @@ namespace QYingLocal
     // 关闭 / 重启 / 查看日志 / 打开清影。自绘、跟随系统深浅色与 DPI、Region 圆角。
     internal sealed class AboutForm : Form
     {
-        internal const string LauncherVersion = "v1.11";
+        internal const string LauncherVersion = "v1.12";
         private const int LogicalW = 452;
 
         [DllImport("user32.dll")]
@@ -2062,7 +2133,7 @@ namespace QYingLocal
                 string dir = Path.Combine(baseDir, "update");
                 Directory.CreateDirectory(dir);
                 File.WriteAllText(Path.Combine(dir, "launcher.json"),
-                    "{\"version\":\"" + AboutForm.LauncherVersion + "\",\"native_update\":true,\"pid\":" + Process.GetCurrentProcess().Id + "}",
+                    "{\"version\":\"" + AboutForm.LauncherVersion + "\",\"native_update\":true,\"full_update\":true,\"pid\":" + Process.GetCurrentProcess().Id + "}",
                     new UTF8Encoding(false));
                 try { string oldx = Path.Combine(baseDir, "QYingLocal.old.exe"); if (File.Exists(oldx)) File.Delete(oldx); } catch (Exception) { }
             }
@@ -2382,14 +2453,129 @@ namespace QYingLocal
                 string purl = JsonStr(pblock, "url") ?? "";
                 string psha = (JsonStr(pblock, "sha256") ?? "").ToLowerInvariant();
                 string pfrom = JsonStr(pblock, "from") ?? "";
-                if (purl.Length == 0 || psha.Length != 64)
+                if (purl.Length == 0 || psha.Length != 64 || pfrom != cur)
                 {
-                    FailUpdate("v" + latest + " 没有可用的增量补丁，请到页面「更新与诊断」点「前往下载」下载完整包。");
-                    return;
-                }
-                if (pfrom != cur)
-                {
-                    FailUpdate("这个补丁不是从 v" + cur + " 升级的（from " + pfrom + "），请下载完整包覆盖。");
+                    // v1.12 全量模式：落后超过 5 个版本 / 跨大版本 / require_full / runtime 变了 / 启动器太旧
+                    // → 更新清单没有匹配本版本的补丁，改为下载完整包替换（保留登录态、cookies、下载记录、缓存）
+                    int zi = vjson.IndexOf("\"zip\"");
+                    string zblock = zi >= 0 ? vjson.Substring(zi) : "";
+                    string zurl = JsonStr(zblock, "url") ?? "";
+                    string zsha = (JsonStr(zblock, "sha256") ?? "").ToLowerInvariant();
+                    if (zurl.Length == 0 || zsha.Length != 64)
+                    {
+                        FailUpdate("v" + latest + " 需要完整包更新，但更新清单缺少完整包地址或校验值；请到页面「更新与诊断」点「前往下载」。");
+                        return;
+                    }
+                    System.Net.IWebProxy zproxy = ReadProxy(baseDir);
+                    string zfile = Path.Combine(upd, "full.zip");
+                    string zdir = Path.Combine(upd, "full");
+                    long zmb = JsonNum(zblock, "size");
+                    string zsizeTxt = zmb > 0 ? ("约 " + Math.Max(1, zmb / 1048576) + " MB") : "完整包";
+                    UpdShow("download", 0, "该版本需完整包更新：正在下载 v" + latest + "（" + zsizeTxt + "）…");
+                    if (!DownloadPatch(zurl, zfile, zproxy, delegate(int pct, long got, long total)
+                        {
+                            long tot = total > 0 ? total : got;
+                            UpdShow("download", pct, "正在下载完整包 " + pct + "%（" + (got / 1048576) + " / " + (tot / 1048576) + " MB）");
+                        }))
+                    {
+                        FailUpdate("完整包下载失败：检查网络 / 代理后重试。");
+                        return;
+                    }
+                    UpdShow("verify", 100, "正在校验完整包 sha256…");
+                    if (Sha256File(zfile) != zsha) { TryDeletePath(zfile); FailUpdate("完整包校验不通过（sha256 不一致），已丢弃。"); return; }
+                    TryDeletePath(zdir);
+                    Directory.CreateDirectory(zdir);
+                    System.IO.Compression.ZipFile.ExtractToDirectory(zfile, zdir);
+                    // 完整包可能是「根目录直接放文件」也可能是「清影-Windows-免安装/…」带一层顶层文件夹
+                    string zroot = zdir;
+                    if (!File.Exists(Path.Combine(zdir, "qingying_web.py")))
+                    {
+                        foreach (string sd in Directory.GetDirectories(zdir))
+                        {
+                            if (File.Exists(Path.Combine(sd, "qingying_web.py"))) { zroot = sd; break; }
+                        }
+                    }
+                    if (!File.Exists(Path.Combine(zroot, "qingying_web.py")) || !File.Exists(Path.Combine(zroot, @"static\index.html")))
+                    {
+                        TryDeletePath(zdir);
+                        TryDeletePath(zfile);
+                        FailUpdate("完整包结构不对（缺少 qingying_web.py / static），已放弃，原版本不受影响。");
+                        return;
+                    }
+                    UpdShow("stop", 100, "正在停止清影服务…");
+                    try
+                    {
+                        _expectedExit = true;
+                        Process pz = _child; _child = null;
+                        ServiceControl.KillTree(pz);
+                    }
+                    catch (Exception) { }
+                    ServiceControl.StopAll(_rt);
+                    Thread.Sleep(700);
+                    _expectedExit = false;
+                    UpdShow("apply", 100, "正在替换为 v" + latest + " 的程序文件（保留登录态与下载记录）…");
+                    bool fullOk = false;
+                    try { fullOk = PatchApplier.ApplyFull(baseDir, zroot, null, true); }
+                    catch (Exception zex1) { LauncherLog.Write("完整包替换异常: " + zex1.Message); }
+                    if (!fullOk)
+                    {
+                        PatchApplier.Restore(baseDir, Path.Combine(upd, "backup"), null);
+                        DoStart(true);
+                        FailUpdate("完整包安装失败，已恢复原版本并重新启动（详见启动器日志）。");
+                        return;
+                    }
+                    UpdShow("start", 100, "正在启动 v" + latest + "…");
+                    DoStart(true);
+                    bool zHealthy = false;
+                    for (int zi2 = 0; zi2 < 25; zi2++)
+                    {
+                        Thread.Sleep(1000);
+                        int zc; string zpj = HttpGetText("http://127.0.0.1:8070/api/ping", 2500, out zc);
+                        if (zpj != null && (JsonStr(zpj, "version") ?? "") == latest) { zHealthy = true; break; }
+                    }
+                    if (!zHealthy)
+                    {
+                        LauncherLog.Write("完整包更新后自检失败，回滚");
+                        UpdShow("rollback", 100, "新版本没有正常启动，正在回滚到 v" + cur + "…");
+                        try { ServiceControl.KillTree(_child); } catch (Exception) { }
+                        try { ServiceControl.StopAll(_rt); } catch (Exception) { }
+                        PatchApplier.Restore(baseDir, Path.Combine(upd, "backup"), null);
+                        DoStart(true);
+                        FailUpdate("v" + latest + " 启动失败，已回滚到 v" + cur + "（详见启动器日志）。");
+                        return;
+                    }
+                    bool zExeNote = false;
+                    string zStaged = PatchApplier.StagedExe;
+                    if (!string.IsNullOrEmpty(zStaged) && File.Exists(zStaged))
+                    {
+                        try
+                        {
+                            string zCurExe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                            string zOldExe = Path.Combine(baseDir, "QYingLocal.old.exe");
+                            TryDeletePath(zOldExe);
+                            File.Move(zCurExe, zOldExe);
+                            File.Move(zStaged, zCurExe);
+                            LauncherLog.Write("启动器已替换为新版，重新拉起");
+                            UpdShow("restart", 100, "启动器已更新，正在重新载入…");
+                            ProcessStartInfo zpsi = new ProcessStartInfo("cmd.exe", "/c timeout /t 2 >nul & start \"\" \"" + zCurExe + "\" --no-browser");
+                            zpsi.CreateNoWindow = true;
+                            zpsi.UseShellExecute = false;
+                            zpsi.WindowStyle = ProcessWindowStyle.Hidden;
+                            Process.Start(zpsi);
+                            Thread.Sleep(400);
+                            PostUi(delegate { try { _tray.Visible = false; if (_updForm != null && !_updForm.IsDisposed) _updForm.Close(); } catch (Exception) { } Application.Exit(); });
+                            return;
+                        }
+                        catch (Exception zex2) { LauncherLog.Write("替换启动器失败（保留旧启动器）: " + zex2.Message); zExeNote = true; }
+                    }
+                    TryDeletePath(Path.Combine(upd, "backup"));
+                    TryDeletePath(zdir);
+                    TryDeletePath(zfile);
+                    TryDeletePath(Path.Combine(upd, "pending.txt"));
+                    TryDeletePath(Path.Combine(upd, "pending.json"));
+                    LauncherLog.Write("已全量更新到 v" + latest);
+                    UpdShow("done", 100, "已更新到 v" + latest + (zExeNote ? "（启动器仍是旧版）" : ""));
+                    CloseUpdLater(2600);
                     return;
                 }
                 System.Net.IWebProxy proxy = ReadProxy(baseDir);
