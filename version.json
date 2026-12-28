@@ -1,0 +1,6 @@
+{
+  "version": "1.17",
+  "date": "2026-12-29",
+  "notes": "诊断情况改为独立弹窗；解析结果新增登录态弱提醒；检查更新默认走 GitHub 公开仓库",
+  "url": "https://github.com/RintoTan/QYing-Local/releases/latest"
+}

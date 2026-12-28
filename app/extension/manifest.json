@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "清影 Cookie 助手",
+  "version": "1.0.1",
+  "description": "读取当前浏览器里已登录平台的 Cookie，一键发送给本机清影（127.0.0.1:8070），不用重新登录。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyYBZ6VBrOkPk359cIeUcygD0mAp2Zsj32SDft+5a6UliHSnMGXFxfRTeTTMPclNjERJukRUSvmEkUIWUnfPkK4RHohI1a2sSw/HhitVorCNfaWd32M9AkC5Nvs2FkM4RYfqApAaebjSABgEqOR6TI+WmvVtdwRx0kIrdndP6KuygHWznaXT3NnvQkT4GFbnjqkOHCIR2muVUWvQbQ0G44wsNF8WklB05SoVC4FfPpiQFkLBtA2luSo41kT2CO2W3mNFTgVMIqHMiaxoZFcfJLEwmdhU0ZVji7ZWA0lapDUiii9ZTEjJft/sU0vZ2GdKn+N3nlkHEIpCm5f2wtxTqAwIDAQAB",
+  "permissions": [
+    "cookies"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8070/*",
+    "https://*.youtube.com/*",
+    "https://*.youtu.be/*",
+    "https://*.google.com/*",
+    "https://*.x.com/*",
+    "https://*.twitter.com/*",
+    "https://*.tiktok.com/*",
+    "https://*.xiaohongshu.com/*",
+    "https://*.xhslink.com/*",
+    "https://*.kuaishou.com/*",
+    "https://*.gifshow.com/*",
+    "https://*.bilibili.com/*",
+    "https://*.biliapi.net/*",
+    "https://*.bilivideo.com/*",
+    "https://*.douyin.com/*",
+    "https://*.iesdouyin.com/*",
+    "https://*.weibo.com/*",
+    "https://*.weibo.cn/*",
+    "https://*.sina.com.cn/*",
+    "https://*.tencent.com/*",
+    "https://*.weixin.qq.com/*",
+    "https://*.pinduoduo.com/*",
+    "https://*.yangkeduo.com/*",
+    "https://*.zhihu.com/*",
+    "https://*.doubao.com/*",
+    "https://*.jianying.com/*"
+  ],
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_title": "清影 Cookie 助手",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  }
+}

@@ -1,0 +1,3026 @@
+"""清影 · 本地去水印解析 H5 的薄后端
+
+职责只有三件：
+1. 把 H5 提交的分享文案/链接转发给本机 media-parser（127.0.0.1:8051）
+2. 把返回结果归一化成前端好用的结构
+3. 代理下载（补 Referer / UA，支持 Range，直接以附件流式落盘）
+"""
+import atexit
+import json
+import os
+import re
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import uuid
+
+import requests
+from flask import Flask, Response, jsonify, request, send_from_directory, stream_with_context
+
+def _res_base():
+    if getattr(sys, "frozen", False):
+        return getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+BASE = _res_base()
+PARSER_BASE = os.environ.get("PARSER_BASE", "http://127.0.0.1:8051").rstrip("/")
+def _default_cache_dir():
+    """冻结成 exe 时的缓存位置：按系统放对地方（Windows / macOS / 其它）。"""
+    if os.name == "nt":
+        root = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        return os.path.join(root, "QingYing", "Cache")
+    if sys.platform == "darwin":
+        return os.path.join(os.path.expanduser("~/Library/Caches"), "QingYing")
+    return os.path.join(os.path.expanduser("~/.cache"), "QingYing")
+
+
+if getattr(sys, "frozen", False):
+    CACHE_DIR = _default_cache_dir()
+else:
+    CACHE_DIR = os.path.join(BASE, "cache")
+YT_CACHE = os.path.join(CACHE_DIR, "yt")
+YT_HOSTS = ("tiktok.com", "x.com", "twitter.com", "youtube.com", "youtu.be", "youtube-nocookie.com")
+UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
+CHUNK = 64 * 1024
+VERSION = "1.17"
+VERSION_DATE = "2026-12-29"
+# v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
+# 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
+DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/RintoTan/QYing-Local/main/version.json"
+
+# 开发热重载：只有 qingying_dev.py 启动时才会设置 QINGYING_DEV=1，发布包/普通启动不受影响
+DEV_MODE = os.environ.get("QINGYING_DEV") == "1"
+DEV_INSTANCE = uuid.uuid4().hex
+
+app = Flask(__name__)
+
+
+# ---------- 基础 ----------
+
+def _static_sig() -> str:
+    """static/index.html 的修改指纹；开发模式下前端轮询它来自动刷新。"""
+    try:
+        st = os.stat(os.path.join(BASE, "static", "index.html"))
+        return "%x-%x" % (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return "0"
+
+
+DEV_RELOAD_JS = r"""
+(() => {
+  if (window.__qyDevReload) return;
+  window.__qyDevReload = true;
+  const pill = document.createElement('div');
+  pill.id = 'qyDevPill';
+  pill.textContent = 'DEV · 热重载';
+  pill.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:99999;font:600 11px/1 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:.04em;color:#fff;background:rgba(20,20,24,.72);padding:7px 10px;border-radius:999px;pointer-events:none;backdrop-filter:blur(6px);opacity:.8;transition:background .2s';
+  const mount = () => document.documentElement.appendChild(pill);
+  if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
+  let token = null, fails = 0;
+  async function tick() {
+    try {
+      const r = await fetch('/api/dev/state?ts=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error('state ' + r.status);
+      const j = await r.json();
+      fails = 0;
+      if (!token) {
+        token = j.token;
+      } else if (j.token !== token) {
+        pill.textContent = '已更新 · 刷新中…';
+        location.reload();
+        return;
+      }
+      pill.textContent = 'DEV · 热重载';
+      pill.style.background = 'rgba(20,20,24,.72)';
+      setTimeout(tick, 700);
+    } catch (e) {
+      fails++;
+      pill.textContent = fails > 1 ? '服务重启中 · 等待恢复…' : 'DEV · 热重载';
+      pill.style.background = 'rgba(217,72,15,.86)';
+      setTimeout(tick, 700);
+    }
+  }
+  tick();
+})();
+"""
+
+
+@app.get("/")
+def index():
+    if not DEV_MODE:
+        return send_from_directory(os.path.join(BASE, "static"), "index.html")
+    # 开发模式：在页面末尾注入热重载探针（静态文件本身不改动）
+    with open(os.path.join(BASE, "static", "index.html"), encoding="utf-8") as f:
+        html = f.read()
+    tag = '<script src="/api/dev/reload.js" defer></script>\n'
+    html = html.replace("</body>", tag + "</body>", 1) if "</body>" in html else html + tag
+    resp = Response(html, mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/api/dev/state")
+def dev_state():
+    if not DEV_MODE:
+        return jsonify(ok=False, error="not in dev mode"), 404
+    sig = _static_sig()
+    return jsonify(ok=True, token="%s:%s" % (DEV_INSTANCE, sig), pid=os.getpid(), html=sig)
+
+
+@app.get("/api/dev/reload.js")
+def dev_reload_js():
+    if not DEV_MODE:
+        return ("", 404)
+    resp = Response(DEV_RELOAD_JS, mimetype="application/javascript")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/api/ping")
+def ping():
+    return jsonify(ok=True, version=VERSION, date=VERSION_DATE)
+
+
+def first_url(text: str):
+    m = URL_RE.search(text or "")
+    if not m:
+        return None
+    return m.group(0).rstrip(".,;:!?)）】")
+
+
+def _start_hint() -> str:
+    """告诉用户该双击哪个启动文件（Windows 是 start.bat，其它是 start.command）。"""
+    return "start.bat" if os.name == "nt" else "start.command"
+
+
+def _env_hint() -> str:
+    """配置文件在界面上的写法（按系统换分隔符）。"""
+    return os.path.join("vendor-media-parser", ".env")
+
+
+def friendly(msg: str) -> str:
+    if ("小红书" in msg or "快手" in msg) and "Cookie" in msg:
+        who = "小红书" if "小红书" in msg else "快手"
+        return (f"{who}这条需要登录态：打开清影右上角「关于清影 → 登录态」，把 {who} 的 Cookie 粘进去点保存，"
+                "即刻生效，不用改文件、不用重启。")
+    return msg or "解析失败，换个链接再试试"
+
+
+def safe_name(s: str, fallback: str = "media") -> str:
+    s = re.sub(r"[\\/:*?\"<>|\r\n\t#]+", " ", s or "")
+    s = re.sub(r"\s+", " ", s).strip(" .")
+    return (s or fallback)[:70]
+
+
+def referer_for(u: str) -> str:
+    host = (urllib.parse.urlparse(u).hostname or "").lower()
+    rules = [
+        (("hdslb", "bilibili", "bilivideo", "akamaized"), "https://www.bilibili.com/"),
+        (("douyin", "amemv", "iesdouyin", "douyinpic", "douyinstatic"), "https://www.douyin.com/"),
+        (("xiaohongshu", "xhscdn", "xhslink"), "https://www.xiaohongshu.com/"),
+        (("kuaishou", "yximgs", "wsukwai", "kwai"), "https://www.kuaishou.com/"),
+        (("weibo", "sinaimg", "weibocdn"), "https://weibo.com/"),
+        (("weixin", "qpic", "qq.com"), "https://mp.weixin.qq.com/"),
+    ]
+    for keys, ref in rules:
+        if any(k in host for k in keys):
+            return ref
+    p = urllib.parse.urlparse(u)
+    return f"{p.scheme}://{p.netloc}/"
+
+
+def proxied(u: str, inline: bool = False) -> str:
+    if not u:
+        return ""
+    prefix = "/api/media?inline=1&" if inline else "/api/download?"
+    return prefix + urllib.parse.urlencode({"url": u})
+
+
+# ---------- yt-dlp 通道：TikTok / X / YouTube ----------
+
+YT_SESSIONS = {}   # sid -> 解析结果（清晰度列表等），供稍后开始下载
+YT_TASKS = {}      # tid -> 下载/合并任务
+YT_LOCK = threading.Lock()
+YT_SESSION_TTL = 1800
+YT_TASK_TTL = 6 * 3600
+
+
+def _ffmpeg_bin():
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return shutil.which("ffmpeg")
+
+
+def _is_yt(url: str) -> bool:
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    return any(host == h or host.endswith("." + h) for h in YT_HOSTS)
+
+
+def _yt_platform(url: str) -> str:
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    if "youtube" in host or host.endswith("youtu.be"):
+        return "YouTube"
+    if "tiktok" in host:
+        return "TikTok"
+    if any(h in host for h in ("bilibili", "b23.tv", "bili2233", "bili22", "bili23", "bili33")):
+        return "哔哩哔哩"
+    return "X"
+
+
+# 哔哩哔哩（v1.15）：有登录 Cookie 时改走 yt-dlp（DASH 音视频分离 + 本机 ffmpeg 合并），
+# 因为 B 站单文件 durl 接口（html5 / 普通平台都一样，实测）最高只给 720P；DASH 才给 1080P，
+# 1080P+ / 1080P60 / 4K 还要大会员账号的 Cookie。yt-dlp 失败（风控 / 解析异常）再回退老解析器。
+BILI_HOSTS = ("bilibili.com", "b23.tv", "bili2233.cn", "bili22.cn", "bili23.cn", "bili33.cn", "bilibili.tv")
+
+
+def _is_bili(url: str) -> bool:
+    host = (urllib.parse.urlparse(url or "").hostname or "").lower()
+    return any(host == h or host.endswith("." + h) for h in BILI_HOSTS)
+
+
+def _bili_cookie() -> str:
+    v = ""
+    try:
+        v = _cookie_db_get("cookie_bilibili") or ""
+    except Exception:
+        v = ""
+    if not v:
+        try:
+            v = (os.environ.get("BILIBILI_COOKIE") or "").strip() or _env_value("BILIBILI_COOKIE")
+        except Exception:
+            v = ""
+    return (v or "").strip()
+
+
+def _bili_headers(url: str):
+    """给 yt-dlp 的 B 站请求加登录 Cookie（yt-dlp 的 cookie 走 headers，不需要写 cookiefile）。"""
+    if not _is_bili(url):
+        return {}
+    ck = _bili_cookie()
+    if not ck:
+        return {}
+    return {"Cookie": ck, "Referer": "https://www.bilibili.com/"}
+
+
+def _load_proxy_from_dotenv():
+    """可选：在 vendor-media-parser/.env 里写 QINGYING_PROXY=http://127.0.0.1:7890 自动给 yt-dlp / requests 用。"""
+    for d in (os.path.join(BASE, "vendor-media-parser"), BASE):
+        p = os.path.join(d, ".env")
+        if not os.path.isfile(p):
+            continue
+        try:
+            with open(p, encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    if k.strip().upper() in ("QINGYING_PROXY", "HTTPS_PROXY", "ALL_PROXY") and v.strip():
+                        v = v.strip().strip('"').strip("'")
+                        for kk in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"):
+                            os.environ.setdefault(kk, v)
+        except OSError:
+            pass
+
+
+_load_proxy_from_dotenv()
+
+
+def _yt_cookies_file():
+    """可选：把浏览器导出的 cookies.txt 放到 vendor-media-parser/cookies.txt 自动使用。"""
+    for d in (os.path.join(BASE, "vendor-media-parser"), BASE):
+        p = os.path.join(d, "cookies.txt")
+        if os.path.isfile(p) and os.path.getsize(p) > 0:
+            return p
+    return None
+
+
+def _yt_js_runtimes():
+    """YouTube 的播放地址需要 JS 运行时解挑战：优先用随包的 quickjs-ng（约 1.4–2 MB），
+    其次本机的 node / deno。"""
+    base = os.path.join(BASE, "tools", "qjs")
+    names = ("qjs.exe", "qjs") if os.name == "nt" else ("qjs", "qjs.exe")
+    for name in names:
+        p = os.path.join(base, name)
+        if os.path.isfile(p):
+            return {"quickjs": {"path": p}}
+    node = shutil.which("node")
+    if not node:
+        for cand in (r"C:\Program Files\nodejs\node.exe", "/opt/homebrew/bin/node", "/usr/local/bin/node", "/opt/local/bin/node"):
+            if os.path.isfile(cand):
+                node = cand
+                break
+    if node:
+        return {"node": {"path": node}}
+    if shutil.which("deno"):
+        return {"deno": {}}
+    return {}
+
+
+def _yt_base_opts():
+    o = {
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "no_color": True,
+        "noplaylist": True,
+        "retries": 3,
+        "socket_timeout": 30,
+    }
+    fp = _ffmpeg_bin()
+    if fp:
+        o["ffmpeg_location"] = fp
+    ck = _yt_cookies_file()
+    if ck:
+        o["cookiefile"] = ck
+    o["js_runtimes"] = _yt_js_runtimes()
+    return o
+
+
+def _yt_err_msg(e, url: str = "") -> str:
+    msg = str(e) or ""
+    low = msg.lower()
+    first = msg.splitlines()[0] if msg else "未知错误"
+    platform = _yt_platform(url) if url else "YouTube"
+    # X 的 TweetTombstone / 成人或敏感内容：未登录访客只能看到 "Video #N is unavailable" / "No video could be found"
+    if platform == "X" and any(k in low for k in (
+            "video #", "no video could be found", "tombstone", "unavailable",
+            "nsfw", "sensitive", "adult", "age-restricted", "age restricted",
+            "login required", "requires authentication", "not authorized")):
+        if _yt_cookies_file():
+            return ("这条 X 推文没解析到视频：成人 / 敏感内容需要登录，或者推文已删除、受保护。"
+                    "已检测到 cookies.txt，但登录态可能失效或缺少 auth_token / ct0 —— "
+                    "打开清影右上角「关于清影 → 登录态」，重新粘贴 X 的 Cookie 或导入新的 cookies.txt 后再试。")
+        return ("这条 X 推文没解析到视频：成人 / 敏感内容、受保护或已删除的推文需要登录才能查看。"
+                "解决办法：在已登录 X 的浏览器里复制 Cookie（需包含 auth_token 和 ct0），"
+                "粘贴到清影右上角「关于清影 → 登录态 → X」点保存即可，不用重启。")
+    if any(k in low for k in ("sign in", "login", "cookies", "not a bot")):
+        if platform == "YouTube":
+            return ("YouTube 需要登录验证：先确认代理可用；仍不行就在能登录 YouTube 的浏览器里复制 Cookie，"
+                    "粘贴到清影右上角「关于清影 → 登录态 → YouTube」保存（或导入导出的 cookies.txt），不用重启。")
+        return (f"{platform} 这条内容需要登录：在已登录的浏览器里复制 Cookie，"
+                "粘贴到清影右上角「关于清影 → 登录态」对应平台保存即可，不用重启。")
+    if any(k in low for k in ("proxy", "timed out", "timeout", "connection", "getaddrinfo",
+                              "unable to download webpage", "failed to resolve", "network", "ssl")):
+        return f"连不上 {platform}：本机需要可用的网络代理（在 vendor-media-parser/.env 设置 QINGYING_PROXY 后重启清影）。"
+    return "解析失败：" + first[:140]
+
+
+def _fmt_size(f):
+    return f.get("filesize") or f.get("filesize_approx") or 0
+
+
+def _pick_yt_formats(info):
+    """把 yt-dlp 的 formats 整理成「清晰度」选项。
+    - 分轨视频（YouTube）：优先 H.264（avc1, mp4，≤1080P 通用），高分辨率只有 VP9 / AV1；
+    - 一体流（TikTok / X）：直接可下。"""
+    fmts = info.get("formats") or []
+    dur = float(info.get("duration") or 0)
+
+    def fsize(f):
+        n = _fmt_size(f)
+        if not n and dur and f.get("tbr"):
+            n = f["tbr"] * 1000 / 8 * dur
+        return int(n or 0)
+
+    audio = [f for f in fmts if (f.get("acodec") or "").startswith("mp4a")
+             and f.get("vcodec") in (None, "none") and fsize(f)]
+    if not audio:
+        audio = [f for f in fmts if f.get("vcodec") in (None, "none") and f.get("acodec") not in (None, "none") and fsize(f)]
+    audio.sort(key=lambda f: (-(f.get("abr") or 0), 1 if "drc" in (f.get("format_id") or "") else 0))
+    afmt = audio[0] if audio else None
+
+    def codec_name(f):
+        v = f.get("vcodec") or ""
+        if v.startswith("avc1"):
+            return "H.264"
+        if v.startswith(("vp9", "vp09")):
+            return "VP9"
+        if v.startswith(("av01", "av1")):
+            return "AV1"
+        return (v.split(".")[0] or "视频").upper()
+
+    def rank(f):
+        v = f.get("vcodec") or ""
+        c = 0 if v.startswith("avc1") else (1 if v.startswith(("vp9", "vp09")) else (2 if v.startswith(("av01", "av1")) else 3))
+        direct = 0 if (f.get("protocol") or "").startswith("http") else 1   # 直连 https 优先于 m3u8 分片
+        return (c, direct, 0 if (f.get("ext") or "") == "mp4" else 1, -(f.get("fps") or 0), -(f.get("tbr") or 0))
+
+    dash, prog = {}, {}
+    for f in fmts:
+        if f.get("ext") in ("mhtml",):
+            continue
+        h = f.get("height")
+        if not h:
+            continue
+        v, a = f.get("vcodec"), f.get("acodec")
+        if v in (None, "none"):
+            continue
+        if a in (None, "none"):
+            dash.setdefault(h, []).append(f)
+        else:
+            prog.setdefault(h, []).append(f)
+
+    opts, seen = [], set()
+    for h in sorted(set(dash) | set(prog), reverse=True):
+        if h in dash:
+            f = sorted(dash[h], key=rank)[0]
+            vs, as_ = fsize(f), fsize(afmt) if afmt else 0
+            if not afmt:
+                continue
+            spec = f'{f["format_id"]}+{afmt["format_id"]}'
+            size = vs + as_
+        else:
+            f = sorted(prog[h], key=lambda x: -(x.get("tbr") or 0))[0]
+            vs, as_ = fsize(f), 0
+            spec = f["format_id"]
+            size = vs
+        w = f.get("width") or 0
+        label = f"{w}×{h}" if (w and w > h) else f"{h}P"
+        if label in seen:
+            continue
+        seen.add(label)
+        opts.append({
+            "label": label, "height": h, "fps": round(f.get("fps") or 0),
+            "codec": codec_name(f), "size": size, "vsize": vs, "asize": as_, "spec": spec,
+            "note": "音视频本机合并" if "+" in spec else "原片直下",
+        })
+    if not opts:
+        # 兜底：没有分辨率元数据的单流（X / Twitter 的动图 GIF 与部分短视频）
+        cands = [f for f in fmts if f.get("url") and f.get("vcodec") != "none"
+                 and (f.get("vcodec") or (f.get("ext") or "") in ("mp4", "webm", "mov", "m4v"))]
+        if cands:
+            f = sorted(cands, key=lambda x: -fsize(x))[0]
+            ext = (f.get("ext") or "mp4").upper()
+            opts.append({
+                "label": "原片", "height": 0, "fps": round(f.get("fps") or 0), "codec": ext,
+                "size": fsize(f), "vsize": fsize(f), "asize": 0, "spec": f["format_id"], "note": "原视频",
+            })
+    return opts[:6]
+
+
+def _img_dims(b):
+    """从 JPEG / WebP / PNG 头部读真实像素尺寸（yt-dlp 给的缩略图元数据不可靠）。"""
+    try:
+        if b[:2] == b"\xff\xd8":
+            i = 2
+            while i < len(b) - 9:
+                if b[i] != 0xFF:
+                    i += 1
+                    continue
+                m = b[i + 1]
+                if m in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                    h = (b[i + 5] << 8) + b[i + 6]
+                    w = (b[i + 7] << 8) + b[i + 8]
+                    return w, h
+                if m in (0xD8, 0xD9) or 0xD0 <= m <= 0xD7:
+                    i += 2
+                else:
+                    ln = (b[i + 2] << 8) + b[i + 3]
+                    i += 2 + max(ln, 2)
+            return None
+        if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+            tag = b[12:16]
+            if tag == b"VP8X":
+                w = 1 + (b[24] | (b[25] << 8) | (b[26] << 16))
+                h = 1 + (b[27] | (b[28] << 8) | (b[29] << 16))
+                return w, h
+            if tag == b"VP8 ":
+                w = ((b[26] | (b[27] << 8)) & 0x3FFF); h = ((b[28] | (b[29] << 8)) & 0x3FFF)
+                return w, h
+            if tag == b"VP8L":
+                v = int.from_bytes(b[21:25], "little")
+                return (v & 0x3FFF) + 1, ((v >> 14) & 0x3FFF) + 1
+            return None
+        if b[:8] == b"\x89PNG\r\n\x1a\n":
+            return int.from_bytes(b[16:20], "big"), int.from_bytes(b[20:24], "big")
+    except Exception:
+        return None
+    return None
+
+
+def _probe_img(url):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"Range": "bytes=0-65535", "User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            b = r.read(65536)
+        return _img_dims(b)
+    except Exception:
+        return None
+
+
+def _yt_covers(info, base):
+    """封面尺寸：实测每个候选缩略图的真实像素，只保留原生 16:9 / 9:16 且宽度≥300 的版本。"""
+    from concurrent.futures import ThreadPoolExecutor
+    cands, seen_url = [], set()
+    prefer = ("maxresdefault", "hq720", "hqdefault", "mqdefault", "default")
+    thumbs = info.get("thumbnails") or []
+    # 按名字优先级排序（YouTube），其余平台保持原顺序
+    def pkey(t):
+        u = t.get("url") or ""
+        for i, k in enumerate(prefer):
+            if k in u:
+                return (i, 0 if (".jpg" in u or ".webp" not in u.split("?")[0]) else 1)
+        return (len(prefer), 0)
+    seen_var = set()
+    for t in sorted(thumbs, key=pkey):
+        u = (t.get("url") or "").strip()
+        if not u or "sqp=" in u or u in seen_url:
+            continue
+        var = u.split("?")[0].rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        if var in seen_var:      # 同名变体（jpg/webp）只取一个
+            continue
+        seen_var.add(var)
+        seen_url.add(u)
+        cands.append(u)
+    cands = cands[:5]
+    if not cands:
+        return [], 0
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        dims = list(ex.map(_probe_img, cands))
+    items = []
+    for u, d in zip(cands, dims):
+        if not d:
+            continue
+        w, h = d
+        if w < 300 or h < 150:
+            continue
+        ratio = w / h
+        if not (1.5 <= ratio <= 1.95 or 0.5 <= ratio <= 0.7):
+            continue
+        ext = "webp" if (".webp" in u.split("?")[0]) else "jpg"
+        items.append({"w": w, "h": h, "ext": ext, "src": u})
+    # 大的在前；同尺寸 JPG 优先；面积相近（±2%）只留一个
+    items.sort(key=lambda x: (-(x["w"] * x["h"]), 0 if x["ext"] == "jpg" else 1))
+    picked = []
+    for it in items:
+        if any(abs(it["w"] * it["h"] - p["w"] * p["h"]) <= 0.02 * p["w"] * p["h"] for p in picked):
+            continue
+        picked.append(it)
+    covers = []
+    for it in picked[:4]:
+        covers.append({
+            "label": "%d×%d %s" % (it["w"], it["h"], it["ext"].upper()),
+            "w": it["w"], "h": it["h"], "ext": it["ext"],
+            "url": proxied(it["src"], inline=True),
+            "download": proxied(it["src"]) + "&name=" + urllib.parse.quote(
+                "%s-封面-%dx%d.%s" % (base, it["w"], it["h"], it["ext"])),
+        })
+    default = 0
+    return covers, default
+
+
+def _build_covers(urls, base, limit=4):
+    """非 YouTube 平台的封面候选：实测每个候选图的真实尺寸，去重后给前端做封面预览/尺寸切换。"""
+    cands = []
+    for u in urls or []:
+        if not isinstance(u, str):
+            continue
+        u = u.strip()
+        if u.startswith("//"):
+            u = "https:" + u
+        if not u.lower().startswith("http") or u in cands:
+            continue
+        cands.append(u)
+    cands = cands[:6]
+    if not cands:
+        return []
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        dims = list(ex.map(_probe_img, cands))
+    items = []
+    for u, d in zip(cands, dims):
+        if not d:
+            continue
+        w, h = d
+        if w < 120 or h < 120:
+            continue
+        path = u.split("?")[0].lower()
+        ext = "png" if path.endswith(".png") else ("webp" if path.endswith(".webp") else "jpg")
+        items.append({"w": w, "h": h, "ext": ext, "src": u})
+    items.sort(key=lambda x: (-(x["w"] * x["h"]), 0 if x["ext"] == "jpg" else 1))
+    picked = []
+    for it in items:
+        if any(abs(it["w"] * it["h"] - p["w"] * p["h"]) <= 0.02 * p["w"] * p["h"] for p in picked):
+            continue
+        picked.append(it)
+    out = []
+    for it in picked[:limit]:
+        out.append({
+            "label": "%d×%d %s" % (it["w"], it["h"], it["ext"].upper()),
+            "w": it["w"], "h": it["h"], "ext": it["ext"],
+            "url": proxied(it["src"], inline=True),
+            "download": proxied(it["src"]) + "&name=" + urllib.parse.quote(
+                "%s-封面-%dx%d.%s" % (base, it["w"], it["h"], it["ext"])),
+        })
+    return out
+
+
+def yt_parse(url: str):
+    """只取元数据 + 清晰度列表（不下载）；多图/多视频推文会返回 items 列表。"""
+    import yt_dlp
+
+    try:
+        _opts = _yt_base_opts()
+        _bh = _bili_headers(url)
+        if _bh:
+            _opts["http_headers"] = _bh
+        with yt_dlp.YoutubeDL(_opts) as ydl:
+            info = ydl.extract_info(url, download=False) or {}
+    except Exception as e:
+        err = _yt_err_msg(e, url)
+        res = {"ok": False, "error": err}
+        if any(k in err for k in ("cookies.txt", "登录", "Cookie", "cookies")):
+            key = {"YouTube": "youtube", "X": "x", "TikTok": "tiktok"}.get(_yt_platform(url), "")
+            if key:
+                res["cookie_platform"] = key
+        return res
+
+    raw_entries = info.get("entries") if isinstance(info.get("entries"), list) else None
+    entries = [e for e in raw_entries if isinstance(e, dict)] if raw_entries else [info]
+    entries = entries[:12]
+    platform = _yt_platform(url)
+    items = []
+    for pos, e in enumerate(entries):
+        fmts = _pick_yt_formats(e)
+        if not fmts:
+            continue
+        tb = " ".join([str(e.get("thumbnail") or "")] + [str(t.get("url") or "") for t in (e.get("thumbnails") or [])])
+        items.append({
+            "i": len(items), "entry": pos,
+            "title": str(e.get("title") or e.get("id") or ("媒体 %d" % (len(items) + 1))).strip(),
+            "duration": int(e.get("duration") or 0),
+            "xgif": "tweet_video_thumb" in tb,
+            "gif": platform == "X",
+            "formats": fmts,
+            "default": next((k for k, f in enumerate(fmts) if f["codec"] == "H.264" and 0 < f["height"] <= 1080), 0),
+            "cover_raw": e.get("thumbnail") or "",
+        })
+    if not items:
+        return {"ok": False, "error": "这个链接没有可下载的视频画面，换一条试试。"}
+
+    first = items[0]
+    primary_info = entries[first["entry"]] if first["entry"] < len(entries) else {}
+    formats, default, is_xgif = first["formats"], first["default"], first["xgif"]
+    multi = len(items) > 1
+    title = str(info.get("title") or first["title"] or "未命名作品").strip() or "未命名作品"
+    base = safe_name(title)
+
+    now = time.time()
+    sid = uuid.uuid4().hex[:12]
+    with YT_LOCK:
+        for k in [k for k, v in YT_SESSIONS.items() if now - v["t"] > YT_SESSION_TTL]:
+            YT_SESSIONS.pop(k, None)
+        YT_SESSIONS[sid] = {"url": url, "t": now, "formats": formats, "title": title, "items": items}
+
+    covers, cov_def = _yt_covers(primary_info, base)
+    cover_raw = primary_info.get("thumbnail") or ""
+    cover = covers[cov_def]["url"] if covers else (proxied(cover_raw, inline=True) if cover_raw else "")
+    cover_dl = covers[cov_def]["download"] if covers else (
+        (proxied(cover_raw) + "&name=" + urllib.parse.quote(base + "-封面.jpg")) if cover_raw else "")
+
+    pub_items = [{
+        "i": it["i"], "title": it["title"], "duration": it["duration"], "xgif": it["xgif"],
+        "gif": it["gif"], "formats": it["formats"], "default": it["default"],
+        "cover": proxied(it["cover_raw"], inline=True) if it["cover_raw"] else "",
+    } for it in items]
+
+    return {
+        "ok": True,
+        "platform": platform,
+        "title": title,
+        "desc": (info.get("description") or "").strip(),
+        "author": {"name": info.get("uploader") or info.get("channel") or (primary_info.get("uploader") or ""), "avatar": ""},
+        "cover": cover,
+        "cover_dl": cover_dl,
+        "covers": covers,
+        "cover_default": cov_def,
+        "videos": [{"label": "", "quality": "", "url": "", "download": "", "preview": ""}],
+        "images": [],
+        "music": "",
+        "kind": "video",
+        "elapsed": 0,
+        # v1.17：解析结果里的登录态弱提醒（B 站配了 Cookie 却只到 720P 时也会提示刷新）
+        "cookie_tip": _cookie_tip(platform, max([f.get("height") or 0 for f in formats] or [0])),
+        "yt": {
+            "sid": sid,
+            "duration": int(primary_info.get("duration") or 0),
+            "formats": formats,
+            "default": default,
+            "gif": platform == "X",
+            "xgif": is_xgif,
+            "items": pub_items if multi else [],
+            "hint": "点清晰度，再点下载：视频轨和音频轨在本机下载后用内置 ffmpeg 合并成 MP4，进度实时显示。",
+        },
+    }
+
+
+def _yt_hook(tid, d):
+    task = YT_TASKS.get(tid)
+    if not task:
+        return
+    fd = d.get("info_dict") or {}
+    is_audio = (fd.get("vcodec") in (None, "none")) and (fd.get("acodec") not in (None, "none"))
+    try:
+        if d.get("status") == "downloading":
+            got = d.get("downloaded_bytes") or 0
+            tot = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            if is_audio:
+                task["phase"] = "audio"
+                if tot:
+                    task["a_total"] = max(task.get("a_total") or 0, tot)
+                base = task.get("v_total") or task.get("vsize") or 0
+                task["got"] = base + got
+            else:
+                task["phase"] = "video"
+                if tot:
+                    task["v_total"] = max(task.get("v_total") or 0, tot)
+                task["got"] = got
+            vt = task.get("v_total") or task.get("vsize") or 0
+            at = task.get("a_total") or task.get("asize") or 0
+            total = vt + at
+            if total > 0:
+                task["total"] = total
+                task["percent"] = max(task.get("percent", 0.0), min(99.0, task["got"] / total * 100))
+            elif tot:
+                task["total"] = tot
+                task["percent"] = max(task.get("percent", 0.0), min(99.0, got / tot * 100))
+            task["speed"] = d.get("speed") or 0
+            task["eta"] = d.get("eta") or 0
+        elif d.get("status") == "finished":
+            task["speed"] = 0
+            if task.get("mode") == "audio":
+                task["phase"] = "converting"
+                task["percent"] = max(task.get("percent", 0.0), 99.0)
+                return
+            if is_audio:
+                task["a_total"] = max(task.get("a_total") or 0, task.get("got", 0) - (task.get("v_total") or task.get("vsize") or 0))
+            if "+" in (task.get("spec") or ""):
+                if is_audio or task.get("phase") == "audio":
+                    task["phase"] = "merging"
+                    task["percent"] = max(task.get("percent", 0.0), 99.0)
+            else:
+                task["phase"] = "finalizing"
+                task["percent"] = 99.5
+    except Exception:
+        pass
+
+
+GIF_PRESETS = {
+    "orig": {"label": "原画", "edge": 0, "fps": 24},
+    "720": {"label": "高清 720P", "edge": 720, "fps": 20},
+    "540": {"label": "中等 540P", "edge": 540, "fps": 15},
+    "480": {"label": "轻量 480P", "edge": 480, "fps": 12},
+}
+
+
+def _media_duration(path):
+    try:
+        r = subprocess.run([_ffmpeg_bin() or "ffmpeg", "-hide_banner", "-i", path],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20)
+        m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", r.stderr or "")
+        if m:
+            return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    except Exception:
+        pass
+    return 0.0
+
+
+def _ffmpeg_gif(tid, src):
+    """把下载好的 MP4 转成真正的循环 GIF（单命令：调色板 + 抖动）。"""
+    task = YT_TASKS.get(tid) or {}
+    preset = GIF_PRESETS.get(task.get("gif") or "orig", GIF_PRESETS["orig"])
+    ff = _ffmpeg_bin() or "ffmpeg"
+    out = os.path.splitext(src)[0] + ".gif"
+    fps, edge = preset["fps"], preset["edge"]
+    vf = "fps=%d," % fps
+    if edge:
+        vf += ("scale=w='if(gte(iw,ih),min(iw,%d),-2)':h='if(gte(iw,ih),-2,min(ih,%d))':flags=lanczos," % (edge, edge))
+    vf += "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
+    dur = _media_duration(src)
+    cmd = [ff, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-i", src,
+           "-filter_complex", vf, "-loop", "0", out]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    tail = []
+    for line in p.stdout:
+        line = line.strip()
+        if line.startswith("out_time_us="):
+            if dur > 0:
+                try:
+                    sec = int(line.split("=", 1)[1]) / 1e6
+                    task["percent"] = max(task.get("percent", 0.0), min(97.0, 2.0 + 95.0 * sec / dur))
+                except ValueError:
+                    pass
+        elif line and "=" not in line:
+            tail.append(line)
+    rc = p.wait()
+    if rc != 0 or not os.path.isfile(out):
+        raise RuntimeError("GIF 生成失败：" + (tail[-1] if tail else "ffmpeg 出错"))
+    task["percent"] = max(task.get("percent", 0.0), 98.0)
+    return out
+
+
+def _run_ffmpeg_progress(tid, cmd, dur, lo, hi):
+    task = YT_TASKS.get(tid) or {}
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    except Exception as e:
+        task["_fferr"] = str(e)[:140]
+        return 1
+    tail = []
+    for line in p.stdout:
+        line = line.strip()
+        if line.startswith("out_time_us="):
+            if dur > 0:
+                try:
+                    sec = int(line.split("=", 1)[1]) / 1e6
+                    task["percent"] = max(task.get("percent", 0.0),
+                                          min(hi - 0.5, lo + (hi - lo - 0.5) * max(0.0, min(1.0, sec / dur))))
+                except ValueError:
+                    pass
+        elif line and "=" not in line:
+            tail.append(line)
+    rc = p.wait()
+    if rc != 0:
+        task["_fferr"] = tail[-1][:140] if tail else ("ffmpeg 退出码 %d" % rc)
+    return rc
+
+
+def _ffmpeg_audio(tid, src, codec, out):
+    """从视频里抽出音轨：MP3 转 192k 码率；M4A 优先直接复制 AAC（不重编码、更快），不行再转 AAC。"""
+    ff = _ffmpeg_bin() or "ffmpeg"
+    dur = _media_duration(src)
+    head = [ff, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-i", src, "-vn"]
+    task = YT_TASKS.get(tid) or {}
+    if codec == "mp3":
+        cmds = [head + ["-c:a", "libmp3lame", "-b:a", "192k", "-id3v2_version", "3", "-f", "mp3", out]]
+    else:
+        cmds = [head + ["-c:a", "copy", "-movflags", "+faststart", "-f", "mp4", out],
+                head + ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "mp4", out]]
+    for cmd in cmds:
+        task.pop("_fferr", None)
+        rc = _run_ffmpeg_progress(tid, cmd, dur, 70.0, 99.0)
+        if rc == 0 and os.path.isfile(out) and os.path.getsize(out) > 1024:
+            return out
+    raise RuntimeError("音频转换失败" + ("：" + task["_fferr"] if task.get("_fferr") else "（这条视频的音轨 ffmpeg 处理不了）"))
+
+
+def _audio_remote_worker(tid):
+    """非 yt 平台（抖音 / B站 / 小红书…）的音频提取：先把源视频落到本机缓存，再抽音轨。"""
+    task = YT_TASKS.get(tid)
+    if not task:
+        return
+    t0 = time.time()
+    codec = task.get("codec") or "mp3"
+    src = os.path.join(YT_CACHE, task["stem"] + "._src")
+    out = os.path.join(YT_CACHE, task["stem"] + "." + codec)
+    try:
+        os.makedirs(YT_CACHE, exist_ok=True)
+        url = task["url"]
+        headers = {"User-Agent": UA, "Referer": referer_for(url), "Accept": "*/*"}
+        with requests.get(url, headers=headers, stream=True, timeout=(15, 90)) as r:
+            if r.status_code >= 400:
+                raise RuntimeError("视频地址返回 %d，直链可能已过期：重新解析一次再试" % r.status_code)
+            total = int(r.headers.get("Content-Length") or 0)
+            task["total"] = total
+            got = 0
+            with open(src, "wb") as f:
+                for chunk in r.iter_content(256 * 1024):
+                    if not chunk:
+                        continue
+                    f.write(chunk)
+                    got += len(chunk)
+                    task["got"] = got
+                    if total > 0:
+                        task["percent"] = max(task.get("percent", 0.0), min(69.0, got / total * 69.0))
+                    else:
+                        task["percent"] = max(task.get("percent", 0.0), 20.0)
+        task["phase"] = "converting"
+        task["percent"] = max(task.get("percent", 0.0), 70.0)
+        _ffmpeg_audio(tid, src, codec, out)
+        fname = os.path.basename(out)
+        size = os.path.getsize(out)
+        task.update(
+            state="done", phase="done", percent=100, size=size,
+            file={
+                "f": fname, "size": size, "name": task["out_name"],
+                "inline": "/api/local?" + urllib.parse.urlencode({"f": fname, "inline": "1"}),
+                "download": "/api/local?" + urllib.parse.urlencode({"f": fname, "name": task["out_name"]}),
+            },
+            elapsed=round(time.time() - t0, 1),
+        )
+    except Exception as e:
+        msg = str(e) or "音频提取失败"
+        low = msg.lower()
+        if any(k in low for k in ("timed out", "timeout", "connection", "getaddrinfo", "ssl", "proxy")):
+            msg = "下载源视频超时：检查网络后重试"
+        task.update(state="error", error=msg.splitlines()[0][:160], elapsed=round(time.time() - t0, 1))
+    finally:
+        try:
+            os.remove(src)
+        except OSError:
+            pass
+
+
+def _yt_worker(tid):
+    task = YT_TASKS.get(tid)
+    if not task:
+        return
+    t0 = time.time()
+    try:
+        import yt_dlp
+        os.makedirs(YT_CACHE, exist_ok=True)
+        opts = _yt_base_opts()
+        _bh = _bili_headers(task.get("url") or "")
+        if _bh:
+            opts["http_headers"] = _bh
+        opts.update({
+            "outtmpl": os.path.join(YT_CACHE, task["stem"] + ".%(ext)s"),
+            "progress_hooks": [lambda d: _yt_hook(tid, d)],
+        })
+        is_audio_task = task.get("mode") == "audio"
+        if is_audio_task:
+            codec = task.get("codec") or "mp3"
+            opts.update({
+                "format": "bestaudio[ext=m4a]/bestaudio/best",
+                "postprocessors": [{
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": codec,
+                    "preferredquality": "192" if codec == "mp3" else "0",
+                }],
+            })
+        else:
+            opts.update({"format": task["spec"], "merge_output_format": "mp4"})
+        if task.get("entry") is not None:
+            opts.pop("noplaylist", None)
+            opts["playlist_items"] = str(int(task["entry"]) + 1)
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(task["url"], download=True) or {}
+        _ent = info.get("entries")
+        if isinstance(_ent, list) and _ent:
+            rd = ((_ent[0].get("requested_downloads") or [{}])[0]) if isinstance(_ent[0], dict) else {}
+        else:
+            rd = (info.get("requested_downloads") or [{}])[0]
+        path = rd.get("filepath") or ""
+        if not path or not os.path.exists(path):
+            path = info.get("_filename") or ""
+        if not path or not os.path.exists(path):
+            for ext in (("mp3", "m4a", "aac", "opus", "ogg") if is_audio_task else ("mp4", "mkv", "webm")):
+                cand = os.path.join(YT_CACHE, task["stem"] + "." + ext)
+                if os.path.exists(cand):
+                    path = cand
+                    break
+        if not path or not os.path.exists(path):
+            raise RuntimeError("合并完成但没找到输出文件")
+        if task.get("mode") == "gif":
+            task["phase"] = "gif"
+            task["speed"] = 0
+            path = _ffmpeg_gif(tid, path)
+        fname = os.path.basename(path)
+        size = os.path.getsize(path)
+        task.update(
+            state="done", phase="done", percent=100, size=size,
+            file={
+                "f": fname, "size": size, "name": task["out_name"],
+                "inline": "/api/local?" + urllib.parse.urlencode({"f": fname, "inline": "1"}),
+                "download": "/api/local?" + urllib.parse.urlencode({"f": fname, "name": task["out_name"]}),
+            },
+            elapsed=round(time.time() - t0, 1),
+        )
+    except Exception as e:
+        msg = str(e) or ""
+        low = msg.lower()
+        if any(k in low for k in ("sign in", "login", "cookies", "not a bot")):
+            msg = "YouTube 需要登录验证：确认代理可用，或把 cookies.txt 放到 vendor-media-parser/cookies.txt 后重试。"
+        elif any(k in low for k in ("proxy", "timed out", "timeout", "connection", "getaddrinfo",
+                                    "unable to download webpage", "failed to resolve", "network", "ssl")):
+            msg = "下载中断：YouTube 需要可用的网络代理（HTTPS_PROXY）。"
+        task.update(state="error", error=(msg.splitlines()[0] if msg else "下载失败")[:160],
+                    elapsed=round(time.time() - t0, 1))
+
+
+def _yt_cleanup():
+    now = time.time()
+    with YT_LOCK:
+        for k in [k for k, v in YT_SESSIONS.items() if now - v["t"] > YT_SESSION_TTL]:
+            YT_SESSIONS.pop(k, None)
+        for k in [k for k, v in YT_TASKS.items() if now - v.get("t0", now) > YT_TASK_TTL]:
+            YT_TASKS.pop(k, None)
+    try:
+        for n in os.listdir(YT_CACHE):
+            p = os.path.join(YT_CACHE, n)
+            if os.path.isfile(p) and now - os.path.getmtime(p) > 24 * 3600:
+                os.remove(p)
+    except OSError:
+        pass
+
+
+@app.post("/api/yt/start")
+def yt_start():
+    body = request.get_json(silent=True) or {}
+    sid = body.get("sid") or ""
+    try:
+        idx = int(body.get("index", 0))
+    except (TypeError, ValueError):
+        idx = 0
+    with YT_LOCK:
+        sess = YT_SESSIONS.get(sid)
+    if not sess:
+        return jsonify(ok=False, error="清晰度信息已过期，重新点一次「解析」。")
+    items = sess.get("items") or []
+    try:
+        item_i = int(body.get("item", 0))
+    except (TypeError, ValueError):
+        item_i = 0
+    item = None
+    if items and 0 <= item_i < len(items):
+        item = items[item_i]
+        formats = item.get("formats") or []
+        call_title = item.get("title") or sess.get("title") or "video"
+        entry = item.get("entry") if len(items) > 1 else None
+    else:
+        formats = sess.get("formats") or []
+        call_title = sess.get("title") or "video"
+        entry = None
+    if idx < 0 or idx >= len(formats):
+        return jsonify(ok=False, error="没有这个清晰度，重新解析一次。")
+    f = formats[idx]
+    gifq = str(body.get("gif") or "").strip().lower()
+    if gifq not in GIF_PRESETS:
+        gifq = ""
+    acodec = str(body.get("codec") or "").strip().lower()
+    if acodec not in ("mp3", "m4a"):
+        acodec = ""
+    is_audio = bool(acodec) and str(body.get("mode") or "").strip().lower() == "audio"
+    _yt_cleanup()
+    tid = uuid.uuid4().hex[:12]
+    if is_audio:
+        stem = "qy_%s_audio" % tid
+        out_name = "%s-音频.%s" % (safe_name(call_title), acodec)
+    elif gifq:
+        stem = "qy_%s_gif" % tid
+        out_name = "%s-动图.gif" % safe_name(call_title)
+    else:
+        stem = "qy_%s_%s" % (tid, f.get("height") or "x")
+        out_name = "%s-%s.mp4" % (safe_name(call_title), f.get("label") or "video")
+    out_name = re.sub(r"\s+", " ", out_name).strip()
+    YT_TASKS[tid] = {
+        "id": tid, "state": "running", "phase": "queued", "percent": 0.0, "got": 0,
+        "total": 0 if is_audio else int(f.get("size") or 0),
+        "vsize": 0 if is_audio else int(f.get("vsize") or 0), "asize": 0 if is_audio else int(f.get("asize") or 0),
+        "speed": 0, "eta": 0, "spec": f.get("spec"), "url": sess["url"], "stem": stem,
+        "label": f.get("label") or "", "height": f.get("height") or 0, "out_name": out_name,
+        "title": call_title, "t0": time.time(), "error": "",
+        "mode": "audio" if is_audio else ("gif" if gifq else "video"), "gif": gifq, "codec": acodec, "entry": entry,
+    }
+    threading.Thread(target=_yt_worker, args=(tid,), daemon=True).start()
+    return jsonify(ok=True, taskId=tid)
+
+
+@app.post("/api/audio/start")
+def audio_start():
+    """非 yt 平台（抖音 / B站 / 小红书等直链视频）：本机缓存源视频后抽音轨。"""
+    body = request.get_json(silent=True) or {}
+    url = str(body.get("url") or "").strip()
+    codec = str(body.get("codec") or "mp3").strip().lower()
+    if codec not in ("mp3", "m4a"):
+        codec = "mp3"
+    if not url.lower().startswith("http"):
+        return jsonify(ok=False, error="这条视频没有可用的直链，重新解析一次再试。")
+    title = str(body.get("title") or "video")
+    _yt_cleanup()
+    tid = uuid.uuid4().hex[:12]
+    YT_TASKS[tid] = {
+        "id": tid, "state": "running", "phase": "remote", "percent": 0.0, "got": 0, "total": 0,
+        "speed": 0, "eta": 0, "url": url, "stem": "qy_%s_audio" % tid,
+        "out_name": "%s-音频.%s" % (safe_name(title), codec), "title": title, "t0": time.time(),
+        "error": "", "mode": "audio", "codec": codec,
+    }
+    threading.Thread(target=_audio_remote_worker, args=(tid,), daemon=True).start()
+    return jsonify(ok=True, taskId=tid)
+
+
+@app.post("/api/reveal")
+def reveal():
+    body = request.get_json(silent=True) or {}
+    f = os.path.basename(str(body.get("f") or ""))
+    p = os.path.join(YT_CACHE, f)
+    if not f or not os.path.isfile(p):
+        return jsonify(ok=False, error="文件不存在，可能已被清理"), 404
+    try:
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", p])
+        elif os.name == "nt":
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(p)])
+        else:
+            subprocess.Popen(["xdg-open", os.path.dirname(p)])
+        return jsonify(ok=True)
+    except Exception as e:
+        return jsonify(ok=False, error=str(e)[:120])
+
+
+@app.get("/api/yt/task/<tid>")
+def yt_task(tid):
+    task = YT_TASKS.get(tid)
+    if not task:
+        return jsonify(ok=False, error="任务不存在或已过期"), 404
+    keys = ("state", "phase", "percent", "got", "total", "speed", "eta", "error", "file", "label", "title", "elapsed")
+    out = {k: task.get(k) for k in keys}
+    out["ok"] = True
+    out["taskId"] = tid
+    out["elapsed"] = round(time.time() - task.get("t0", time.time()), 1)
+    return jsonify(out)
+
+
+# ---------- 解析 ----------
+
+@app.post("/api/parse")
+def api_parse():
+    body = request.get_json(silent=True) or {}
+    text = (body.get("text") or "").strip()
+    url = first_url(text)
+    if not url:
+        return jsonify(ok=False, error="没找到链接：把分享链接或整段文案贴进来就行。")
+
+    if _is_yt(url):
+        return jsonify(yt_parse(url))
+    if _is_bili(url) and _bili_cookie():
+        # 有 B 站登录态：优先走 yt-dlp（DASH，1080P 起，音视频本机合并）；失败再回退老解析器
+        try:
+            r_yt = yt_parse(url)
+            if r_yt.get("ok"):
+                return jsonify(r_yt)
+        except Exception:
+            pass
+
+    t0 = time.time()
+    try:
+        r = requests.get(f"{PARSER_BASE}/api/v1/parse", params={"url": url}, timeout=90)
+    except requests.RequestException:
+        return jsonify(ok=False, error=f"本机解析服务没在跑：双击 {_start_hint()} 启动后再试。")
+    try:
+        d = r.json()
+    except ValueError:
+        return jsonify(ok=False, error="解析服务返回了异常内容，稍后再试。")
+
+    if not d.get("succ") or not d.get("data"):
+        msg = d.get("retdesc") or "解析失败，换个链接再试试"
+        code = str(d.get("error_code") or "")
+        res = {"ok": False, "error": friendly(msg), "code": code}
+        hint = COOKIE_ERROR_HINTS.get(code.upper())
+        if hint:
+            key, who = hint
+            res["error"] = (f"{who}这条需要登录态：打开清影右上角「关于清影 → 登录态」，把 {who} 的 Cookie 粘进去点保存，"
+                            "即刻生效，不用改文件、不用重启。")
+            res["cookie_platform"] = key
+        return jsonify(res)
+
+    dd = d["data"]
+    title = (dd.get("title") or "").strip() or "未命名作品"
+    base = safe_name(title)
+
+    # 视频 / 多视频
+    videos = []
+    if dd.get("video_url"):
+        videos.append({
+            "label": "无水印原片",
+            "quality": dd.get("quality") or "",
+            "url": dd["video_url"],
+            "preview": proxied(dd["video_url"], inline=True),
+            "download": proxied(dd["video_url"]) + "&name=" + urllib.parse.quote(base + ".mp4"),
+        })
+    for i, vu in enumerate(dd.get("video_list") or [], start=1):
+        if isinstance(vu, str) and vu and vu != dd.get("video_url"):
+            videos.append({
+                "label": f"视频 {i}",
+                "url": vu,
+                "preview": proxied(vu, inline=True),
+                "download": proxied(vu) + "&name=" + urllib.parse.quote(f"{base}-{i}.mp4"),
+            })
+
+    # 多档清晰度（解析引擎支持时提供）
+    qualities = []
+    for q in dd.get("qualities") or []:
+        if not isinstance(q, dict) or not q.get("url"):
+            continue
+        label = q.get("label") or ((str(q.get("height")) + "P") if q.get("height") else "原片")
+        qualities.append({
+            "label": label,
+            "codec": q.get("codec") or "MP4",
+            "size": q.get("size") or 0,
+            "url": q["url"],
+            "preview": proxied(q["url"], inline=True),
+            "download": proxied(q["url"]) + "&name=" + urllib.parse.quote(f"{base}-{label}.mp4"),
+        })
+    qualities = qualities[:6]
+
+    # 图集 / 实况
+    images = []
+    for i, it in enumerate(dd.get("image_list") or [], start=1):
+        is_gif = False
+        if isinstance(it, dict):
+            img, live = it.get("url"), it.get("live_photo_url")
+            is_gif = bool(it.get("is_gif"))
+        else:
+            img, live = it, None
+        if not img:
+            continue
+        ext = ".gif" if (is_gif or str(img).lower().split("?")[0].endswith(".gif")) else ".jpg"
+        images.append({
+            "src": proxied(img, inline=True),
+            "raw": img,
+            "gif": ext == ".gif",
+            "download": proxied(img) + "&name=" + urllib.parse.quote(f"{base}-{i}{ext}"),
+            "live": (proxied(live) + "&name=" + urllib.parse.quote(f"{base}-{i}-live.mp4")) if live else "",
+        })
+
+    cover_raw = dd.get("cover_url") or (images[0]["raw"] if images else "")
+    cover_ext = ".jpg"
+    author = dd.get("author") or {}
+
+    # 封面：实测候选图的真实尺寸，交给前端做「封面预览 + 尺寸/版本切换」（抖音 / B站 / 小红书 / 其它平台通用）
+    covers = _build_covers([cover_raw] + list(dd.get("cover_list") or []), base)
+    cover = covers[0]["url"] if covers else (proxied(cover_raw, inline=True) if cover_raw else "")
+    cover_dl = covers[0]["download"] if covers else (
+        (proxied(cover_raw) + "&name=" + urllib.parse.quote(base + "-封面" + cover_ext)) if cover_raw else "")
+
+    music = ""
+    if dd.get("audio_url"):
+        music = proxied(dd["audio_url"]) + "&name=" + urllib.parse.quote(base + "-audio.mp3")
+
+    platform = dd.get("platform") or ""
+    # 这次解析能达到的最高档（给 B 站判断「配了登录态却只到 720P」用）
+    top_h = 0
+    for lab in [q.get("label") for q in qualities] + [v.get("quality") for v in videos]:
+        s = str(lab or "")
+        m = re.search(r"(\d{3,4})\s*[Pp]", s)
+        if m:
+            top_h = max(top_h, int(m.group(1)))
+        elif re.search(r"4K|2160", s, re.I):
+            top_h = max(top_h, 2160)
+    return jsonify(
+        ok=True,
+        platform=platform,
+        cookie_tip=_cookie_tip(platform, top_h),
+        title=title,
+        desc=(dd.get("desc") or "").strip(),
+        author={
+            "name": author.get("nickname") or author.get("name") or "",
+            "avatar": proxied(author.get("avatar"), inline=True) if author.get("avatar") else "",
+        },
+        cover=cover,
+        cover_dl=cover_dl,
+        covers=covers,
+        cover_default=0,
+        videos=videos,
+        qualities=qualities,
+        images=images,
+        music=music,
+        kind="video" if videos else ("images" if images else "empty"),
+        elapsed=round(time.time() - t0, 2),
+    )
+
+
+# ---------- 代理下载 / 图片中转 ----------
+
+@app.get("/api/local")
+def local_file():
+    """读取 yt-dlp 已下载到本机缓存的文件（TikTok / X 走这里）。"""
+    f = os.path.basename(request.args.get("f") or "")
+    if not f:
+        return jsonify(ok=False, error="missing file"), 400
+    path = os.path.join(YT_CACHE, f)
+    if not os.path.isfile(path):
+        return jsonify(ok=False, error="文件已过期，重新解析一次即可"), 404
+    if request.args.get("inline") == "1":
+        # 预览用：直接内联返回，支持 Range 拖动进度条
+        return send_from_directory(YT_CACHE, f, max_age=3600, conditional=True)
+
+    name = request.args.get("name") or f
+    ascii_name = re.sub(r"[^A-Za-z0-9._-]+", "_", name) or "download"
+    resp = send_from_directory(
+        YT_CACHE, f, as_attachment=True, download_name=name, max_age=3600
+    )
+    resp.headers["Content-Disposition"] = (
+        f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{urllib.parse.quote(name)}'
+    )
+    return resp
+
+
+# ---------- 缓存可视 / 更新检查 / 一键诊断 ----------
+
+def _fmt_bytes(n):
+    n = float(n or 0)
+    if n >= 1 << 30:
+        return "%.2f GB" % (n / (1 << 30))
+    if n >= 1 << 20:
+        return "%.1f MB" % (n / (1 << 20))
+    if n >= 1 << 10:
+        return "%.0f KB" % (n / (1 << 10))
+    return "%d B" % int(n)
+
+
+def _cache_stats():
+    total, files = 0, 0
+    try:
+        for n in os.listdir(YT_CACHE):
+            p = os.path.join(YT_CACHE, n)
+            if os.path.isfile(p):
+                files += 1
+                total += os.path.getsize(p)
+    except OSError:
+        pass
+    return {"bytes": total, "files": files, "path": YT_CACHE, "ttl_hours": 24}
+
+
+@app.get("/api/cache")
+def cache_info():
+    return jsonify(ok=True, **_cache_stats())
+
+
+@app.post("/api/cache/clear")
+def cache_clear():
+    active = {t.get("stem") for t in list(YT_TASKS.values()) if t.get("state") == "running" and t.get("stem")}
+    freed, removed, skipped = 0, 0, 0
+    try:
+        for n in os.listdir(YT_CACHE):
+            p = os.path.join(YT_CACHE, n)
+            if not os.path.isfile(p):
+                continue
+            if any(n.startswith(st) for st in active):
+                skipped += 1
+                continue
+            try:
+                sz = os.path.getsize(p)
+                os.remove(p)
+                freed += sz
+                removed += 1
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return jsonify(ok=True, freed=freed, removed=removed, skipped=skipped, **_cache_stats())
+
+
+def _env_value(key):
+    for d in (os.path.join(BASE, "vendor-media-parser"), BASE):
+        p = os.path.join(d, ".env")
+        if not os.path.isfile(p):
+            continue
+        try:
+            with open(p, encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    line = line.strip()
+                    if line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    if k.strip() == key and v.strip():
+                        return v.strip().strip('"').strip("'")
+        except OSError:
+            pass
+    return ""
+
+
+# ---------- 登录态（Cookie）管理 ----------
+# 设计目标：浏览器里复制的 Cookie 粘进来保存就生效，不用手改 .env、不用重启。
+# - 国内平台（kind=vendor）：写入解析引擎自己的 SQLite（system_settings.cookie_*），
+#   vendor 每次解析都会重新读取（get_platform_cookie 优先读数据库），所以即时生效。
+# - 海外平台（kind=yt）：解析引擎不参与，yt-dlp 读 cookies.txt；这里按平台把 Cookie
+#   转成 Netscape 格式并合并进同一个 cookies.txt，下次解析/下载就是新登录态。
+
+VENDOR_DIR = os.path.join(BASE, "vendor-media-parser")
+PARSER_DB = os.path.join(VENDOR_DIR, "data", "media_parser.db")
+YT_COOKIE_HEADER = (
+    "# Netscape HTTP Cookie File\n"
+    "# 由清影「关于清影 → 登录态」维护，yt-dlp / curl 可直接读取\n\n"
+)
+
+COOKIE_PLATFORMS = [
+    {
+        "key": "youtube", "name": "YouTube", "group": "yt", "kind": "yt",
+        "domains": ("youtube.com", "youtu.be", "google.com"),
+        "raw_domains": (".youtube.com",),
+        "required": (), "expect": ("SAPISID", "__Secure-3PAPISID", "SID", "LOGIN_INFO"),
+        "hint": "在已登录 YouTube 的浏览器里登录 youtube.com → F12 → Network → 任一请求 → 复制 Request Headers 的 Cookie 整段；或用上方「导入 cookies.txt」。",
+    },
+    {
+        "key": "x", "name": "X（Twitter）", "group": "yt", "kind": "yt",
+        "domains": ("x.com", "twitter.com"),
+        "raw_domains": (".x.com", ".twitter.com"),
+        "required": ("auth_token", "ct0"), "expect": (),
+        "hint": "登录 x.com → F12 → Network → 任一请求 → 复制 Cookie 整段；必须包含 auth_token 和 ct0（成人 / 敏感推文、多视频推文需要登录态）。",
+    },
+    {
+        "key": "tiktok", "name": "TikTok", "group": "yt", "kind": "yt",
+        "domains": ("tiktok.com",),
+        "raw_domains": (".tiktok.com",),
+        "required": (), "expect": ("sessionid", "sessionid_ss"),
+        "hint": "登录 tiktok.com → F12 → Network → 任一请求 → 复制 Cookie 整段（通常含 sessionid / sessionid_ss）。",
+    },
+    {
+        "key": "xiaohongshu", "name": "小红书", "group": "vendor", "kind": "vendor",
+        "db": "cookie_xiaohongshu", "env": "XIAOHONGSHU_COOKIE",
+        "domains": ("xiaohongshu.com", "xhslink.com"),
+        "required": (), "expect": ("a1", "web_session"),
+        "hint": "登录 xiaohongshu.com → 随便点开一条笔记 → F12 → Network → 任一请求 → 复制 Cookie 整段（至少含 a1，登录后含 web_session）。",
+    },
+    {
+        "key": "kuaishou", "name": "快手", "group": "vendor", "kind": "vendor",
+        "db": "cookie_kuaishou", "env": "KUAISHOU_COOKIE",
+        "domains": ("kuaishou.com", "gifshow.com"),
+        "required": (), "expect": ("did", "kpf", "kpn"),
+        "hint": "登录 kuaishou.com → F12 → Network → 任一请求 → 复制 Cookie 整段；触发「安全校验」时通常带 did / kpf / kpn 即可。",
+    },
+    {
+        "key": "bilibili", "name": "哔哩哔哩", "group": "vendor", "kind": "vendor",
+        "db": "cookie_bilibili", "env": "BILIBILI_COOKIE",
+        "domains": ("bilibili.com", "biliapi.net", "bilivideo.com"),
+        "required": ("SESSDATA",), "expect": ("bili_jct", "DedeUserID"),
+        "hint": "登录 bilibili.com → F12 → Network → 任一请求 → 复制 Cookie 整段；至少含 SESSDATA，带 bili_jct / DedeUserID 更稳（1080P+ / 4K 需要登录）。",
+    },
+    {
+        "key": "douyin", "name": "抖音", "group": "vendor", "kind": "vendor",
+        "db": "cookie_douyin", "env": "DOUYIN_COOKIE",
+        "domains": ("douyin.com", "iesdouyin.com"),
+        "required": (), "expect": ("sessionid", "sessionid_ss", "passport_csrf_token", "odin_tt"),
+        "hint": "登录 douyin.com → F12 → Network → 任一请求 → 复制 Cookie 整段；实况动轨 / 短剧需要 UIFID。",
+    },
+    {
+        "key": "weibo", "name": "微博", "group": "vendor", "kind": "vendor",
+        "db": "cookie_weibo", "env": "WEIBO_COOKIE",
+        "domains": ("weibo.com", "weibo.cn", "sina.com.cn"),
+        "required": ("SUB",), "expect": ("SUBP",),
+        "hint": "登录 weibo.com → F12 → Network → 任一请求 → 复制 Cookie 整段；核心字段是 SUB。",
+    },
+    {
+        "key": "yuanbao", "name": "微信视频号", "group": "vendor", "kind": "vendor",
+        "db": "cookie_yuanbao", "env": "YUANBAO_COOKIE",
+        "domains": ("yuanbao.tencent.com", "channels.weixin.qq.com", "weixin.qq.com"),
+        "required": ("hy_user", "hy_token"), "expect": (),
+        "hint": "登录 yuanbao.tencent.com 后复制 Cookie 整段，需包含 hy_user 与 hy_token；视频号无水印能力依赖它（建议用闲置小号）。",
+    },
+    {
+        "key": "pinduoduo", "name": "拼多多", "group": "vendor", "kind": "vendor",
+        "db": "cookie_pinduoduo", "env": "PINDUODUO_COOKIE",
+        "domains": ("pinduoduo.com", "yangkeduo.com"),
+        "required": ("PDDAccessToken",), "expect": (),
+        "hint": "登录 pinduoduo.com → F12 → Network → 任一请求 → 复制 Cookie 整段；多多视频需要 PDDAccessToken。",
+    },
+    {
+        "key": "zhihu", "name": "知乎", "group": "vendor", "kind": "vendor",
+        "db": "cookie_zhihu", "env": "ZHIHU_COOKIE",
+        "domains": ("zhihu.com",),
+        "required": (), "expect": ("z_c0", "d_c0"),
+        "hint": "登录 zhihu.com → F12 → Network → 任一请求 → 复制 Cookie 整段（推荐含 z_c0 / d_c0），用于绕过反爬风控。",
+    },
+    {
+        "key": "doubao", "name": "豆包", "group": "vendor", "kind": "vendor",
+        "db": "cookie_doubao", "env": "DOUBAO_COOKIE",
+        "domains": ("doubao.com",),
+        "required": ("sessionid_ss",), "expect": (),
+        "hint": "登录 doubao.com → F12 → Network → 任一请求 → 复制 Cookie 整段；需含 sessionid_ss，未配置时视频降级为带水印预览。",
+    },
+    {
+        "key": "jimeng", "name": "即梦 AI", "group": "vendor", "kind": "vendor",
+        "db": "cookie_jimeng", "env": "JIMENG_COOKIE",
+        "domains": ("jianying.com", "jimeng.jianying.com"),
+        "required": (), "expect": ("sessionid",),
+        "hint": "登录 jimeng.jianying.com → F12 → Network → 任一请求 → 复制 Cookie 整段；可选增强凭据。",
+    },
+]
+
+COOKIE_ERROR_HINTS = {
+    "XIAOHONGSHU_COOKIE_REQUIRED": ("xiaohongshu", "小红书"),
+    "KUAISHOU_COOKIE_REQUIRED": ("kuaishou", "快手"),
+    "WECHAT_CHANNELS_COOKIE_REQUIRED": ("yuanbao", "微信视频号"),
+    "PINDUODUO_COOKIE_REQUIRED": ("pinduoduo", "拼多多"),
+}
+
+# 内置登录浏览器打开的平台入口（登录页优先，拿不准的用首页，用户在里面点登录即可）
+COOKIE_LOGIN_URLS = {
+    "youtube": "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&continue=https%3A%2F%2Fwww.youtube.com%2F",
+    "x": "https://x.com/i/flow/login",
+    "tiktok": "https://www.tiktok.com/login",
+    "xiaohongshu": "https://www.xiaohongshu.com/explore",
+    "kuaishou": "https://www.kuaishou.com/",
+    "bilibili": "https://passport.bilibili.com/login",
+    "douyin": "https://www.douyin.com/",
+    "weibo": "https://weibo.com/login.php",
+    "yuanbao": "https://yuanbao.tencent.com/",
+    "pinduoduo": "https://mobile.yangkeduo.com/login.html",
+    "zhihu": "https://www.zhihu.com/signin",
+    "doubao": "https://www.doubao.com/chat/",
+    "jimeng": "https://jimeng.jianying.com/",
+}
+
+# 判断「已经登录」的字段（任一命中即可）。不填时退回 required + expect 的并集。
+COOKIE_FETCH_FIELDS = {
+    "xiaohongshu": ("web_session",),
+    "kuaishou": ("passToken", "userId", "kuaishou.server.web_st"),
+    "zhihu": ("z_c0",),
+}
+
+
+def _cookie_platform(key):
+    for p in COOKIE_PLATFORMS:
+        if p["key"] == key:
+            return p
+    return None
+
+
+def _cookie_db_get(key):
+    try:
+        if not os.path.isfile(PARSER_DB):
+            return ""
+        con = sqlite3.connect(PARSER_DB, timeout=5)
+        try:
+            row = con.execute("SELECT value FROM system_settings WHERE key = ?", (key,)).fetchone()
+            return str(row[0]).strip() if row and row[0] else ""
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return ""
+
+
+def _cookie_db_set(key, value):
+    os.makedirs(os.path.dirname(PARSER_DB), exist_ok=True)
+    con = sqlite3.connect(PARSER_DB, timeout=10)
+    try:
+        con.execute("PRAGMA busy_timeout = 10000")
+        con.execute("CREATE TABLE IF NOT EXISTS system_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        con.execute(
+            "INSERT INTO system_settings(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+        con.commit()
+    finally:
+        con.close()
+
+
+def _cookie_db_del(key):
+    try:
+        if not os.path.isfile(PARSER_DB):
+            return
+        con = sqlite3.connect(PARSER_DB, timeout=10)
+        try:
+            con.execute("DELETE FROM system_settings WHERE key = ?", (key,))
+            con.commit()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        pass
+
+
+def _cookie_txt_path():
+    """cookies.txt 的读写位置：已有文件就沿用（vendor 优先），没有就新建在 vendor 目录。"""
+    return _yt_cookies_file() or os.path.join(VENDOR_DIR, "cookies.txt")
+
+
+def _domain_hit(domain, patterns):
+    d = (domain or "").strip().lower().lstrip(".").split(":")[0]
+    if not d:
+        return False
+    for pat in patterns:
+        pat = pat.lower().lstrip(".")
+        if d == pat or d.endswith("." + pat):
+            return True
+    return False
+
+
+def _parse_netscape_cookies(text):
+    rows = []
+    for raw in (text or "").splitlines():
+        line = raw.rstrip("\r\n")
+        if not line.strip():
+            continue
+        if line.startswith("#HttpOnly_"):
+            line = line[len("#HttpOnly_"):]
+        elif line.lstrip().startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) != 7:
+            continue
+        domain, flag, path, secure, expiry, name, value = parts
+        if not name.strip():
+            continue
+        rows.append({
+            "domain": domain.strip(), "flag": (flag or "TRUE").strip().upper(),
+            "path": (path or "/").strip() or "/", "secure": (secure or "TRUE").strip().upper(),
+            "expiry": (expiry or "2147483647").strip(), "name": name.strip(), "value": value.strip(),
+        })
+    return rows
+
+
+def _parse_cookie_header(text):
+    s = re.sub(r"(?i)^\s*(?:set-)?cookie\s*:\s*", "", (text or "").strip())
+    pairs = {}
+    for chunk in re.split(r"[;\r\n]+", s):
+        chunk = chunk.strip()
+        if not chunk or "=" not in chunk:
+            continue
+        k, v = chunk.split("=", 1)
+        k = k.strip().strip("'\"")
+        v = v.strip().strip("'\"")
+        if k:
+            pairs[k] = v
+    return pairs
+
+
+def _parse_cookie_input(text):
+    """统一解析三种常见格式：Cookie 头整段 / 浏览器扩展 JSON / Netscape cookies.txt。"""
+    t = (text or "").strip().lstrip("\ufeff")
+    if not t:
+        return [], ""
+    if t[0] in "[{":
+        try:
+            obj = json.loads(t)
+        except ValueError:
+            obj = None
+        if obj is not None:
+            items = None
+            if isinstance(obj, dict) and isinstance(obj.get("cookies"), list):
+                items = obj["cookies"]
+            elif isinstance(obj, list):
+                items = obj
+            elif isinstance(obj, dict):
+                out = [{"name": str(k).strip(), "value": str(v)} for k, v in obj.items() if str(k).strip()]
+                return out, "json"
+            if isinstance(items, list):
+                out = []
+                for it in items:
+                    if isinstance(it, dict) and it.get("name") not in (None, "") and it.get("value") is not None:
+                        row = {"name": str(it.get("name")).strip(), "value": str(it.get("value"))}
+                        if it.get("domain"):
+                            row["domain"] = str(it.get("domain"))
+                        out.append(row)
+                return out, "json"
+    lines = [l for l in t.splitlines() if l.strip()]
+    if any(l.startswith("#HttpOnly_") or len(l.split("\t")) == 7 for l in lines):
+        rows = _parse_netscape_cookies(t)
+        if rows:
+            return rows, "netscape"
+    pairs = _parse_cookie_header(t)
+    return [{"name": k, "value": v} for k, v in pairs.items()], "header"
+
+
+def _select_platform_entries(entries, plat):
+    """带域名信息（cookies.txt / JSON）时按平台域名过滤；纯 name=value 整段则全部采用。"""
+    with_domain = [e for e in entries if e.get("domain")]
+    if not with_domain:
+        return entries, False, []
+    picked = [e for e in entries if e.get("domain") and _domain_hit(e["domain"], plat["domains"])]
+    others = sorted({str(e["domain"]).lstrip(".") for e in with_domain if not _domain_hit(e["domain"], plat["domains"])})
+    return picked, True, others
+
+
+def _yt_file_rows():
+    p = _yt_cookies_file()
+    if not p:
+        return [], ""
+    try:
+        with open(p, encoding="utf-8", errors="ignore") as f:
+            return _parse_netscape_cookies(f.read()), p
+    except OSError:
+        return [], p
+
+
+def _platform_status(p, file_rows=None):
+    names = set()
+    configured = False
+    source = ""
+    count = 0
+    if p["kind"] == "vendor":
+        val = _cookie_db_get(p["db"])
+        if val:
+            configured, source = True, "panel"
+        else:
+            env = (os.environ.get(p["env"]) or "").strip() or _env_value(p["env"])
+            if env:
+                configured, source = True, "env"
+                val = env
+        if configured:
+            names = set(_parse_cookie_header(val).keys())
+            count = len(names)
+    else:
+        rows = [r for r in (file_rows or []) if _domain_hit(r["domain"], p["domains"])]
+        count = len(rows)
+        names = {r["name"] for r in rows}
+        configured = bool(rows)
+        source = "file" if rows else ""
+    required = list(p.get("required", ()))
+    missing = [f for f in required if f not in names] if configured else required
+    warn = ""
+    if configured and missing:
+        warn = "缺少必需字段：%s" % "、".join(missing)
+    elif configured and p.get("expect") and not any(f in names for f in p["expect"]):
+        warn = "没看到 %s 之类的登录字段，可能不是登录后的 Cookie" % " / ".join(list(p["expect"])[:3])
+    return {
+        "key": p["key"], "name": p["name"], "group": p["group"], "kind": p["kind"],
+        "configured": configured, "source": source, "count": count,
+        "missing": missing, "warn": warn, "hint": p["hint"],
+    }
+
+
+# ---------- v1.17：解析结果里的「登录态弱提醒」 ----------
+# 只在「该平台还没配登录态」时轻轻提一句，并且按各平台实际情况写能拿到什么：
+# 有的平台登录能提清晰度（B 站 720P → 1080P，大会员再到 4K），有的只是能过登录 / 风控（画质不变），
+# 都不夸大。文案里的能力描述与 COOKIE_PLATFORMS 的 hint、解析器实现保持一致。
+COOKIE_TIPS = {
+    "bilibili": {
+        "name": "哔哩哔哩",
+        "missing": "登录 B 站后重新解析可拿到 1080P 原画（未登录一般最高 720P）；大会员账号的 Cookie 还能解锁 1080P+ / 1080P60 / 4K 与更高码率。",
+        "low": "已配置 B 站 Cookie，但这次最高只到 {q}：Cookie 可能已过期，可在「登录态」里重新获取；1080P+ / 1080P60 / 4K 还需要大会员账号的 Cookie。",
+        "action": "获取 B 站登录态",
+    },
+    "douyin": {
+        "name": "抖音",
+        "missing": "登录抖音后可拿到更多内容：实况照片的动态轨（实况）、短剧等需要登录态（UIFID）；清晰度档位以解析结果为准，不因登录变化。",
+        "action": "获取抖音登录态",
+    },
+    "xiaohongshu": {
+        "name": "小红书",
+        "missing": "小红书部分笔记未登录会直接报 Cookie 错误；配上 Cookie（至少含 a1，登录后带 web_session）即可解析，保存的仍是原图 / 原片，画质不因登录变化。",
+        "action": "获取小红书登录态",
+    },
+    "kuaishou": {
+        "name": "快手",
+        "missing": "登录快手后可过「安全校验」（did / kpf / kpn），避免部分视频解析被拦；清晰度不因登录提高。",
+        "action": "获取快手登录态",
+    },
+    "weibo": {
+        "name": "微博",
+        "missing": "登录微博后可下载需要登录的微博视频（Cookie 核心字段 SUB）；清晰度不因登录提高。",
+        "action": "获取微博登录态",
+    },
+    "yuanbao": {
+        "name": "微信视频号",
+        "missing": "视频号的无水印能力依赖登录态（hy_user / hy_token）；未配置时通常只能拿到带水印结果或解析失败。",
+        "action": "获取视频号登录态",
+    },
+    "youtube": {
+        "name": "YouTube",
+        "missing": "YouTube 未登录时常被要求「确认不是机器人」；年龄限制、会员专属等视频必须带登录态。普通视频的清晰度上限由视频本身决定，不因登录提高。",
+        "action": "获取 YouTube 登录态",
+    },
+    "x": {
+        "name": "X",
+        "missing": "成人 / 敏感内容、受保护推文和多视频推文需要登录态（auth_token + ct0）；清晰度不因登录提高。",
+        "action": "获取 X 登录态",
+    },
+    "tiktok": {
+        "name": "TikTok",
+        "missing": "TikTok 部分视频受登录 / 地区限制，带登录态更容易解析；清晰度不因登录提高。",
+        "action": "获取 TikTok 登录态",
+    },
+    "pinduoduo": {
+        "name": "拼多多",
+        "missing": "多多视频需要登录态（PDDAccessToken）才能解析。",
+        "action": "获取拼多多登录态",
+    },
+    "zhihu": {
+        "name": "知乎",
+        "missing": "知乎配置 Cookie（z_c0 / d_c0）用于通过反爬风控、提高解析成功率；不改变清晰度。",
+        "action": "获取知乎登录态",
+    },
+    "doubao": {
+        "name": "豆包",
+        "missing": "豆包登录后（sessionid_ss）可直接拿到无水印视频；未配置时降级为带水印预览。",
+        "action": "获取豆包登录态",
+    },
+    "jimeng": {
+        "name": "即梦",
+        "missing": "即梦配置 Cookie（sessionid）是可选增强凭据，用于部分需要登录的生成结果。",
+        "action": "获取即梦登录态",
+    },
+}
+
+# 解析结果里的平台名 → COOKIE_TIPS 的 key
+COOKIE_TIP_PLATFORM = {
+    "哔哩哔哩": "bilibili", "B站": "bilibili", "bilibili": "bilibili",
+    "抖音": "douyin", "小红书": "xiaohongshu", "快手": "kuaishou", "微博": "weibo",
+    "微信视频号": "yuanbao", "视频号": "yuanbao",
+    "YouTube": "youtube", "youtube": "youtube",
+    "X": "x", "Twitter": "x", "X（Twitter）": "x",
+    "TikTok": "tiktok", "tiktok": "tiktok",
+    "拼多多": "pinduoduo", "知乎": "zhihu", "豆包": "doubao",
+    "即梦": "jimeng", "即梦AI": "jimeng", "即梦 AI": "jimeng",
+}
+
+
+def _cookie_configured(key):
+    p = _cookie_platform(key)
+    if not p:
+        return False
+    try:
+        rows, _ = _yt_file_rows()
+        return bool(_platform_status(p, rows).get("configured"))
+    except Exception:
+        return False
+
+
+def _cookie_tip(platform, top_height=0):
+    """解析成功后的登录态弱提醒；不需要提醒时返回 None（不打扰已配好登录态的人）。"""
+    key = COOKIE_TIP_PLATFORM.get((platform or "").strip())
+    if not key:
+        return None
+    tip = COOKIE_TIPS.get(key)
+    if not tip:
+        return None
+    if _cookie_configured(key):
+        # B 站：配了登录态却只拿到 720P 及以下，多半是 Cookie 失效 / 回退了老解析器，才提醒一句
+        if key == "bilibili" and 0 < (top_height or 0) <= 720:
+            return {"key": key, "name": tip["name"], "text": tip["low"].format(q="%dP" % top_height),
+                    "action": tip["action"], "state": "stale"}
+        return None
+    return {"key": key, "name": tip["name"], "text": tip["missing"], "action": tip["action"], "state": "missing"}
+
+
+def _save_yt_cookies(plat, entries):
+    """把某个海外平台的 Cookie 合并进 cookies.txt（保留其它平台的条目）。"""
+    path = _cookie_txt_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    keep_lines = []
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8", errors="ignore") as f:
+                old = f.read()
+            for raw in old.splitlines():
+                if raw.startswith("# Netscape HTTP Cookie File") or raw.startswith("# 由清影"):
+                    continue
+                if not raw.strip():
+                    continue
+                if raw.startswith("#HttpOnly_"):
+                    probe = raw[len("#HttpOnly_"):]
+                elif raw.lstrip().startswith("#"):
+                    keep_lines.append(raw)
+                    continue
+                else:
+                    probe = raw
+                parts = probe.split("\t")
+                if len(parts) == 7 and _domain_hit(parts[0], plat["domains"]):
+                    continue
+                keep_lines.append(raw)
+        except OSError:
+            pass
+    new_rows = {}
+    for e in entries:
+        doms = [e["domain"]] if e.get("domain") else list(plat["raw_domains"])
+        for dom in doms:
+            dom = str(dom).strip()
+            if not dom:
+                continue
+            row = {
+                "domain": dom, "flag": (e.get("flag") or "TRUE"), "path": (e.get("path") or "/"),
+                "secure": (e.get("secure") or "TRUE"), "expiry": str(e.get("expiry") or "2147483647"),
+                "name": e["name"], "value": e["value"],
+            }
+            new_rows[(dom.lower(), e["name"])] = row
+    cookie_lines = [
+        "\t".join([r["domain"], r["flag"], r["path"], r["secure"], r["expiry"], r["name"], r["value"]])
+        for r in new_rows.values()
+    ]
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(YT_COOKIE_HEADER + "\n".join(cookie_lines + keep_lines) + "\n")
+    os.replace(tmp, path)
+
+
+def _clear_yt_cookies(plat):
+    path = _yt_cookies_file()
+    if not path:
+        return
+    kept = []
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            old = f.read()
+    except OSError:
+        return
+    for raw in old.splitlines():
+        if raw.startswith("# Netscape HTTP Cookie File") or raw.startswith("# 由清影") or not raw.strip():
+            continue
+        if raw.startswith("#HttpOnly_"):
+            probe = raw[len("#HttpOnly_"):]
+        elif raw.lstrip().startswith("#"):
+            kept.append(raw)
+            continue
+        else:
+            probe = raw
+        parts = probe.split("\t")
+        if len(parts) == 7 and _domain_hit(parts[0], plat["domains"]):
+            continue
+        kept.append(raw)
+    remaining = [l for l in kept if not l.lstrip().startswith("#") or l.startswith("#HttpOnly_")]
+    if remaining:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(YT_COOKIE_HEADER + "\n".join(kept) + "\n")
+    else:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+@app.get("/api/cookie/status")
+def cookie_status():
+    rows, path = _yt_file_rows()
+    return jsonify(
+        ok=True,
+        platforms=[_platform_status(p, rows) for p in COOKIE_PLATFORMS],
+        file={"path": os.path.relpath(path, BASE) if path else "", "entries": len(rows)},
+    )
+
+
+@app.post("/api/cookie/save")
+def cookie_save():
+    body = request.get_json(silent=True) or {}
+    p = _cookie_platform((body.get("platform") or "").strip())
+    if not p:
+        return jsonify(ok=False, error="未知平台"), 400
+    entries, _fmt = _parse_cookie_input(body.get("text") or "")
+    if not entries:
+        return jsonify(ok=False, error="没识别到 Cookie：请粘贴 name=value; name2=value2 这样的整段 Cookie，或扩展导出的 JSON"), 400
+    picked, _had_domain, others = _select_platform_entries(entries, p)
+    if not picked:
+        sample = "、".join(others[:3])
+        return jsonify(ok=False, error="这份内容里没有 %s 的 Cookie%s" % (p["name"], ("（只看到 %s 等域名）" % sample) if sample else "")), 400
+    if p["kind"] == "vendor":
+        header = "; ".join("%s=%s" % (e["name"], e["value"]) for e in picked)
+        try:
+            _cookie_db_set(p["db"], header)
+        except sqlite3.Error as e:
+            return jsonify(ok=False, error="写入本机配置失败：%s" % str(e)[:80]), 500
+    else:
+        try:
+            _save_yt_cookies(p, picked)
+        except OSError as e:
+            return jsonify(ok=False, error="写入 cookies.txt 失败：%s" % str(e)[:80]), 500
+    rows, _ = _yt_file_rows()
+    st = _platform_status(p, rows)
+    msg = "%s 已保存并立即生效（%d 项）" % (p["name"], st["count"])
+    if st["warn"]:
+        msg += " · " + st["warn"]
+    return jsonify(ok=True, platform=st, message=msg)
+
+
+@app.post("/api/cookie/clear")
+def cookie_clear():
+    body = request.get_json(silent=True) or {}
+    p = _cookie_platform((body.get("platform") or "").strip())
+    if not p:
+        return jsonify(ok=False, error="未知平台"), 400
+    if p["kind"] == "vendor":
+        _cookie_db_del(p["db"])
+    else:
+        _clear_yt_cookies(p)
+    rows, _ = _yt_file_rows()
+    st = _platform_status(p, rows)
+    msg = "%s 已清除" % p["name"]
+    if st["configured"]:
+        msg = "%s 的面板记录已清除；但 %s 里仍有配置，重启前仍会生效，需要的话去 .env 删掉那一行" % (p["name"], p.get("env", ".env"))
+    return jsonify(ok=True, platform=st, message=msg)
+
+
+@app.post("/api/cookie/clear_all")
+def cookie_clear_all():
+    """一键清除（v1.16）：独立登录浏览器数据 + 所有平台已保存的 Cookie（面板 DB 与 cookies.txt）。
+
+    逐平台复用 cookie_clear 的清理方式；仍被 .env / 其它文件配置着的平台会在提示里点名。
+    """
+    _browser_close()
+    time.sleep(0.4)  # 等 Edge/Chrome 子进程释放登录浏览器目录里的文件句柄
+    profile = _browser_profile_dir()
+    removed = False
+    try:
+        if os.path.isdir(profile):
+            shutil.rmtree(profile, ignore_errors=True)
+            removed = True
+    except OSError:
+        pass
+    for p in COOKIE_PLATFORMS:
+        try:
+            if p["kind"] == "vendor":
+                _cookie_db_del(p["db"])
+            else:
+                _clear_yt_cookies(p)
+        except Exception:
+            pass
+    # cookies.txt 里可能混有手动导入的国内平台行（导入时整份合并进来的），一并清成只剩表头
+    try:
+        yt_path = _yt_cookies_file()
+        if yt_path:
+            with open(yt_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(YT_COOKIE_HEADER if YT_COOKIE_HEADER.endswith("\n") else YT_COOKIE_HEADER + "\n")
+    except OSError:
+        pass
+    rows, _ = _yt_file_rows()
+    plats = [_platform_status(p, rows) for p in COOKIE_PLATFORMS]
+    left = [s["name"] for s in plats if s.get("configured")]
+    msg = "已一键清除：登录浏览器数据 + %d 个平台的登录态" % len(COOKIE_PLATFORMS)
+    if not removed:
+        msg = "登录浏览器没有残留数据；已清除 %d 个平台的登录态" % len(COOKIE_PLATFORMS)
+    if left:
+        msg += "；这些平台仍有 .env 等文件配置在生效：%s" % "、".join(left)
+    return jsonify(ok=True, removed=removed, platforms=plats, message=msg)
+
+
+@app.post("/api/cookie/import")
+def cookie_import():
+    body = request.get_json(silent=True) or {}
+    entries, fmt = _parse_cookie_input(body.get("text") or "")
+    if not entries:
+        return jsonify(ok=False, error="没识别到 Cookie 内容"), 400
+    if fmt == "header" or not any(e.get("domain") for e in entries):
+        return jsonify(ok=False, error="这份内容没有域名信息，没法自动分配平台：请按平台卡片粘贴，或导入浏览器扩展导出的 cookies.txt / JSON"), 400
+    done = []
+    used = set()
+    for p in COOKIE_PLATFORMS:
+        picked = [e for e in entries if e.get("domain") and _domain_hit(e["domain"], p["domains"])]
+        if not picked:
+            continue
+        if p["kind"] == "vendor":
+            header = "; ".join("%s=%s" % (e["name"], e["value"]) for e in picked)
+            try:
+                _cookie_db_set(p["db"], header)
+            except sqlite3.Error as e:
+                return jsonify(ok=False, error="写入本机配置失败：%s" % str(e)[:80]), 500
+        else:
+            try:
+                _save_yt_cookies(p, picked)
+            except OSError as e:
+                return jsonify(ok=False, error="写入 cookies.txt 失败：%s" % str(e)[:80]), 500
+        done.append("%s %d 项" % (p["name"], len(picked)))
+        used.update(id(e) for e in picked)
+    if not done:
+        return jsonify(ok=False, error="没有识别到受支持平台的 Cookie（支持：%s）" % "、".join(p["name"] for p in COOKIE_PLATFORMS)), 400
+    rows, _ = _yt_file_rows()
+    msg = "已导入并立即生效：" + "、".join(done)
+    skipped = len(entries) - len(used)
+    if skipped > 0:
+        msg += "；另有 %d 项不属于这些平台，已忽略" % skipped
+    return jsonify(ok=True, platforms=[_platform_status(p, rows) for p in COOKIE_PLATFORMS], message=msg)
+
+
+@app.post("/api/cookie/from_browser")
+def cookie_from_browser():
+    """浏览器扩展（清影 Cookie 助手）把当前浏览器里已登录平台的 Cookie 发过来。
+
+    请求：{cookies: [{name, value, domain, path, secure, expirationDate}, ...]}
+    逻辑与内置登录浏览器一致：按平台域名过滤 → 校验登录字段 → 只保存已登录的平台，
+    未登录/缺字段的平台跳过（不覆盖面板里已有的配置）。
+    """
+    body = request.get_json(silent=True) or {}
+    raw = body.get("cookies")
+    if not isinstance(raw, list) or not raw:
+        return jsonify(ok=False, error="没有收到 Cookie 数据"), 400
+    entries = _cdp_entries(raw)
+    if not entries:
+        return jsonify(ok=False, error="Cookie 数据里没有可用的字段"), 400
+    results = []
+    saved = []
+    for p in COOKIE_PLATFORMS:
+        picked, _had, _others = _select_platform_entries(entries, p)
+        if not picked:
+            continue
+        names = {e["name"] for e in picked}
+        fields = _login_fields(p)
+        if fields and not any(f in names for f in fields):
+            results.append({"key": p["key"], "name": p["name"], "saved": False,
+                            "reason": "未登录或缺少登录字段", "count": len(picked)})
+            continue
+        try:
+            _save_platform_entries(p, picked)
+        except (sqlite3.Error, OSError) as e:
+            results.append({"key": p["key"], "name": p["name"], "saved": False,
+                            "reason": "保存失败：%s" % str(e)[:60], "count": len(picked)})
+            continue
+        rows, _ = _yt_file_rows()
+        st = _platform_status(p, rows)
+        saved.append(p["name"])
+        results.append({"key": p["key"], "name": p["name"], "saved": True,
+                        "count": st["count"], "warn": st.get("warn") or ""})
+    rows, _ = _yt_file_rows()
+    if not saved:
+        return jsonify(ok=True, saved=saved, results=results,
+                       platforms=[_platform_status(p, rows) for p in COOKIE_PLATFORMS],
+                       message="没有检测到已登录的受支持平台：请先在当前浏览器登录对应网站，再点一次")
+    msg = "已从当前浏览器读取并保存：" + "、".join(saved)
+    return jsonify(ok=True, saved=saved, results=results,
+                   platforms=[_platform_status(p, rows) for p in COOKIE_PLATFORMS], message=msg)
+
+
+# ---------- 内置登录浏览器（Cookie 获取器，v1.8） ----------
+# 用本机已装的 Edge / Chrome 起一个「独立用户目录」的浏览器窗口，只给清影登录用：
+# - 不读你日常浏览器的 Cookie（Chrome 127+ 的 app-bound 加密不可靠），也不碰日常登录态；
+# - 用户在弹出的窗口里正常登录平台，清影通过 Chromium DevTools Protocol 的
+#   Storage.getCookies 读取这个窗口里的 Cookie，按平台域名过滤、校验登录字段后
+#   写到和面板一样的位置（vendor → SQLite；yt → cookies.txt），读完自动关闭窗口。
+# - 需要 websocket-client（纯 Python，已加入 requirements.txt）。
+
+BROWSER_SESSION = {"proc": None, "port": 0, "platform": "", "started": 0.0}
+BROWSER_LOCK = threading.Lock()
+
+
+def _find_browser_exe():
+    cands = []
+    if os.name == "nt":
+        for env_key in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+            root = os.environ.get(env_key) or ""
+            if root:
+                cands.append(os.path.join(root, "Microsoft", "Edge", "Application", "msedge.exe"))
+                cands.append(os.path.join(root, "Google", "Chrome", "Application", "chrome.exe"))
+    elif sys.platform == "darwin":
+        cands += [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+        ]
+    else:
+        for name in ("google-chrome", "chromium", "chromium-browser", "microsoft-edge"):
+            found = shutil.which(name)
+            if found:
+                cands.append(found)
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    return ""
+
+
+def _browser_profile_dir():
+    return os.path.join(CACHE_DIR, "login-browser")
+
+
+def _browser_free_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _browser_alive():
+    p = BROWSER_SESSION.get("proc")
+    return p is not None and p.poll() is None
+
+
+def _browser_close_locked():
+    p = BROWSER_SESSION.get("proc")
+    if p is not None and p.poll() is None:
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, timeout=10)
+            else:
+                p.terminate()
+                try:
+                    p.wait(timeout=5)
+                except Exception:
+                    p.kill()
+        except Exception:
+            try:
+                p.kill()
+            except Exception:
+                pass
+    BROWSER_SESSION.update(proc=None, port=0, platform="", started=0.0)
+
+
+def _browser_close():
+    with BROWSER_LOCK:
+        _browser_close_locked()
+
+
+atexit.register(_browser_close)
+
+
+def _browser_launch(platform_key):
+    """启动（或复用）独立的登录浏览器窗口；返回 (ok, info_or_error)。"""
+    exe = _find_browser_exe()
+    if not exe:
+        return False, "没找到 Edge / Chrome：请先安装其中一个，或用卡片上的「设置」手工粘贴 Cookie"
+    p = _cookie_platform(platform_key)
+    url = COOKIE_LOGIN_URLS.get(platform_key) or ("https://" + p["domains"][0])
+    with BROWSER_LOCK:
+        if _browser_alive():
+            if BROWSER_SESSION.get("platform") == platform_key:
+                return True, {"port": BROWSER_SESSION["port"], "reused": True}
+            _browser_close_locked()
+        port = _browser_free_port()
+        profile = _browser_profile_dir()
+        os.makedirs(profile, exist_ok=True)
+        args = [
+            exe,
+            "--user-data-dir=" + profile,
+            "--remote-debugging-port=%d" % port,
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-sync",
+            "--disable-features=msEdgeFirstRunExperience,msEdgeOnRampFRE",
+            "--window-size=1180,860",
+            "--new-window",
+            url,
+        ]
+        try:
+            proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            return False, "启动浏览器失败：%s" % str(e)[:100]
+        BROWSER_SESSION.update(proc=proc, port=port, platform=platform_key, started=time.time())
+    deadline = time.time() + 25
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            with BROWSER_LOCK:
+                BROWSER_SESSION.update(proc=None, port=0, platform="", started=0.0)
+            return False, "登录浏览器启动后立刻退出了（可能被安全软件拦截，或浏览器被策略禁用）"
+        try:
+            r = requests.get("http://127.0.0.1:%d/json/version" % port, timeout=1.5)
+            if r.status_code == 200 and r.json().get("webSocketDebuggerUrl"):
+                return True, {"port": port, "reused": False}
+        except Exception:
+            pass
+        time.sleep(0.4)
+    _browser_close()
+    return False, "登录浏览器没有就绪（等待 DevTools 超时），请重试"
+
+
+def _cdp_call(ws_url, method, params=None, timeout=12):
+    import websocket  # websocket-client
+    ws = websocket.create_connection(ws_url, timeout=timeout, suppress_origin=True)
+    try:
+        ws.send(json.dumps({"id": 1, "method": method, "params": params or {}}))
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            raw = ws.recv()
+            if not raw:
+                break
+            msg = json.loads(raw)
+            if msg.get("id") == 1:
+                if "error" in msg:
+                    err = msg["error"]
+                    raise RuntimeError(err.get("message") if isinstance(err, dict) else str(err))
+                return msg.get("result") or {}
+        raise TimeoutError("DevTools 没有响应")
+    finally:
+        try:
+            ws.close()
+        except Exception:
+            pass
+
+
+def _cdp_get_cookies(port):
+    info = requests.get("http://127.0.0.1:%d/json/version" % port, timeout=3).json()
+    try:
+        res = _cdp_call(info["webSocketDebuggerUrl"], "Storage.getCookies")
+        return res.get("cookies") or []
+    except Exception:
+        # 少数 Chromium 版本只在页面 target 上开放 Network.getAllCookies
+        pages = requests.get("http://127.0.0.1:%d/json/list" % port, timeout=3).json()
+        page = next((t for t in pages if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
+        if not page:
+            raise
+        res = _cdp_call(page["webSocketDebuggerUrl"], "Network.getAllCookies")
+        return res.get("cookies") or []
+
+
+def _cdp_entries(cookies):
+    entries = []
+    for c in cookies or []:
+        name = str(c.get("name") or "").strip()
+        if not name:
+            continue
+        try:
+            exp = float(c.get("expires") or c.get("expirationDate") or 0)
+        except (TypeError, ValueError):
+            exp = 0
+        entries.append({
+            "name": name,
+            "value": str(c.get("value") or ""),
+            "domain": str(c.get("domain") or ""),
+            "path": str(c.get("path") or "/") or "/",
+            "secure": "TRUE" if c.get("secure") else "FALSE",
+            "expiry": str(int(exp) if exp > 0 else 2147483647),
+            "flag": "TRUE" if str(c.get("domain") or "").startswith(".") else "FALSE",
+        })
+    return entries
+
+
+def _login_fields(p):
+    f = COOKIE_FETCH_FIELDS.get(p["key"])
+    if f:
+        return tuple(f)
+    return tuple(p.get("required", ())) + tuple(p.get("expect", ()))
+
+
+def _entries_header(entries):
+    pairs = {}
+    for e in entries:
+        pairs[e["name"]] = e["value"]
+    return "; ".join("%s=%s" % (k, v) for k, v in pairs.items())
+
+
+def _save_platform_entries(p, entries):
+    if p["kind"] == "vendor":
+        _cookie_db_set(p["db"], _entries_header(entries))
+    else:
+        _save_yt_cookies(p, entries)
+
+
+@app.post("/api/cookie/browser/open")
+def cookie_browser_open():
+    body = request.get_json(silent=True) or {}
+    p = _cookie_platform((body.get("platform") or "").strip())
+    if not p:
+        return jsonify(ok=False, error="未知平台"), 400
+    ok, info = _browser_launch(p["key"])
+    if not ok:
+        return jsonify(ok=False, error=info), 500
+    return jsonify(
+        ok=True, platform=p["key"], name=p["name"], reused=bool(info.get("reused")),
+        url=COOKIE_LOGIN_URLS.get(p["key"], ""), browser=os.path.basename(_find_browser_exe()),
+    )
+
+
+@app.get("/api/cookie/browser/status")
+def cookie_browser_status():
+    running = _browser_alive()
+    return jsonify(ok=True, running=running, platform=(BROWSER_SESSION.get("platform") or "") if running else "")
+
+
+@app.post("/api/cookie/browser/fetch")
+def cookie_browser_fetch():
+    body = request.get_json(silent=True) or {}
+    p = _cookie_platform((body.get("platform") or "").strip())
+    if not p:
+        return jsonify(ok=False, error="未知平台"), 400
+    if not _browser_alive():
+        return jsonify(ok=False, error="登录窗口已经关闭：请重新点「登录获取」打开窗口并完成登录"), 400
+    if BROWSER_SESSION.get("platform") != p["key"]:
+        return jsonify(ok=False, error="当前登录窗口是给别的平台用的：请先关闭它，再为「%s」重新打开" % p["name"]), 400
+    try:
+        raw = _cdp_get_cookies(BROWSER_SESSION["port"])
+    except Exception as e:
+        return jsonify(ok=False, error="读取登录窗口的 Cookie 失败：%s" % str(e)[:100]), 500
+    picked, _had, _others = _select_platform_entries(_cdp_entries(raw), p)
+    if not picked:
+        return jsonify(ok=False, error="还没检测到 %s 的 Cookie：请在弹出的窗口里打开该网站并完成登录，再点一次「读取并保存」" % p["name"]), 400
+    names = {e["name"] for e in picked}
+    fields = _login_fields(p)
+    if fields and not any(f in names for f in fields):
+        return jsonify(ok=False, error="还没检测到登录成功的字段（%s）：请确认已在窗口里登录 %s，再点一次「读取并保存」" % (" / ".join(fields[:4]), p["name"])), 400
+    try:
+        _save_platform_entries(p, picked)
+    except (sqlite3.Error, OSError) as e:
+        return jsonify(ok=False, error="保存失败：%s" % str(e)[:80]), 500
+    _browser_close()
+    rows, _ = _yt_file_rows()
+    st = _platform_status(p, rows)
+    msg = "已从登录窗口读取并保存 %s 的 Cookie（%d 项），登录窗口已自动关闭" % (p["name"], st["count"])
+    if st["warn"]:
+        msg += " · " + st["warn"]
+    return jsonify(ok=True, platform=st, message=msg)
+
+
+@app.post("/api/cookie/browser/close")
+def cookie_browser_close():
+    _browser_close()
+    return jsonify(ok=True)
+
+
+@app.post("/api/cookie/browser/reset")
+def cookie_browser_reset():
+    _browser_close()
+    time.sleep(0.4)  # 等 Edge/Chrome 子进程释放用户目录里的文件句柄
+    profile = _browser_profile_dir()
+    removed = False
+    try:
+        if os.path.isdir(profile):
+            shutil.rmtree(profile, ignore_errors=True)
+            removed = True
+    except OSError:
+        pass
+    return jsonify(ok=True, removed=removed, message="登录浏览器数据已清除" if removed else "登录浏览器没有残留数据")
+
+
+# ---------- 浏览器扩展（清影 Cookie 助手）管理（v1.9）----------
+# 为什么不做「静默安装」：Chrome 137+ 已移除 --load-extension，Windows 上也不允许用本地
+# CRX 做外部安装（见 Chrome 官方「使用其他安装方法」），任何外部程序都没法在不碰用户浏览器
+# 配置的前提下把扩展塞进日常浏览器；直接改用户配置目录又有弄坏登录态/被浏览器回滚的风险。
+# 所以这里做「问询式安装」：清影只负责准备条件 + 自动检测，最后一步由用户在浏览器里亲自确认。
+#   · 安装：把 extension 目录路径放进剪贴板 → 打开 edge://extensions / chrome://extensions
+#           → 用户在扩展页打开「开发人员模式」→「加载解压缩的扩展」→ 粘贴路径选中目录；
+#   · 卸载：打开扩展详情页（edge://extensions/?id=<id>）→ 用户点「删除 / 移除」；
+#   · 检测：manifest.json 里写了公钥（key），加载目录和装 CRX 的扩展 ID 一致，读每个浏览器
+#           配置目录的 Secure Preferences（extensions.settings.<id>）就能知道装没装、启没启用。
+# 扩展 ID = 公钥 SHA-256 前 16 字节按 a-p 映射（与 webstore 规则一致），改私钥会变。
+EXT_ID = "hfafbgpmiekmcbiedfneedlmlfhnofep"
+EXT_NAME = "清影 Cookie 助手"
+
+BROWSERS = (
+    {
+        "key": "edge", "name": "Microsoft Edge", "scheme": "edge",
+        "win_vendor": "Microsoft\\Edge", "exe": "msedge.exe", "mac_app": "Microsoft Edge",
+    },
+    {
+        "key": "chrome", "name": "Google Chrome", "scheme": "chrome",
+        "win_vendor": "Google\\Chrome", "exe": "chrome.exe", "mac_app": "Google Chrome",
+    },
+)
+
+
+def _browser_meta(key):
+    for b in BROWSERS:
+        if b["key"] == key:
+            return b
+    return None
+
+
+def _ext_dir():
+    d = os.path.join(BASE, "extension")
+    return d if os.path.isfile(os.path.join(d, "manifest.json")) else ""
+
+
+def _ext_manifest():
+    d = _ext_dir()
+    if not d:
+        return {}
+    try:
+        with open(os.path.join(d, "manifest.json"), encoding="utf-8") as f:
+            m = json.load(f)
+        return m if isinstance(m, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _ext_browser_exe(b):
+    cands = []
+    if os.name == "nt":
+        for env_key in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+            root = os.environ.get(env_key) or ""
+            if root:
+                cands.append(os.path.join(root, b["win_vendor"], "Application", b["exe"]))
+    elif sys.platform == "darwin":
+        cands.append("/Applications/%s.app/Contents/MacOS/%s" % (b["mac_app"], b["mac_app"]))
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    return ""
+
+
+def _ext_user_data(b):
+    if os.name == "nt":
+        root = os.environ.get("LOCALAPPDATA") or ""
+        if not root:
+            return ""
+        d = os.path.join(root, b["win_vendor"], "User Data")
+        return d if os.path.isdir(d) else ""
+    if sys.platform == "darwin":
+        d = os.path.expanduser("~/Library/Application Support/" + b["mac_app"])
+        return d if os.path.isdir(d) else ""
+    return ""
+
+
+def _ext_profile_name(pdir, dirname):
+    if dirname == "Default":
+        return "默认配置"
+    try:
+        with open(os.path.join(pdir, "Preferences"), encoding="utf-8", errors="ignore") as f:
+            data = json.load(f)
+        nm = ((data.get("profile") or {}).get("name") or "").strip()
+        if nm:
+            return str(nm)[:40]
+    except (OSError, ValueError, AttributeError):
+        pass
+    if dirname.startswith("Profile "):
+        return "用户 " + dirname.split(" ", 1)[1]
+    return dirname
+
+
+def _ext_profile_state(pdir):
+    """返回 (已安装, 已启用)。兼容打包安装（Extensions/<id>/）和「加载解压缩的扩展」。"""
+    root = os.path.join(pdir, "Extensions", EXT_ID)
+    if os.path.isdir(root):
+        try:
+            if os.listdir(root):
+                return True, True
+        except OSError:
+            pass
+    for fn in ("Secure Preferences", "Preferences"):
+        fp = os.path.join(pdir, fn)
+        if not os.path.isfile(fp):
+            continue
+        try:
+            with open(fp, encoding="utf-8", errors="ignore") as f:
+                txt = f.read()
+        except OSError:
+            continue
+        if EXT_ID not in txt:
+            continue
+        try:
+            data = json.loads(txt)
+        except ValueError:
+            return True, True  # 浏览器正在写文件，粗略命中即可
+        st = ((data.get("extensions") or {}).get("settings") or {}).get(EXT_ID)
+        if isinstance(st, dict):
+            return True, st.get("state") != 0
+    return False, False
+
+
+def _ext_status():
+    m = _ext_manifest()
+    browsers = []
+    for b in BROWSERS:
+        exe = _ext_browser_exe(b)
+        ud = _ext_user_data(b)
+        if not exe and not ud:
+            continue
+        installed_profiles = []
+        total = 0
+        if ud:
+            try:
+                names = sorted(os.listdir(ud))
+            except OSError:
+                names = []
+            for n in names:
+                pdir = os.path.join(ud, n)
+                if not os.path.isfile(os.path.join(pdir, "Preferences")):
+                    continue
+                total += 1
+                inst, enabled = _ext_profile_state(pdir)
+                if inst:
+                    installed_profiles.append({"dir": n, "name": _ext_profile_name(pdir, n),
+                                               "enabled": bool(enabled)})
+        browsers.append({
+            "key": b["key"], "name": b["name"], "exe": exe, "available": bool(exe),
+            "installed": bool(installed_profiles), "count": len(installed_profiles),
+            "profile_count": total, "profiles": installed_profiles,
+        })
+    return {
+        "ok": True,
+        "name": str(m.get("name") or EXT_NAME),
+        "id": EXT_ID,
+        "version": str(m.get("version") or ""),
+        "path": _ext_dir(),
+        "exists": bool(_ext_dir()),
+        "installed": any(b["installed"] for b in browsers),
+        "browsers": browsers,
+    }
+
+
+_WIN32_API = None
+
+
+def _win32_api():
+    """惰性声明 user32 / kernel32 的原型（不设 argtypes 时 64 位句柄会被截断成 32 位）。"""
+    global _WIN32_API
+    if _WIN32_API is not None:
+        return _WIN32_API
+    import ctypes
+    from ctypes import wintypes
+    u32 = ctypes.windll.user32
+    k32 = ctypes.windll.kernel32
+    u32.IsWindowVisible.argtypes = [wintypes.HWND]
+    u32.IsWindowVisible.restype = wintypes.BOOL
+    u32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    u32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    u32.GetForegroundWindow.argtypes = []
+    u32.GetForegroundWindow.restype = wintypes.HWND
+    u32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    u32.SetForegroundWindow.restype = wintypes.BOOL
+    u32.BringWindowToTop.argtypes = [wintypes.HWND]
+    u32.BringWindowToTop.restype = wintypes.BOOL
+    u32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    u32.ShowWindow.restype = wintypes.BOOL
+    u32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    u32.AttachThreadInput.restype = wintypes.BOOL
+    u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    u32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    u32.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ctypes.c_void_p]
+    k32.GetCurrentThreadId.restype = wintypes.DWORD
+    _WIN32_API = {"u32": u32, "k32": k32, "wintypes": wintypes}
+    return _WIN32_API
+
+
+def _win_browser_windows():
+    """当前可见、有标题的浏览器顶层窗口句柄集合（Edge / Chrome 的窗口类都是 Chrome_WidgetWin_1）。"""
+    res = set()
+    try:
+        import ctypes
+        api = _win32_api()
+        u32 = api["u32"]
+        from ctypes import wintypes
+        proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def cb(h, _):
+            try:
+                if u32.IsWindowVisible(h):
+                    cls = ctypes.create_unicode_buffer(128)
+                    u32.GetClassNameW(h, cls, 128)
+                    if cls.value == "Chrome_WidgetWin_1":
+                        title = ctypes.create_unicode_buffer(256)
+                        u32.GetWindowTextW(h, title, 256)
+                        if title.value:
+                            res.add(int(h))
+            except Exception:
+                pass
+            return True
+
+        u32.EnumWindows(proc(cb), 0)
+    except Exception:
+        pass
+    return res
+
+
+def _win_to_foreground(hwnd):
+    """确认 hwnd 是前台窗口；不是就试着拉一次，再复核。返回最终是否前台。"""
+    try:
+        api = _win32_api()
+        u32, k32 = api["u32"], api["k32"]
+        if int(u32.GetForegroundWindow() or 0) == int(hwnd):
+            return True
+        cur = k32.GetCurrentThreadId()
+        tgt = u32.GetWindowThreadProcessId(hwnd, None)
+        u32.AttachThreadInput(cur, tgt, True)
+        u32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        u32.SetForegroundWindow(hwnd)
+        u32.BringWindowToTop(hwnd)
+        u32.AttachThreadInput(cur, tgt, False)
+        time.sleep(0.3)
+        return int(u32.GetForegroundWindow() or 0) == int(hwnd)
+    except Exception:
+        return False
+
+
+def _win_key(vk):
+    u32 = _win32_api()["u32"]
+    u32.keybd_event(vk, 0, 0, None)
+    time.sleep(0.02)
+    u32.keybd_event(vk, 0, 2, None)
+    time.sleep(0.02)
+
+
+def _win_type_ascii(text):
+    u32 = _win32_api()["u32"]
+    for ch in text:
+        code = ord(ch)
+        if code > 127:
+            continue
+        u32.keybd_event(0, code, 4, None)  # KEYEVENTF_UNICODE
+        time.sleep(0.012)
+        u32.keybd_event(0, code, 6, None)  # KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+        time.sleep(0.012)
+
+
+def _ext_open_url(exe, url):
+    """启动浏览器并让它打开内部页面（edge://extensions/ 之类）。
+
+    实测 Edge 159：已有实例在跑时，命令行里的 edge:// 地址会被丢掉，只弹一个「新建标签页」
+    （用户反馈的截图就是这样）。所以 Windows 上改为：启动浏览器的空白新窗口 → 确认新窗口
+    在前台 → 模拟 Ctrl+L、输入地址、回车。任何一步对不上（没等到新窗口 / 没到前台）就放弃
+    按键并返回失败，绝不往别的窗口里盲打；失败时前端会提示用户手动在地址栏打开。
+    """
+    kwargs = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW，不闪黑窗
+    try:
+        if os.name != "nt":
+            subprocess.Popen([exe, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True, ""
+        before = _win_browser_windows()
+        subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
+        hwnd = 0
+        t0 = time.time()
+        while time.time() - t0 < 8.0:
+            time.sleep(0.12)
+            fresh = [h for h in _win_browser_windows() if h not in before]
+            if fresh:
+                hwnd = fresh[0]
+                break
+        if not hwnd:
+            return False, "浏览器起来了，但没等到新窗口，请手动在地址栏打开 " + url
+        time.sleep(0.55)  # 等新窗口把地址栏渲染出来
+        if not _win_to_foreground(hwnd):
+            return False, "浏览器窗口没有到前台，已放弃自动输入，请手动在地址栏打开 " + url
+        u32 = _win32_api()["u32"]
+        u32.keybd_event(0x11, 0, 0, None)  # Ctrl
+        time.sleep(0.02)
+        _win_key(0x4C)                     # L
+        u32.keybd_event(0x11, 0, 2, None)
+        time.sleep(0.32)
+        _win_type_ascii(url)
+        time.sleep(0.32)
+        _win_key(0x0D)                     # Enter
+        return True, ""
+    except OSError as e:
+        return False, "打开浏览器失败：%s" % str(e)[:100]
+    except Exception as e:
+        return False, "打开浏览器失败：%s" % str(e)[:100]
+
+
+def _set_clipboard_text(text):
+    """把文本写进 Windows 剪贴板（问询式安装向导：在选目录的框里 Ctrl+V 就能粘贴路径）。"""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        user32.OpenClipboard.argtypes = [wintypes.HWND]
+        user32.OpenClipboard.restype = wintypes.BOOL
+        user32.EmptyClipboard.restype = wintypes.BOOL
+        kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+        kernel32.GlobalAlloc.restype = ctypes.c_void_p
+        kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+        kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalUnlock.restype = wintypes.BOOL
+        kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalFree.restype = ctypes.c_void_p
+        user32.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
+        user32.SetClipboardData.restype = ctypes.c_void_p
+        user32.CloseClipboard.restype = wintypes.BOOL
+        opened = False
+        for _ in range(6):
+            if user32.OpenClipboard(None):
+                opened = True
+                break
+            time.sleep(0.06)
+        if not opened:
+            return False
+        try:
+            user32.EmptyClipboard()
+            data = ctypes.create_unicode_buffer(text)
+            size = ctypes.sizeof(data)
+            h = kernel32.GlobalAlloc(0x0042, size)  # GMEM_MOVEABLE | GMEM_ZEROINIT
+            if not h:
+                return False
+            ptr = kernel32.GlobalLock(h)
+            if not ptr:
+                kernel32.GlobalFree(h)
+                return False
+            ctypes.memmove(ptr, data, size)
+            kernel32.GlobalUnlock(h)
+            if not user32.SetClipboardData(13, h):  # CF_UNICODETEXT
+                kernel32.GlobalFree(h)
+                return False
+            return True
+        finally:
+            user32.CloseClipboard()
+    except Exception:
+        return False
+
+
+@app.get("/api/extension/status")
+def extension_status():
+    return jsonify(_ext_status())
+
+
+@app.post("/api/extension/install")
+def extension_install():
+    """问询式安装：复制扩展目录路径到剪贴板 + 打开浏览器扩展管理页；
+    真正点「加载解压缩的扩展」由用户亲自确认（浏览器不允许外部静默安装）。"""
+    body = request.get_json(silent=True) or {}
+    b = _browser_meta(str(body.get("browser") or ""))
+    if not b:
+        return jsonify(ok=False, error="浏览器参数不对（只支持 Edge / Chrome）"), 400
+    d = _ext_dir()
+    if not d:
+        return jsonify(ok=False, error="没找到扩展目录（extension/manifest.json）"), 404
+    exe = _ext_browser_exe(b)
+    if not exe:
+        return jsonify(ok=False, error="这台电脑上没有检测到 %s，请先安装它" % b["name"]), 400
+    url = b["scheme"] + "://extensions/"
+    copied = _set_clipboard_text(d)
+    ok_open, msg = _ext_open_url(exe, url)
+    if not ok_open:
+        return jsonify(ok=False, error=msg, copied=copied, path=d), 500
+    return jsonify(ok=True, browser=b["key"], name=b["name"], url=url, path=d, copied=copied)
+
+
+@app.post("/api/extension/uninstall")
+def extension_uninstall():
+    """问询式卸载：打开该浏览器的扩展详情页，由用户点「删除 / 移除」，清影只负责检测结果。"""
+    body = request.get_json(silent=True) or {}
+    b = _browser_meta(str(body.get("browser") or ""))
+    if not b:
+        return jsonify(ok=False, error="浏览器参数不对（只支持 Edge / Chrome）"), 400
+    exe = _ext_browser_exe(b)
+    if not exe:
+        return jsonify(ok=False, error="这台电脑上没有检测到 %s" % b["name"]), 400
+    url = b["scheme"] + "://extensions/?id=" + EXT_ID
+    ok_open, msg = _ext_open_url(exe, url)
+    if not ok_open:
+        return jsonify(ok=False, error=msg), 500
+    return jsonify(ok=True, browser=b["key"], name=b["name"], url=url)
+
+
+@app.post("/api/extension/reveal")
+def extension_reveal():
+    d = _ext_dir()
+    if not d:
+        return jsonify(ok=False, error="没找到扩展目录（extension/manifest.json）"), 404
+    try:
+        if os.name == "nt":
+            subprocess.Popen('explorer /select,"%s"' % d)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", d])
+        else:
+            subprocess.Popen(["xdg-open", os.path.dirname(d)])
+    except OSError as e:
+        return jsonify(ok=False, error="打开文件夹失败：%s" % str(e)[:100]), 500
+    return jsonify(ok=True, path=d)
+
+
+def _ver_tuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v))[:3]) or (0,)
+
+
+@app.get("/api/update/check")
+def update_check():
+    cur = VERSION
+    url = os.environ.get("QINGYING_UPDATE_URL") or _env_value("QINGYING_UPDATE_URL") or DEFAULT_UPDATE_URL
+    if not url:
+        return jsonify(ok=True, configured=False, current=cur, latest=cur, has_update=False)
+    try:
+        rr = requests.get(url, timeout=6, headers={"Cache-Control": "no-cache"})
+    except Exception as e:
+        return jsonify(ok=False, configured=True, current=cur, error="连不上更新源：%s" % str(e)[:80])
+    if rr.status_code != 200:
+        return jsonify(ok=False, configured=True, current=cur,
+                       error="更新源返回 HTTP %s（仓库里可能还没有 version.json）" % rr.status_code)
+    try:
+        m = rr.json()
+    except ValueError:
+        return jsonify(ok=False, configured=True, current=cur, error="更新源不是合法 JSON，检查 version.json 格式")
+    latest = str(m.get("version") or "").strip()
+    if not latest:
+        return jsonify(ok=False, configured=True, current=cur, error="更新源内容格式不对（需要 {\"version\":\"1.9\"}）")
+    return jsonify(ok=True, configured=True, current=cur, latest=latest,
+                   has_update=_ver_tuple(latest) > _ver_tuple(cur),
+                   notes=str(m.get("notes") or "")[:300], url=str(m.get("url") or ""))
+
+
+def _tail_lines(path, n=14):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - 8000))
+            data = f.read().decode("utf-8", "ignore")
+        lines = [l for l in data.splitlines() if l.strip()]
+        return lines[-n:]
+    except Exception:
+        return []
+
+
+def _scrub(line):
+    line = re.sub(r"(?i)(cookie\s*[:=]\s*)[^\s,;]+", r"\1<已隐藏>", line)
+    return line[:240]
+
+
+@app.get("/api/diag")
+def diag():
+    import platform as _pf
+    lines = []
+    items = []   # v1.17：给诊断弹窗用的结构化条目（k / v / st，st: ok / warn / bad / 空）
+
+    def add(k, v, st=""):
+        lines.append("%s: %s" % (k, v))
+        items.append({"k": k, "v": v, "st": st})
+
+    add("清影版本", "v%s · %s" % (VERSION, VERSION_DATE))
+    add("系统", "%s %s · %s" % (_pf.system(), _pf.release(), _pf.machine()))
+    add("Python", "%s · %s" % (sys.version.split()[0], sys.executable))
+    add("端口", "页面 127.0.0.1:%s · 解析服务 %s" % (os.environ.get("WEB_PORT", "8070"), PARSER_BASE))
+    try:
+        r = requests.get(PARSER_BASE + "/api/health", timeout=2)
+        parser_state = "正常（HTTP %s）" % r.status_code
+        add("解析服务", parser_state, "ok" if r.status_code == 200 else "bad")
+    except Exception as e:
+        parser_state = "连不上：%s" % str(e)[:60]
+        add("解析服务", parser_state, "bad")
+    px = os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or os.environ.get("ALL_PROXY") or ""
+    add("代理", px or "未设置（YouTube 等海外平台需要）", "ok" if px else "warn")
+    fp = _ffmpeg_bin() or ""
+    ff_ok = bool(fp and os.path.isfile(fp))
+    add("ffmpeg", "已就绪" if ff_ok else (fp or "未找到"), "ok" if ff_ok else "bad")
+    try:
+        import yt_dlp
+        add("yt-dlp", getattr(yt_dlp.version, "__version__", "已安装"), "ok")
+    except Exception:
+        add("yt-dlp", "未安装", "bad")
+    jr = list(_yt_js_runtimes().keys())
+    add("JS 运行时", "、".join(jr) or "未找到（YouTube 会报 403）", "ok" if jr else "bad")
+    try:
+        ck_rows, _ck_path = _yt_file_rows()
+        on = [p["name"] for p in COOKIE_PLATFORMS if _platform_status(p, ck_rows)["configured"]]
+    except Exception:
+        ck_rows, on = [], []
+    add("登录态", ("已配置：" + "、".join(on)) if on else "未配置（需要登录的平台在「关于清影 → 登录态」粘贴 Cookie）", "ok" if on else "")
+    add("cookies.txt", ("已放置 · %d 条" % len(ck_rows)) if ck_rows else "未放置（可在「登录态」里粘贴或导入）", "ok" if ck_rows else "")
+    try:
+        es = _ext_status()
+        eb = [b["name"] for b in es["browsers"] if b.get("installed")]
+        add("浏览器扩展", ("已安装（%s）" % "、".join(eb)) if eb
+            else "未检测到（可在「关于清影 → 浏览器扩展」里一键安装）", "ok" if eb else "")
+    except Exception:
+        pass
+    cs = _cache_stats()
+    add("缓存目录", "%s（%s · %d 个文件 · %d 小时自动清理）" % (cs["path"], _fmt_bytes(cs["bytes"]), cs["files"], cs["ttl_hours"]))
+    for name, path in (("web.log", os.path.join(BASE, "web.log")), ("parser.log", os.path.join(BASE, "parser.log"))):
+        tail = _tail_lines(path)
+        lines.append("")
+        lines.append("—— %s 最后 %d 行 ——" % (name, len(tail)))
+        lines.extend(_scrub(l) for l in tail)
+    return jsonify(ok=True, version=VERSION, date=VERSION_DATE, text="\n".join(lines), items=items)
+
+
+def _clean_yt_cache(max_age_hours: int = 24):
+    try:
+        now = time.time()
+        for n in os.listdir(YT_CACHE):
+            p = os.path.join(YT_CACHE, n)
+            if os.path.isfile(p) and now - os.path.getmtime(p) > max_age_hours * 3600:
+                os.remove(p)
+    except OSError:
+        pass
+
+
+@app.route("/api/media", methods=["GET", "HEAD"])
+@app.route("/api/download", methods=["GET", "HEAD"])
+def media():
+    inline = request.args.get("inline") == "1"
+    u = request.args.get("url") or ""
+    name = request.args.get("name") or ""
+    if not u.lower().startswith("http"):
+        return jsonify(ok=False, error="bad url"), 400
+
+    headers = {"User-Agent": UA, "Referer": referer_for(u), "Accept": "*/*"}
+    rng = request.headers.get("Range")
+    if rng:
+        headers["Range"] = rng
+
+    try:
+        up = requests.request(
+            request.method, u, headers=headers, stream=True, timeout=60, allow_redirects=True
+        )
+    except requests.RequestException as e:
+        return jsonify(ok=False, error=f"拉取上游失败: {e}"), 502
+
+    if up.status_code >= 400:
+        up.close()
+        return jsonify(ok=False, error=f"上游返回 {up.status_code}"), 502
+
+    ctype = up.headers.get("Content-Type", "application/octet-stream")
+    if ctype.startswith("text/html"):
+        ctype = "application/octet-stream"
+
+    out_headers = {"Content-Type": ctype, "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600"}
+    for h in ("Content-Length", "Content-Range"):
+        if up.headers.get(h):
+            out_headers[h] = up.headers[h]
+
+    if not inline:
+        if not name:
+            ext = {"video/mp4": ".mp4", "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+                   "audio/mpeg": ".mp3"}.get(ctype.split(";")[0], "")
+            name = "download" + ext
+        if not os.path.splitext(name)[1]:
+            ext = {"video/mp4": ".mp4", "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+                   "audio/mpeg": ".mp3"}.get(ctype.split(";")[0], "")
+            name += ext
+        ascii_name = re.sub(r"[^A-Za-z0-9._-]+", "_", name) or "download"
+        out_headers["Content-Disposition"] = (
+            f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{urllib.parse.quote(name)}'
+        )
+
+    def gen():
+        try:
+            for chunk in up.iter_content(CHUNK):
+                if chunk:
+                    yield chunk
+        finally:
+            up.close()
+
+    return Response(
+        stream_with_context(gen()),
+        status=up.status_code,
+        headers=out_headers,
+        direct_passthrough=True,
+    )
+
+
+_clean_yt_cache()
+
+if __name__ == "__main__":
+    port = int(os.environ.get("WEB_PORT", "8070"))
+    app.run(host="127.0.0.1", port=port, threaded=True)

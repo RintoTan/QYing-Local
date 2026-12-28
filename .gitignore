@@ -1,0 +1,32 @@
+# 本机运行环境（换机重建，不入库）
+app/.venv/
+app/.venv-mac.bak/
+.upstream-vendor-git/
+
+# Python 缓存 / 日志 / 运行时产物
+**/__pycache__/
+*.pyc
+app/*.log
+app/cache/
+app/vendor-media-parser/logs/
+app/vendor-media-parser/data/
+app/.qingying-dev.pid
+
+# 登录态与本地配置（敏感）
+app/cookies.txt
+app/vendor-media-parser/cookies.txt
+
+# 系统残留
+.DS_Store
+Thumbs.db
+
+# 视频渲染中间产物（可由 render.py 重出）
+video/*/frames/
+video/*/audio/mix.wav
+video/*/audio/mix_preview.mp3
+
+# 大体积发布物（可按文档重新打包；成品视频/zip 仍保留在本地目录）
+release/
+
+# 浏览器扩展 CRX 签名私钥（只留在本机，不随仓库分发）
+.keys/
