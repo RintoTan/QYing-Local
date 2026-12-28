@@ -30,3 +30,4 @@ release/
 
 # 浏览器扩展 CRX 签名私钥（只留在本机，不随仓库分发）
 .keys/
+launcher/*.bak.exe
