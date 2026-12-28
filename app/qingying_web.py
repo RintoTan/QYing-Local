@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.14"
+VERSION = "1.15"
 VERSION_DATE = "2026-12-29"
 
 # 开发热重载：只有 qingying_dev.py 启动时才会设置 QINGYING_DEV=1，发布包/普通启动不受影响
@@ -231,7 +231,44 @@ def _yt_platform(url: str) -> str:
         return "YouTube"
     if "tiktok" in host:
         return "TikTok"
+    if any(h in host for h in ("bilibili", "b23.tv", "bili2233", "bili22", "bili23", "bili33")):
+        return "哔哩哔哩"
     return "X"
+
+
+# 哔哩哔哩（v1.15）：有登录 Cookie 时改走 yt-dlp（DASH 音视频分离 + 本机 ffmpeg 合并），
+# 因为 B 站单文件 durl 接口（html5 / 普通平台都一样，实测）最高只给 720P；DASH 才给 1080P，
+# 1080P+ / 1080P60 / 4K 还要大会员账号的 Cookie。yt-dlp 失败（风控 / 解析异常）再回退老解析器。
+BILI_HOSTS = ("bilibili.com", "b23.tv", "bili2233.cn", "bili22.cn", "bili23.cn", "bili33.cn", "bilibili.tv")
+
+
+def _is_bili(url: str) -> bool:
+    host = (urllib.parse.urlparse(url or "").hostname or "").lower()
+    return any(host == h or host.endswith("." + h) for h in BILI_HOSTS)
+
+
+def _bili_cookie() -> str:
+    v = ""
+    try:
+        v = _cookie_db_get("cookie_bilibili") or ""
+    except Exception:
+        v = ""
+    if not v:
+        try:
+            v = (os.environ.get("BILIBILI_COOKIE") or "").strip() or _env_value("BILIBILI_COOKIE")
+        except Exception:
+            v = ""
+    return (v or "").strip()
+
+
+def _bili_headers(url: str):
+    """给 yt-dlp 的 B 站请求加登录 Cookie（yt-dlp 的 cookie 走 headers，不需要写 cookiefile）。"""
+    if not _is_bili(url):
+        return {}
+    ck = _bili_cookie()
+    if not ck:
+        return {}
+    return {"Cookie": ck, "Referer": "https://www.bilibili.com/"}
 
 
 def _load_proxy_from_dotenv():
@@ -594,7 +631,11 @@ def yt_parse(url: str):
     import yt_dlp
 
     try:
-        with yt_dlp.YoutubeDL(_yt_base_opts()) as ydl:
+        _opts = _yt_base_opts()
+        _bh = _bili_headers(url)
+        if _bh:
+            _opts["http_headers"] = _bh
+        with yt_dlp.YoutubeDL(_opts) as ydl:
             info = ydl.extract_info(url, download=False) or {}
     except Exception as e:
         err = _yt_err_msg(e, url)
@@ -898,6 +939,9 @@ def _yt_worker(tid):
         import yt_dlp
         os.makedirs(YT_CACHE, exist_ok=True)
         opts = _yt_base_opts()
+        _bh = _bili_headers(task.get("url") or "")
+        if _bh:
+            opts["http_headers"] = _bh
         opts.update({
             "outtmpl": os.path.join(YT_CACHE, task["stem"] + ".%(ext)s"),
             "progress_hooks": [lambda d: _yt_hook(tid, d)],
@@ -1108,6 +1152,14 @@ def api_parse():
 
     if _is_yt(url):
         return jsonify(yt_parse(url))
+    if _is_bili(url) and _bili_cookie():
+        # 有 B 站登录态：优先走 yt-dlp（DASH，1080P 起，音视频本机合并）；失败再回退老解析器
+        try:
+            r_yt = yt_parse(url)
+            if r_yt.get("ok"):
+                return jsonify(r_yt)
+        except Exception:
+            pass
 
     t0 = time.time()
     try:
