@@ -521,7 +521,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.11</span>本地去水印解析 · 2026-12-29</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.12</span>本地去水印解析 · 2026-12-29</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -536,6 +536,11 @@
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.12</b><span>2026-12-29</span></div><ul>
+        <li>托盘菜单文字改为在整行里上下居中，各行行高统一、文字左缘与分隔线对齐（QYingLocal.exe v1.4）</li>
+        <li>「关于启动器」窗口重排（QYingLocal.exe v1.4）：标签与值的首行对齐居中，去掉多余的说明文字；底部新增「重启」按钮，新增「开机自启」开关（默认关闭，开启后写当前用户的 Windows 启动项，只起托盘不弹浏览器）</li>
+        <li>去掉 qingying:// 协议（启动器启动时自动清理之前注册的项）</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.11</b><span>2026-12-29</span></div><ul>
         <li>修复「打开扩展页」只弹出新建标签页：新版 Edge 在已有实例时会忽略命令行里的 edge:// 地址，改为打开新窗口后在地址栏输入并回车（先确认前台窗口是我们的，不会往别的窗口盲打；失败就提示手动打开）</li>
         <li>安装 / 卸载向导弹窗重排：步骤改成自绘序号块 + 标题 / 说明两层，按钮收进底栏，行距与字号统一</li>
@@ -650,7 +655,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新</div>
-        <div class="maint-sub" id="verSub">当前 v1.11 · 2026-12-29</div>
+        <div class="maint-sub" id="verSub">当前 v1.12 · 2026-12-29</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><span class="stat-msg" id="updMsg"></span></div>
       </div>
       <div class="maint-card">
