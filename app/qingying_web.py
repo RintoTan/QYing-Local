@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.20"
+VERSION = "1.21"
 VERSION_DATE = "2026-12-30"
 # v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
 # 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
@@ -3047,7 +3047,15 @@ def update_check():
         return jsonify(ok=False, configured=True, current=cur, error="更新源内容格式不对（需要 {\"version\":\"1.9\"}）")
     has_update = _ver_tuple(latest) > _ver_tuple(cur)
     # v1.18：增量补丁信息（只有「来源版本一致 + 免安装包 + 运行时标记一致」才放行）
-    pinfo = m.get("patch") if isinstance(m.get("patch"), dict) else None
+    # v1.21：优先从多基线 patches[] 里挑「from == 当前版本」那份；没有匹配再退回旧的单个 patch
+    pinfo = None
+    plist = m.get("patches") if isinstance(m.get("patches"), list) else []
+    for it in plist:
+        if isinstance(it, dict) and str(it.get("from") or "") == cur:
+            pinfo = it
+            break
+    if pinfo is None:
+        pinfo = m.get("patch") if isinstance(m.get("patch"), dict) else None
     zinfo = m.get("zip") if isinstance(m.get("zip"), dict) else None
     can_patch = bool(has_update and pinfo and pinfo.get("url") and _is_packaged()
                      and str(pinfo.get("from") or "") == cur
