@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#F4F2ED" id="metaTheme">
 <title>清影 · 本地去水印解析</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="alternate icon" href="/static/favicon-32.png" type="image/png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <script>
   /* 尽早确定深浅色，避免刷新时闪一下 */
   try {
@@ -35,7 +38,6 @@
     --line-strong:rgba(22,23,27,.28); --line-hover:rgba(22,23,27,.32);
     --ink-shadow:rgba(22,23,27,.8); --ink-shadow2:rgba(22,23,27,.9);
   }
-  [data-theme="dark"] .mark{background:linear-gradient(140deg,#2B2D34 0%,#2B2D34 45%,var(--accent) 120%)}
   [data-theme="dark"]{
     --bg:#0F1013; --card:#17181C; --ink:#F2F1EC; --ink-2:#C7C9D1; --muted:#8B8E99;
     --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.16);
@@ -71,8 +73,8 @@
   /* 顶栏 */
   .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:44px}
   .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:.01em}
-  .mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(140deg,#16171B 0%,#16171B 45%,var(--accent) 120%);position:relative;overflow:hidden}
-  .mark::after{content:"";position:absolute;right:-6px;bottom:-6px;width:16px;height:16px;border-radius:50%;background:var(--accent)}
+  .mark{width:26px;height:26px;border-radius:8px;flex:none;background:url("/static/logo.svg") center/100% 100% no-repeat}
+  [data-theme="dark"] .mark{background-image:url("/static/logo-dark.svg")}
   .brand em{font-style:normal;font-weight:500;font-size:12px;color:var(--muted);margin-left:2px;letter-spacing:.06em}
   .pill{font-size:12px;color:var(--ink-2);border:1px solid var(--line-2);padding:6px 11px;border-radius:999px;background:var(--glass);backdrop-filter:blur(6px)}
   .top-right{display:flex;align-items:center;gap:10px}
@@ -101,7 +103,6 @@
   .about-close:hover{background:var(--line-2);color:var(--ink)}
   .about-head{display:flex;align-items:center;gap:13px}
   .about-mark{width:48px;height:48px;border-radius:15px;flex:none}
-  .about-mark::after{right:-11px;bottom:-11px;width:29px;height:29px}
   .about-head b{font-size:25px;font-weight:800;letter-spacing:.01em}
   .about-head em{font-style:normal;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.14em;margin-left:8px}
   .about-sub{margin:11px 0 15px;font-size:13px;color:var(--ink-2)}
@@ -502,6 +503,7 @@
         <li>解析因登录态失败时，错误条会给出「配置登录态」按钮，直接跳到对应平台</li>
         <li>修复打开「关于清影」/「登录态」时闪一下：移除去入场动画、页面加载时后台预热登录态、状态没变不重建卡片，并锁定背景滚动条避免页面横跳</li>
         <li>新增「清影 Cookie 助手」浏览器扩展（app/extension，成品包里是 extension 文件夹）：直接读取你日常浏览器已登录平台的 Cookie，一键发送到本机清影，不用重新登录</li>
+        <li>品牌 Logo 统一：页面顶栏 / 关于清影改用矢量 Logo（浅色、深色两版），新增标签页 favicon 与桌面图标；扩展工具栏和弹窗图标换成清影 Logo（16/32/48/128 多尺寸 + CRX 重打）</li>
       </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.7</b><span>2026-12-26</span></div><ul>
         <li>音频提取：YouTube / X / 抖音 / B 站等视频可只存声音 —— MP3（192 kbps）或 M4A（AAC 直取，体积更小）</li>
