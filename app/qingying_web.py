@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.18"
+VERSION = "1.19"
 VERSION_DATE = "2026-12-30"
 # v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
 # 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
@@ -2871,9 +2871,11 @@ def update_check():
     can_patch = bool(has_update and pinfo and pinfo.get("url") and _is_packaged()
                      and str(pinfo.get("from") or "") == cur
                      and (not pinfo.get("runtime") or str(pinfo.get("runtime")) == _runtime_tag()))
+    # v1.19：启动器 v1.7 原生更新（它自己下载 / 校验 / 安装 / 重启），页面只负责发信号与显示进度
+    native_update = bool(has_update and can_patch and _is_packaged() and _launcher_caps().get("native_update"))
     return jsonify(ok=True, configured=True, current=cur, latest=latest, has_update=has_update,
                    notes=str(m.get("notes") or "")[:300], url=str(m.get("url") or ""),
-                   can_patch=can_patch, packaged=_is_packaged(),
+                   can_patch=can_patch, native_update=native_update, packaged=_is_packaged(),
                    patch=(pinfo if can_patch else None), zip=zinfo)
 
 
@@ -2924,6 +2926,26 @@ def _patch_state():
     except Exception:
         pass
     return None
+
+
+def _launcher_caps():
+    """启动器 v1.7 启动时写的 update\\launcher.json：{"version":"v1.7","native_update":true}。"""
+    try:
+        with open(os.path.join(BASE, "update", "launcher.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _launcher_state():
+    """启动器原生更新的进度（update\\state.json）：phase / percent / version / message。"""
+    try:
+        with open(os.path.join(UPDATE_DIR, "state.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
 
 
 @app.post("/api/update/patch/download")
@@ -3033,7 +3055,10 @@ def update_patch_download():
 
 @app.get("/api/update/patch/state")
 def update_patch_state():
-    return jsonify(ok=True, pending=_patch_state(), can_apply=_is_packaged())
+    caps = _launcher_caps()
+    return jsonify(ok=True, pending=_patch_state(), can_apply=_is_packaged(),
+                   native=bool(caps.get("native_update")), launcher=caps or None,
+                   progress=_launcher_state())
 
 
 def _signal_launcher_update():
@@ -3062,6 +3087,9 @@ def _signal_launcher_update():
 @app.post("/api/update/patch/apply")
 def update_patch_apply():
     """请求应用已下载的补丁：托盘启动器在跑 → 发事件让它停服务、备份、覆盖、重启；否则写一个双击脚本兜底。"""
+    # v1.19：启动器 v1.7 原生更新 —— 只需要叫醒它，下载 / 校验 / 安装 / 重启都由它完成
+    if _is_packaged() and _launcher_caps().get("native_update") and _signal_launcher_update():
+        return jsonify(ok=True, native=True, restarting=True)
     pending = _patch_state()
     if not pending:
         return jsonify(ok=False, error="还没有下载好的补丁，请先点「下载更新」"), 400
