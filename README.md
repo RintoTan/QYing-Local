@@ -31,7 +31,7 @@
 
 ## 下载与运行（Windows 免安装）
 
-1. 打开 [Releases](https://github.com/RintoTan/QYing-Local/releases/latest)，下载最新的 `清影-Windows-免安装.zip`。
+1. 打开 [Releases](https://github.com/RintoTan/QYing-Local/releases/latest)，下载最新的 `QYing-Local-v1.17-windows-portable.zip`（解压后是「清影-Windows-免安装」文件夹，里面的 `QYingLocal.exe` 就是启动器）。
 2. **解压后**双击里面的 `QYingLocal.exe`（不要直接在压缩包里点）。它会启动托盘程序、打开浏览器，页面地址固定是 <http://127.0.0.1:8070>。
 3. 右上角托盘图标右键可以 打开清影 / 浏览器扩展… / 重启清影 / 停止并退出 / 查看日志 / 关于启动器；不想用启动器时，包里的 `start.bat` 也能启动，`stop.bat` 停止。
 
