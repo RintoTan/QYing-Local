@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyProduct("清影 Local")]
 [assembly: System.Reflection.AssemblyDescription("清影 Local 启动器")]
 [assembly: System.Reflection.AssemblyCompany("清影 Local")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.7")]
+[assembly: System.Reflection.AssemblyFileVersion("1.8.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.8")]
 
 namespace QYingLocal
 {
@@ -521,6 +521,9 @@ namespace QYingLocal
     /// <summary>v1.6：应用增量补丁 —— 备份旧文件 → 逐个覆盖 → 失败按备份回滚。只动白名单里的源码/前端/扩展文件。</summary>
     internal static class PatchApplier
     {
+        /// <summary>v1.8：Apply 时如果补丁带 QYingLocal.exe，不直接覆盖，先暂存在这里；自检通过后由 TrayContext 做改名让位替换</summary>
+        public static string StagedExe = "";
+
         private static readonly string[] AllowDirs = { "static/", "extension/", "tools/", "vendor-media-parser/" };
         private static readonly string[] AllowFiles = { "qingying_web.py", "qingying_run.py", "使用说明.txt", "start.bat", "stop.bat" };
         private static readonly string[] DenyParts = { "vendor-media-parser/data/", "vendor-media-parser/logs/", "vendor-media-parser/.env", "vendor-media-parser/cookies.txt", "__pycache__/", ".env" };
@@ -579,6 +582,8 @@ namespace QYingLocal
         public static bool Apply(string baseDir, string stageDir, Action<string> log, bool keepBackup)
         {
             if (log == null) log = LauncherLog.Write;
+            StagedExe = "";
+            StagedExe = "";
             string baseFull = Path.GetFullPath(baseDir).TrimEnd('\\') + "\\";
             string stageFull = Path.GetFullPath(stageDir).TrimEnd('\\') + "\\";
             if (!Directory.Exists(stageDir)) { log("更新包目录不存在: " + stageDir); return false; }
@@ -635,19 +640,30 @@ namespace QYingLocal
                         File.Copy(dst, bak, true);
                     }
                 }
-                // 2) 覆盖（v1.6 第一版不替换正在运行的 QYingLocal.exe，启动器更新走完整包）
-                int copied = 0, skippedExe = 0;
+                // 2) 覆盖；v1.8 起：QYingLocal.exe 不直接覆盖，暂存为 update\QYingLocal.new.exe，等自检通过后由启动器改名让位再替换
+                int copied = 0, stagedExe = 0;
                 foreach (string rel in files)
                 {
-                    if (string.Equals(rel, "QYingLocal.exe", StringComparison.OrdinalIgnoreCase)) { skippedExe++; continue; }
                     string src = Path.Combine(stageDir, rel);
+                    if (string.Equals(rel, "QYingLocal.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try
+                        {
+                            string sx = Path.Combine(baseDir, @"update\QYingLocal.new.exe");
+                            File.Copy(src, sx, true);
+                            StagedExe = sx;
+                            stagedExe++;
+                        }
+                        catch (Exception ex) { log("暂存新启动器失败（将保留旧启动器）: " + ex.Message); }
+                        continue;
+                    }
                     string dst = Path.Combine(baseDir, rel);
                     Directory.CreateDirectory(Path.GetDirectoryName(dst));
                     File.Copy(src, dst, true);
                     done.Add(rel);
                     copied++;
                 }
-                log("补丁已应用：覆盖 " + copied + " 个文件" + (skippedExe > 0 ? "；跳过 QYingLocal.exe（启动器随完整包更新）" : ""));
+                log("补丁已应用：覆盖 " + copied + " 个文件" + (stagedExe > 0 ? "；已暂存新启动器，自检通过后替换" : ""));
                 // 3) 清理待安装标记与暂存目录
                 TryDelete(Path.Combine(baseDir, @"update\pending.txt"));
                 TryDelete(Path.Combine(baseDir, @"update\pending.json"));
@@ -936,7 +952,7 @@ namespace QYingLocal
     // 关闭 / 重启 / 查看日志 / 打开清影。自绘、跟随系统深浅色与 DPI、Region 圆角。
     internal sealed class AboutForm : Form
     {
-        internal const string LauncherVersion = "v1.7";
+        internal const string LauncherVersion = "v1.8";
         private const int LogicalW = 452;
 
         [DllImport("user32.dll")]
@@ -2041,6 +2057,7 @@ namespace QYingLocal
                 File.WriteAllText(Path.Combine(dir, "launcher.json"),
                     "{\"version\":\"" + AboutForm.LauncherVersion + "\",\"native_update\":true,\"pid\":" + Process.GetCurrentProcess().Id + "}",
                     new UTF8Encoding(false));
+                try { string oldx = Path.Combine(baseDir, "QYingLocal.old.exe"); if (File.Exists(oldx)) File.Delete(oldx); } catch (Exception) { }
             }
             catch (Exception) { }
         }
@@ -2293,8 +2310,27 @@ namespace QYingLocal
                     CloseUpdLater(1600);
                     return;
                 }
-                int pi = vjson.IndexOf("\"patch\"");
-                string pblock = pi >= 0 ? vjson.Substring(pi) : "";
+                // v1.8：先在多基线 patches[] 里找 from == 当前版本；找不到再用顶层 patch
+                string pblock = "";
+                int ai = vjson.IndexOf("\"patches\"");
+                if (ai >= 0)
+                {
+                    int ab = vjson.IndexOf('[', ai);
+                    int ae = ab >= 0 ? vjson.IndexOf(']', ab) : -1;
+                    if (ab > 0 && ae > ab)
+                    {
+                        string arr = vjson.Substring(ab, ae - ab + 1);
+                        foreach (System.Text.RegularExpressions.Match mm in System.Text.RegularExpressions.Regex.Matches(arr, "\\{[^{}]*\\}"))
+                        {
+                            if ((JsonStr(mm.Value, "from") ?? "") == cur) { pblock = mm.Value; break; }
+                        }
+                    }
+                }
+                if (pblock.Length == 0)
+                {
+                    int pi = vjson.IndexOf("\"patch\":");
+                    pblock = pi >= 0 ? vjson.Substring(pi) : "";
+                }
                 string purl = JsonStr(pblock, "url") ?? "";
                 string psha = (JsonStr(pblock, "sha256") ?? "").ToLowerInvariant();
                 string pfrom = JsonStr(pblock, "from") ?? "";
@@ -2377,12 +2413,41 @@ namespace QYingLocal
                     FailUpdate("v" + latest + " 启动失败，已回滚到 v" + cur + "（详见启动器日志）。");
                     return;
                 }
+                // v1.8：新版本自检通过 → 若补丁带了新启动器，改名让位 + 写入新 exe + 延迟拉起新启动器
+                bool exeNote = false;
+                string stagedExe = PatchApplier.StagedExe;
+                if (!string.IsNullOrEmpty(stagedExe) && File.Exists(stagedExe))
+                {
+                    try
+                    {
+                        string curExe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                        string oldExe = Path.Combine(baseDir, "QYingLocal.old.exe");
+                        TryDeletePath(oldExe);
+                        File.Move(curExe, oldExe);
+                        File.Move(stagedExe, curExe);
+                        LauncherLog.Write("启动器已替换为新版，重新拉起");
+                        UpdShow("restart", 100, "启动器已更新，正在重新载入…");
+                        ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c timeout /t 2 >nul & start \"\" \"" + curExe + "\" --no-browser");
+                        psi.CreateNoWindow = true;
+                        psi.UseShellExecute = false;
+                        psi.WindowStyle = ProcessWindowStyle.Hidden;
+                        Process.Start(psi);
+                        Thread.Sleep(400);
+                        PostUi(delegate { try { _tray.Visible = false; if (_updForm != null && !_updForm.IsDisposed) _updForm.Close(); } catch (Exception) { } Application.Exit(); });
+                        return;
+                    }
+                    catch (Exception ex2)
+                    {
+                        LauncherLog.Write("替换启动器失败（继续使用旧启动器）: " + ex2.Message);
+                        exeNote = true;
+                    }
+                }
                 TryDeletePath(Path.Combine(upd, "backup"));
                 TryDeletePath(Path.Combine(upd, "pending.txt"));
                 TryDeletePath(Path.Combine(upd, "pending.json"));
                 TryDeletePath(Path.Combine(upd, "patch.zip"));
                 LauncherLog.Write("已更新到 v" + latest);
-                UpdShow("done", 100, "已更新到 v" + latest);
+                UpdShow("done", 100, "已更新到 v" + latest + (exeNote ? "（启动器仍是旧版）" : ""));
                 CloseUpdLater(2200);
             }
             catch (Exception ex)
