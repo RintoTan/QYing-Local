@@ -57,6 +57,7 @@
     --ink-shadow:rgba(0,0,0,.55); --ink-shadow2:rgba(0,0,0,.6);
   }
   *{box-sizing:border-box}
+  [hidden]{display:none !important}
   html,body{margin:0;padding:0}
   html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   body{
@@ -237,6 +238,30 @@
   .upd-bar{flex-basis:100%;height:5px;border-radius:999px;background:var(--track);overflow:hidden;margin-top:3px}
   .upd-bar[hidden]{display:none}
   .upd-bar i{display:block;height:100%;width:0;border-radius:999px;background:var(--accent);transition:width .25s ease}
+  /* v1.20：解析队列 / 合集面板 / 下载记录 / 打包 */
+  .queue{margin:14px 0 0;border:1px solid var(--line);background:var(--card);border-radius:16px;padding:12px 13px;box-shadow:var(--shadow)}
+  .queue[hidden]{display:none}
+  .queue-h{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+  .queue-h b{font-size:13px;font-weight:750;color:var(--ink)}
+  .queue-h span{font-size:11.5px;color:var(--muted)}
+  .queue-h .mini-btn{margin-left:auto;padding:5px 9px;font-size:11.5px}
+  .queue-h .mini-btn + .mini-btn{margin-left:0}
+  .q-row{display:flex;align-items:center;gap:8px;padding:7px 2px;border-top:1px dashed var(--line);font-size:12px}
+  .q-row:first-child{border-top:0}
+  .q-idx{flex:none;width:18px;height:18px;border-radius:50%;background:var(--chip);color:var(--muted);font-size:10.5px;display:inline-flex;align-items:center;justify-content:center;font-weight:700}
+  .q-url{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
+  .q-st{flex:none;font-size:11px;color:var(--muted);white-space:nowrap}
+  .q-st.ok{color:var(--green)} .q-st.bad{color:var(--err-fg)} .q-st.run{color:var(--accent)}
+  .q-acts{flex:none;display:flex;gap:6px}
+  .q-acts button{border:0;background:none;padding:0;font:inherit;font-size:11px;font-weight:650;color:var(--muted);cursor:pointer;white-space:nowrap}
+  .q-acts button:hover{color:var(--accent)}
+  .q-err{font-size:11px;color:var(--err-fg);padding:0 0 4px 26px;margin-top:-4px;line-height:1.5;word-break:break-all}
+  .hist-list{margin-top:8px;display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
+  .hist-list::-webkit-scrollbar{width:0;height:0}
+  .h-row{display:flex;align-items:center;gap:8px;font-size:12px;border:1px dashed var(--line);border-radius:10px;padding:7px 9px}
+  .h-row b{font-weight:650;color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+  .h-meta{font-size:11px;color:var(--muted);flex:none;white-space:nowrap}
+  .h-meta.gone{color:var(--err-fg)}
   .about-tip{font-size:11.5px;color:var(--muted);line-height:1.55;margin:0 0 10px}
 
   /* 自定义确认弹窗（不用浏览器默认 confirm） */
@@ -543,10 +568,15 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
           从剪贴板粘贴
         </button>
+        <button class="ghost" id="queueBtn" type="button" hidden>批量加入队列</button>
         <button class="primary" id="parseBtn" type="button">解析 <span class="arrow">→</span></button>
       </div>
     </div>
     <div class="hint">粘贴后会自动开始解析，也可以按 <kbd id="kMod">⌘</kbd> + <kbd>Enter</kbd></div>
+    <div class="queue" id="queueBox" hidden>
+      <div class="queue-h"><b>解析队列</b><span id="queueSum"></span><button class="mini-btn" id="queueRun" type="button">继续未完成</button><button class="mini-btn" id="queueClear" type="button">清空</button></div>
+      <div id="queueList"></div>
+    </div>
     <div class="err" id="err"></div>
   </section>
 
@@ -561,6 +591,14 @@
         <div class="sk-line" style="width:54%;margin-top:18px;height:40px;border-radius:13px"></div>
       </div>
     </div>
+  </section>
+
+  <section class="queue" id="listPanel" hidden>
+    <div class="queue-h"><b id="listTitle">合集 / 播放列表</b><span id="listSum"></span>
+      <select id="listLimit" class="mini-btn" style="margin-left:auto"><option value="10">前 10 条</option><option value="20" selected>前 20 条</option><option value="50">前 50 条</option></select>
+      <button class="mini-btn warm" id="listAdd" type="button">全部加入队列</button>
+      <button class="mini-btn" id="listClose" type="button">关闭</button></div>
+    <div id="listRows"></div>
   </section>
 
   <section class="result" id="result"></section>
@@ -581,7 +619,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.19</span>本地去水印解析 · 2026-12-30</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.20</span>本地去水印解析 · 2026-12-30</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -597,6 +635,12 @@
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.20</b><span>2026-12-30</span></div><ul>
+        <li>解析队列：一次粘多条链接（≥2 条时输入框旁出现「批量加入队列（N 条）」），逐条串行解析，失败保留原因可单条重试，队列存在 localStorage 里关页也不丢；点「查看」直接载入结果卡</li>
+        <li>下载记录：视频 / GIF / 音频 / 图集 ZIP 下载完成后留档（文件名、平台、大小、时间），「更新与诊断 → 下载记录」可重新下载、打开所在文件夹、删除（同时删文件）；超 24 小时被缓存清理的会标灰「文件已清理」</li>
+        <li>合集 / 播放列表：结果卡「合集 / 分P」调 /api/yt/playlist（yt-dlp 只读列表不下载），显示标题与条数，可选前 10 / 20 / 50 条，逐条解析或全部加入队列</li>
+        <li>图集「打包下载 ZIP」：本机把图集打成一个 zip 并留档；视频卡新增「复制直链」（指向本机代理的绝对地址，可直接贴给 IDM / aria2 / 迅雷）</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.19</b><span>2026-12-30</span></div><ul>
         <li>更新改由托盘启动器自己做（启动器 v1.7）：点「一键更新」只负责叫醒启动器，下载补丁、sha256 校验、停服务、备份、安装、重启、失败自动回滚全部在启动器里完成，并弹出跟随深浅色的进度小窗；下载期间网页照常可用，安装时服务只停 1–2 秒，页面每 0.8 秒读一次进度并显示在更新卡片里</li>
         <li>启动器启动时写 update\launcher.json 能力标记：旧启动器（v1.6）仍走「网页下载 + 启动器替换」，没有启动器（start.bat）仍走下载升级脚本，三种情况都能升到 1.19</li>
@@ -767,8 +811,14 @@
         <div class="stat-act"><button class="mini-btn" id="cacheClear" type="button">清空缓存</button><span class="stat-msg" id="cacheMsg"></span></div>
       </div>
       <div class="maint-card">
+        <div class="maint-title">下载记录</div>
+        <div class="maint-sub" id="histSub">下载完成的视频 / 图集 ZIP 会留档在这里，可重新下载、打开所在文件夹或删除（缓存文件超过 24 小时会被清掉，记录保留）</div>
+        <div class="stat-act"><button class="mini-btn" id="histRefresh" type="button">刷新记录</button><span class="stat-msg" id="histMsg"></span></div>
+        <div class="hist-list" id="histList"></div>
+      </div>
+      <div class="maint-card">
         <div class="maint-title">版本与更新<i class="u-dot" id="verDot" hidden></i></div>
-        <div class="maint-sub" id="verSub">当前 v1.19 · 2026-12-30</div>
+        <div class="maint-sub" id="verSub">当前 v1.20 · 2026-12-30</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><button class="mini-btn" id="updDo" type="button" disabled>一键更新</button><span class="stat-msg" id="updMsg"></span><div class="upd-bar" id="updBar" hidden><i id="updBarFill"></i></div></div>
       </div>
       <div class="maint-card">
@@ -949,6 +999,7 @@
             ${d.cover_dl ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
             ${d.music ? `<button class="btn btn-sub" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
           </div>
+          <div class="actions"><button class="btn btn-sub" type="button" data-copy-dl="${esc((d.qualities && d.qualities.length > 1 ? d.qualities[0] : v).download)}">复制直链</button><button class="btn btn-sub" id="listBtn" type="button">合集 / 分P</button></div>
           ${d.videos.length > 1 ? `<div class="sec-label">更多视频</div><div class="actions">` + d.videos.slice(1).map(vv => `<button class="btn btn-sub" data-dl="${esc(vv.download)}">${svg.dl} ${esc(vv.label)}</button>`).join('') + `</div>` : ''}
         </div>
       </div>`;
@@ -966,6 +1017,7 @@
           ${d.cookie_tip ? ckTipBlock(d.cookie_tip) : ''}
           <div class="actions">
             <button class="btn btn-main" id="dlAll">${svg.dl} 下载全部 ${d.images.length} 张</button>
+            <button class="btn btn-sub" id="zipAll" type="button">打包下载 ZIP</button>
             ${d.cover_dl ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
             ${d.music ? `<button class="btn btn-sub" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
           </div>
@@ -988,6 +1040,19 @@
 
     resultEl.querySelectorAll('[data-dl]').forEach(b => b.addEventListener('click', () => trigger(b.dataset.dl)));
     resultEl.querySelectorAll('[data-ck-tip]').forEach(b => b.addEventListener('click', () => openAbout('cookie', b.dataset.ckTip)));
+    const zb = resultEl.querySelector('#zipAll');
+    if (zb) zb.addEventListener('click', async () => {
+      const old = zb.textContent; zb.disabled = true; zb.textContent = '打包中…';
+      try {
+        const r = await (await fetch('/api/gallery/zip', {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({urls: (d.images || []).map(x => x.src), name: (d.title || '清影图集') + ' 图集', platform: d.platform || ''})})).json();
+        if (r.ok) { trigger(r.download); zb.textContent = `已打包 ${r.count} 张，开始下载`; }
+        else { zb.textContent = r.error || '打包失败'; }
+      } catch (e) { zb.textContent = '打包失败'; }
+      setTimeout(() => { zb.textContent = old; zb.disabled = false; }, 2000);
+    });
+    const lb = resultEl.querySelector('#listBtn');
+    if (lb) lb.addEventListener('click', () => listOpen(((input && input.value) || '').trim()));
     const dlAll = $('#dlAll');
     if (dlAll) dlAll.addEventListener('click', () => {
       d.images.forEach((im, i) => setTimeout(() => trigger(im.download), i * 380));
@@ -2686,6 +2751,159 @@
   })();
   window.addEventListener('hashchange', openFromHash);
   setTimeout(openFromHash, 80);
+
+  /* ================= v1.20：队列 / 合集 / 下载记录 / 复制直链 ================= */
+  const ALL_URL_RE = /https?:\/\/[^\s<>"'，。；、）)】\]]+/g;
+  function allUrls(text){
+    const s = String(text || ''); const out = []; let m; ALL_URL_RE.lastIndex = 0;
+    while ((m = ALL_URL_RE.exec(s))) { const u = m[0].replace(/[.,;:!?)）】]+$/, ''); if (out.indexOf(u) < 0) out.push(u); }
+    return out;
+  }
+  document.addEventListener('click', async (e) => {
+    const c = e.target.closest('[data-copy-dl]'); if (!c) return;
+    const rel = c.getAttribute('data-copy-dl') || ''; if (!rel) return;
+    const abs = /^https?:/i.test(rel) ? rel : location.origin + rel;
+    const ok = await copyText(abs);
+    const old = c.textContent; c.textContent = ok ? '已复制直链' : '复制失败';
+    setTimeout(() => { c.textContent = old; }, 1200);
+  });
+
+  /* ---- 解析队列 ---- */
+  const queueBox = $('#queueBox'), queueList = $('#queueList'), queueSum = $('#queueSum');
+  const queueBtn = $('#queueBtn'), queueRun = $('#queueRun'), queueClear = $('#queueClear');
+  let QUEUE = [], Q_RUNNING = false;
+  try { const q0 = JSON.parse(localStorage.getItem('qingying.queue.v1') || '[]'); if (Array.isArray(q0)) QUEUE = q0.map(x => ({url: x.url, status: 'wait', err: ''})); } catch (e) {}
+  function qSave(){ try { localStorage.setItem('qingying.queue.v1', JSON.stringify(QUEUE.map(x => ({url: x.url, status: x.status === 'run' ? 'wait' : (x.status === 'ok' ? 'ok' : 'wait'), err: x.err || ''})))); } catch (e) {} }
+  function qRender(){
+    if (!queueBox) return;
+    if (!QUEUE.length) { queueBox.hidden = true; try { localStorage.removeItem('qingying.queue.v1'); } catch (e) {} return; }
+    queueBox.hidden = false;
+    const done = QUEUE.filter(x => x.status === 'ok').length, err = QUEUE.filter(x => x.status === 'err').length;
+    queueSum.textContent = `共 ${QUEUE.length} 条 · 完成 ${done} · 失败 ${err}`;
+    queueList.innerHTML = QUEUE.map((x, i) => {
+      const st = x.status === 'ok' ? 'ok' : (x.status === 'err' ? 'bad' : (x.status === 'run' ? 'run' : ''));
+      const txt = x.status === 'ok' ? '完成' : (x.status === 'err' ? '失败' : (x.status === 'run' ? '解析中…' : '等待'));
+      return `<div class="q-row"><span class="q-idx">${i + 1}</span><span class="q-url" title="${esc(x.url)}">${esc(x.url.replace(/^https?:\/\//, ''))}</span><span class="q-st ${st}">${txt}</span><span class="q-acts">`
+        + (x.status === 'ok' ? `<button data-qa="view" data-qi="${i}">查看</button>` : '')
+        + (x.status === 'err' ? `<button data-qa="retry" data-qi="${i}">重试</button>` : '')
+        + `<button data-qa="del" data-qi="${i}">移除</button></span></div>`
+        + (x.status === 'err' && x.err ? `<div class="q-err">${esc(x.err)}</div>` : '');
+    }).join('');
+  }
+  function qUpdateBtn(){
+    if (!queueBtn) return;
+    const n = allUrls(input ? input.value : '').length;
+    queueBtn.hidden = n < 2;
+    if (n >= 2) queueBtn.textContent = `批量加入队列（${n} 条）`;
+  }
+  async function qRun(){
+    if (Q_RUNNING) return;
+    Q_RUNNING = true;
+    try {
+      for (let i = 0; i < QUEUE.length; i++) {
+        const it = QUEUE[i];
+        if (it.status !== 'wait') continue;
+        it.status = 'run'; it.err = ''; qRender();
+        try {
+          const r = await (await fetch('/api/parse', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: it.url})})).json();
+          if (r && r.ok) { it.status = 'ok'; it.res = r; } else { it.status = 'err'; it.err = (r && r.error) || '解析失败'; }
+        } catch (e) { it.status = 'err'; it.err = '连不上本机服务'; }
+        qSave(); qRender();
+      }
+    } finally { Q_RUNNING = false; qSave(); qRender(); }
+  }
+  if (queueBtn) queueBtn.addEventListener('click', () => {
+    const urls = allUrls(input ? input.value : '');
+    if (urls.length < 2) return;
+    urls.forEach(u => { if (!QUEUE.some(x => x.url === u)) QUEUE.push({url: u, status: 'wait', err: ''}); });
+    qRender(); qRun();
+  });
+  if (queueList) queueList.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-qa]'); if (!b) return;
+    const i = +b.dataset.qi, it = QUEUE[i]; if (!it) return;
+    if (b.dataset.qa === 'del') { QUEUE.splice(i, 1); qRender(); qSave(); }
+    else if (b.dataset.qa === 'retry') { it.status = 'wait'; it.err = ''; qRender(); qRun(); }
+    else if (b.dataset.qa === 'view') {
+      if (it.res) { if (input) input.value = it.url; renderResult(it.res); if (resultEl) { resultEl.classList.add('show'); resultEl.scrollIntoView({behavior: 'smooth', block: 'start'}); } }
+      else { it.status = 'wait'; qRun(); }
+    }
+  });
+  if (queueClear) queueClear.addEventListener('click', () => { QUEUE = []; qRender(); qSave(); });
+  if (queueRun) queueRun.addEventListener('click', () => { QUEUE.forEach(x => { if (x.status === 'err') { x.status = 'wait'; x.err = ''; } }); qRender(); qRun(); });
+  if (input) { input.addEventListener('input', qUpdateBtn); }
+  qRender(); qUpdateBtn();
+
+  /* ---- 合集 / 播放列表 ---- */
+  const listPanel = $('#listPanel'), listRows = $('#listRows'), listSum = $('#listSum'), listTitle = $('#listTitle');
+  let LIST_ENTRIES = [], LIST_URL = '';
+  async function listOpen(url){
+    if (!listPanel) return;
+    LIST_URL = url || '';
+    listPanel.hidden = false; listTitle.textContent = '合集 / 播放列表'; listSum.textContent = '正在读取…'; listRows.innerHTML = '';
+    try { listPanel.scrollIntoView({behavior: 'smooth', block: 'nearest'}); } catch (e) {}
+    const limit = +((($('#listLimit') || {}).value) || 20);
+    try {
+      const r = await (await fetch('/api/yt/playlist', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({url: LIST_URL, limit})})).json();
+      if (!r.ok) { listSum.textContent = r.error || '读取失败'; return; }
+      LIST_ENTRIES = r.entries || [];
+      listTitle.textContent = (r.is_playlist ? '合集：' : '单条：') + (r.title || '播放列表');
+      listSum.textContent = `共 ${r.total || LIST_ENTRIES.length} 条，显示前 ${LIST_ENTRIES.length} 条`;
+      listRows.innerHTML = LIST_ENTRIES.map((en, i) => `<div class="q-row"><span class="q-idx">${i + 1}</span><span class="q-url" title="${esc(en.url)}">${esc(en.title || en.url)}</span><span class="q-st">${en.duration ? Math.floor(en.duration / 60) + ':' + String(en.duration % 60).padStart(2, '0') : ''}</span><span class="q-acts"><button data-la="one" data-li="${i}">解析这条</button><button data-la="queue" data-li="${i}">入队</button></span></div>`).join('');
+    } catch (e) { listSum.textContent = '连不上本机服务'; }
+  }
+  if (listPanel) {
+    const limSel = $('#listLimit'); if (limSel) limSel.addEventListener('change', () => { if (LIST_URL) listOpen(LIST_URL); });
+    const addB = $('#listAdd'); if (addB) addB.addEventListener('click', () => {
+      if (!LIST_ENTRIES.length) return;
+      let added = 0;
+      LIST_ENTRIES.forEach(en => { if (en.url && !QUEUE.some(x => x.url === en.url)) { QUEUE.push({url: en.url, status: 'wait', err: ''}); added++; } });
+      qRender(); qRun(); listSum.textContent = `已把 ${added} 条加入队列`;
+    });
+    const clB = $('#listClose'); if (clB) clB.addEventListener('click', () => { listPanel.hidden = true; });
+    if (listRows) listRows.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-la]'); if (!b) return;
+      const en = LIST_ENTRIES[+b.dataset.li]; if (!en) return;
+      if (b.dataset.la === 'one') { if (input) input.value = en.url; if (typeof parse === 'function') parse(en.url); }
+      else if (b.dataset.la === 'queue') { if (!QUEUE.some(x => x.url === en.url)) { QUEUE.push({url: en.url, status: 'wait', err: ''}); } qRender(); qRun(); }
+    });
+  }
+
+  /* ---- 下载记录 ---- */
+  const histList = $('#histList'), histSubEl = $('#histSub'), histMsgEl = $('#histMsg');
+  function fmtBytes(n){ n = +n || 0; if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'; if (n >= 1024) return Math.round(n / 1024) + ' KB'; return n + ' B'; }
+  function fmtWhen(ts){ const t = new Date((+ts || 0) * 1000); const p = x => String(x).padStart(2, '0'); return `${t.getMonth() + 1}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}`; }
+  async function histLoad(){
+    if (!histList) return;
+    try {
+      const r = await (await fetch('/api/history', {cache: 'no-store'})).json();
+      const items = (r.ok && r.items) || [];
+      if (histSubEl) histSubEl.textContent = items.length
+        ? `本机留档 ${items.length} 条（缓存文件超过 24 小时会被清理，记录保留）`
+        : '还没有下载记录：下载完成的视频 / GIF / 音频 / 图集 ZIP 会出现在这里';
+      histList.innerHTML = items.map(it => `<div class="h-row"><b title="${esc(it.name || '')}">${esc(it.name || it.file || '')}</b><span class="h-meta${it.exists ? '' : ' gone'}">${esc(it.platform ? it.platform + ' · ' : '')}${it.exists ? fmtBytes(it.size) : '文件已清理'} · ${fmtWhen(it.at)}</span><span class="q-acts">`
+        + (it.exists ? `<button data-ha="open" data-hf="${esc(it.file)}">打开位置</button><button data-ha="again" data-hf="${esc(it.file)}" data-hn="${esc(it.name || '')}">重新下载</button>` : '')
+        + `<button data-ha="del" data-hi="${esc(it.id)}">删除</button></span></div>`).join('');
+    } catch (e) { if (histSubEl) histSubEl.textContent = '读取下载记录失败'; }
+  }
+  if (histList) histList.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-ha]'); if (!b) return;
+    const act = b.dataset.ha;
+    if (act === 'again') { trigger('/api/local?' + new URLSearchParams({f: b.dataset.hf, name: b.dataset.hn || b.dataset.hf}).toString()); return; }
+    if (act === 'open') {
+      try {
+        const r = await (await fetch('/api/reveal', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({f: b.dataset.hf})})).json();
+        if (histMsgEl) { histMsgEl.textContent = r.ok ? '' : (r.error || '打不开所在文件夹'); histMsgEl.className = 'stat-msg ' + (r.ok ? '' : 'bad'); }
+      } catch (e) {}
+      return;
+    }
+    if (act === 'del') {
+      try { await fetch('/api/history/delete', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: b.dataset.hi})}); histLoad(); } catch (e) {}
+    }
+  });
+  const histBtn = $('#histRefresh'); if (histBtn) histBtn.addEventListener('click', histLoad);
+  histLoad();
+
+
 })();
 </script>
 </body>
