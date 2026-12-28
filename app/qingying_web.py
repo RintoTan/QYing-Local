@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.22"
+VERSION = "1.23"
 VERSION_DATE = "2026-12-30"
 # v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
 # 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
@@ -125,6 +125,13 @@ def index():
     tag = '<script src="/api/dev/reload.js" defer></script>\n'
     html = html.replace("</body>", tag + "</body>", 1) if "</body>" in html else html + tag
     resp = Response(html, mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/batch")
+def batch_page():
+    resp = send_from_directory(os.path.join(BASE, "static"), "batch.html")
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -1123,9 +1130,15 @@ def audio_start():
 @app.post("/api/reveal")
 def reveal():
     body = request.get_json(silent=True) or {}
+    raw_p = str(body.get("path") or "")
     f = os.path.basename(str(body.get("f") or ""))
     p = os.path.join(YT_CACHE, f)
-    if not f or not os.path.isfile(p):
+    if raw_p:
+        ap = os.path.abspath(raw_p)
+        if not (ap.startswith(os.path.abspath(_dl_dir()) + os.sep) or ap.startswith(os.path.abspath(YT_CACHE) + os.sep)):
+            return jsonify(ok=False, error="只能打开下载目录里的文件"), 400
+        p = ap
+    if not f and not raw_p or not os.path.isfile(p):
         return jsonify(ok=False, error="文件不存在，可能已被清理"), 404
     try:
         if sys.platform == "darwin":
@@ -1365,7 +1378,7 @@ def history_list():
     for it in _hist_load():
         row = dict(it)
         f = row.get("file") or ""
-        p = os.path.join(YT_CACHE, os.path.basename(f)) if f else ""
+        p = row.get("path") or (os.path.join(YT_CACHE, os.path.basename(f)) if f else "")
         row["exists"] = bool(p and os.path.isfile(p))
         if row["exists"]:
             try:
@@ -1389,10 +1402,10 @@ def history_delete():
             else:
                 keep.append(it)
         _hist_save(keep)
-    if target and target.get("file"):
+    if target:
         try:
-            p = os.path.join(YT_CACHE, os.path.basename(target["file"]))
-            if os.path.isfile(p):
+            p = target.get("path") or (os.path.join(YT_CACHE, os.path.basename(target["file"])) if target.get("file") else "")
+            if p and os.path.isfile(p):
                 os.remove(p)
         except OSError:
             pass
@@ -1499,6 +1512,417 @@ def yt_playlist():
     return jsonify(ok=True, title=(info.get("title") or "")[:120], count=len(entries),
                    entries=entries, is_playlist=bool(info.get("entries")),
                    total=int(info.get("playlist_count") or len(entries) or 0))
+
+
+# ---------- v1.23：下载目录设置 + 批量下载任务表（/api/jobs） ----------
+SETTINGS_FILE = os.path.join(CACHE_DIR, "settings.json")
+JOBS = {}
+JOBS_ORDER = []
+JOBS_LOCK = threading.Lock()
+JOBS_MAX = 300
+
+
+def _default_dl_dir():
+    base = ""
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
+                v, _t = winreg.QueryValueEx(k, "{374DE290-123F-4565-9164-39C4925E467B}")
+                base = os.path.expandvars(v)
+        except Exception:
+            base = ""
+    if not base:
+        base = os.path.join(os.path.expanduser("~"), "Downloads")
+    if not os.path.isdir(base):
+        base = os.path.expanduser("~")
+    return os.path.join(base, "清影")
+
+
+def _read_settings():
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _dl_dir():
+    s = _read_settings()
+    p = (s.get("download_dir") or "").strip() or _default_dl_dir()
+    return p
+
+
+def _ensure_dir(p):
+    try:
+        os.makedirs(p, exist_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+@app.get("/api/settings")
+def settings_get():
+    s = _read_settings()
+    return jsonify(ok=True, download_dir=_dl_dir(), default_download_dir=_default_dl_dir(), exists=os.path.isdir(_dl_dir()))
+
+
+@app.post("/api/settings")
+def settings_set():
+    body = request.get_json(silent=True) or {}
+    s = _read_settings()
+    if "download_dir" in body:
+        p = str(body.get("download_dir") or "").strip()
+        if not p:
+            s.pop("download_dir", None)
+        else:
+            if not os.path.isabs(p):
+                return jsonify(ok=False, error="请填绝对路径，例如 D:\\下载\\清影"), 400
+            if not _ensure_dir(p):
+                return jsonify(ok=False, error="这个目录建不了 / 没有写权限"), 400
+            s["download_dir"] = p
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+            json.dump(s, f, ensure_ascii=False)
+    except OSError as e:
+        return jsonify(ok=False, error="保存设置失败：%s" % str(e)[:60]), 500
+    return jsonify(ok=True, download_dir=_dl_dir(), default_download_dir=_default_dl_dir())
+
+
+def _job_pub(j):
+    keep = ("id", "kind", "title", "platform", "quality", "status", "progress", "message", "error",
+            "name", "path", "dir", "size", "createdAt", "finishedAt")
+    return {k: j.get(k) for k in keep}
+
+
+def _job_update(jid, **kw):
+    with JOBS_LOCK:
+        j = JOBS.get(jid)
+        if not j:
+            return None
+        j.update(kw)
+        return j
+
+
+def _job_canceled(jid):
+    with JOBS_LOCK:
+        j = JOBS.get(jid)
+        return bool(j and j.get("cancel"))
+
+
+def _unwrap_url(u):
+    u = str(u or "")
+    if u.startswith("/api/media") or u.startswith("/api/download") or u.startswith("/api/local"):
+        try:
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
+            if q.get("url"):
+                return q["url"][0]
+        except Exception:
+            pass
+    return u
+
+
+def _ext_from(u, ct):
+    path = urllib.parse.urlparse(u).path.lower()
+    for e in (".mp4", ".mov", ".webm", ".mkv", ".m4v", ".mp3", ".m4a", ".flac", ".gif", ".jpg", ".jpeg", ".png", ".webp"):
+        if path.endswith(e):
+            return e
+    ct = (ct or "").lower()
+    if "video/mp4" in ct: return ".mp4"
+    if "audio/mpeg" in ct: return ".mp3"
+    if "audio/mp4" in ct or "audio/x-m4a" in ct: return ".m4a"
+    if "gif" in ct: return ".gif"
+    if "webp" in ct: return ".webp"
+    if "png" in ct: return ".png"
+    if "jpeg" in ct or "jpg" in ct: return ".jpg"
+    return ".mp4"
+
+
+def _unique_path(folder, name):
+    base, ext = os.path.splitext(name)
+    p = os.path.join(folder, name)
+    i = 2
+    while os.path.exists(p):
+        p = os.path.join(folder, "%s (%d)%s" % (base, i, ext))
+        i += 1
+    return p
+
+
+def _finish_job_ok(jid, path, name, platform, title, kind, size=None):
+    try:
+        sz = size if size is not None else os.path.getsize(path)
+    except OSError:
+        sz = 0
+    _job_update(jid, status="done", progress=100, message="已完成", path=path, name=name,
+                size=sz, finishedAt=int(time.time()), error="")
+    try:
+        _hist_add({"id": jid, "file": "", "path": path, "name": name, "title": title or name,
+                   "platform": platform or "", "size": sz, "at": int(time.time()), "kind": kind})
+    except Exception:
+        pass
+
+
+def _run_vendor_job(jid):
+    with JOBS_LOCK:
+        j = dict(JOBS[jid])
+    folder = _dl_dir()
+    if not _ensure_dir(folder):
+        _job_update(jid, status="error", error="下载目录不可写：" + folder, message="下载目录不可写", finishedAt=int(time.time()))
+        return
+    url = _unwrap_url(j.get("url") or "")
+    title = j.get("title") or "video"
+    want_ext = os.path.splitext(j.get("filename") or "")[1]
+    try:
+        with requests.get(url, stream=True, timeout=30, headers={"User-Agent": UA, "Referer": referer_for(url)}) as r:
+            if r.status_code != 200:
+                _job_update(jid, status="error", error="HTTP %s" % r.status_code, message="下载失败", finishedAt=int(time.time()))
+                return
+            ext = want_ext or _ext_from(url, r.headers.get("Content-Type"))
+            name = safe_name(j.get("filename") or title) + ext
+            out = _unique_path(folder, name)
+            total = int(r.headers.get("Content-Length") or 0)
+            got = 0
+            with open(out, "wb") as f:
+                for chunk in r.iter_content(256 * 1024):
+                    if not chunk:
+                        continue
+                    if _job_canceled(jid):
+                        f.close()
+                        try:
+                            os.remove(out)
+                        except OSError:
+                            pass
+                        _job_update(jid, status="canceled", message="已取消", finishedAt=int(time.time()))
+                        return
+                    f.write(chunk)
+                    got += len(chunk)
+                    pct = (got * 100 // total) if total else 0
+                    _job_update(jid, progress=pct, message=("正在下载 %d%%" % pct) if total else ("已下载 %.1f MB" % (got / 1048576)))
+        _finish_job_ok(jid, out, os.path.basename(out), j.get("platform"), title, "video", got)
+    except Exception as e:
+        _job_update(jid, status="error", error=str(e)[:120], message="下载失败", finishedAt=int(time.time()))
+
+
+def _run_images_job(jid):
+    import zipfile
+    with JOBS_LOCK:
+        j = dict(JOBS[jid])
+    folder = _dl_dir()
+    if not _ensure_dir(folder):
+        _job_update(jid, status="error", error="下载目录不可写", message="下载目录不可写", finishedAt=int(time.time()))
+        return
+    urls = [u for u in (j.get("urls") or []) if isinstance(u, str)]
+    urls = [_unwrap_url(u) for u in urls if _unwrap_url(u).startswith("http")]
+    title = safe_name(j.get("title") or "图集")
+    mode = "zip" if j.get("mode") == "zip" else "files"
+    n = len(urls)
+    if not n:
+        _job_update(jid, status="error", error="没有图片地址", message="没有图片地址", finishedAt=int(time.time()))
+        return
+    done = 0
+    try:
+        if mode == "zip":
+            out = _unique_path(folder, title + ".zip")
+            with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+                for i, u in enumerate(urls):
+                    if _job_canceled(jid):
+                        z.close()
+                        try:
+                            os.remove(out)
+                        except OSError:
+                            pass
+                        _job_update(jid, status="canceled", message="已取消", finishedAt=int(time.time()))
+                        return
+                    try:
+                        r = requests.get(u, timeout=25, headers={"User-Agent": UA, "Referer": referer_for(u)})
+                        if r.status_code == 200 and r.content:
+                            ext = _ext_from(u, r.headers.get("Content-Type"))
+                            z.writestr("%02d%s" % (i + 1, ext), r.content)
+                            done += 1
+                    except Exception:
+                        pass
+                    _job_update(jid, progress=int((i + 1) * 100 / n), message="正在打包 %d / %d" % (i + 1, n))
+            if done == 0:
+                try:
+                    os.remove(out)
+                except OSError:
+                    pass
+                _job_update(jid, status="error", error="图片都没有下载下来（可能已过期或需要登录态）", message="打包失败", finishedAt=int(time.time()))
+                return
+            _finish_job_ok(jid, out, os.path.basename(out), j.get("platform"), title, "zip")
+        else:
+            sub = _unique_path(folder, title)
+            os.makedirs(sub, exist_ok=True)
+            for i, u in enumerate(urls):
+                if _job_canceled(jid):
+                    _job_update(jid, status="canceled", message="已取消", finishedAt=int(time.time()))
+                    return
+                try:
+                    r = requests.get(u, timeout=25, headers={"User-Agent": UA, "Referer": referer_for(u)})
+                    if r.status_code == 200 and r.content:
+                        ext = _ext_from(u, r.headers.get("Content-Type"))
+                        with open(_unique_path(sub, "%02d%s" % (i + 1, ext)), "wb") as f:
+                            f.write(r.content)
+                        done += 1
+                except Exception:
+                    pass
+                _job_update(jid, progress=int((i + 1) * 100 / n), message="正在下载 %d / %d" % (i + 1, n))
+            if done == 0:
+                _job_update(jid, status="error", error="图片都没有下载下来", message="下载失败", finishedAt=int(time.time()))
+                return
+            _job_update(jid, status="done", progress=100, message="已完成（%d 张）" % done, path=sub, name=title,
+                        size=sum(os.path.getsize(os.path.join(sub, x)) for x in os.listdir(sub) if os.path.isfile(os.path.join(sub, x))),
+                        finishedAt=int(time.time()), error="")
+            try:
+                _hist_add({"id": jid, "file": "", "path": sub, "name": title + "/", "title": title,
+                           "platform": j.get("platform") or "", "size": 0, "at": int(time.time()), "kind": "images"})
+            except Exception:
+                pass
+    except Exception as e:
+        _job_update(jid, status="error", error=str(e)[:120], message="下载失败", finishedAt=int(time.time()))
+
+
+def _run_yt_job(jid):
+    with JOBS_LOCK:
+        j = dict(JOBS[jid])
+    folder = _dl_dir()
+    if not _ensure_dir(folder):
+        _job_update(jid, status="error", error="下载目录不可写", message="下载目录不可写", finishedAt=int(time.time()))
+        return
+    body = j.get("body") or {}
+    tid = uuid.uuid4().hex[:12]
+    # 复用现有 yt 下载管线（/api/yt/start 的内部逻辑）：直接在本进程里用 test_client 调自己不行（线程），改成 requests 调本机
+    try:
+        rr = requests.post("http://127.0.0.1:8070/api/yt/start", json=body, timeout=15)
+        data = rr.json()
+        if not data.get("ok"):
+            _job_update(jid, status="error", error=data.get("error") or "启动下载任务失败", message="下载失败", finishedAt=int(time.time()))
+            return
+        tid = data.get("taskId") or tid
+    except Exception as e:
+        _job_update(jid, status="error", error="启动下载任务失败：%s" % str(e)[:80], message="下载失败", finishedAt=int(time.time()))
+        return
+    while True:
+        if _job_canceled(jid):
+            _job_update(jid, status="canceled", message="已取消（当前片段可能仍会下完）", finishedAt=int(time.time()))
+            return
+        with YT_LOCK:
+            t = dict(YT_TASKS.get(tid) or {})
+        if not t:
+            _job_update(jid, status="error", error="下载任务丢失", message="下载失败", finishedAt=int(time.time()))
+            return
+        st = t.get("state")
+        pct = int(float(t.get("percent") or 0))
+        if st == "running":
+            _job_update(jid, progress=max(0, min(99, pct)), message="正在下载 %d%%" % pct)
+            time.sleep(0.6)
+            continue
+        if st == "error":
+            _job_update(jid, status="error", error=t.get("error") or "下载失败", message="下载失败", finishedAt=int(time.time()))
+            return
+        # done：把 cache/yt 里的成品移到下载目录
+        stem = t.get("stem") or ""
+        out_name = t.get("out_name") or ("video" + ".mp4")
+        src = None
+        try:
+            for fn in os.listdir(YT_CACHE):
+                if fn.startswith(stem) and os.path.isfile(os.path.join(YT_CACHE, fn)):
+                    src = os.path.join(YT_CACHE, fn)
+                    break
+        except OSError:
+            pass
+        if not src:
+            _job_update(jid, status="error", error="下载完成但没找到成品文件", message="下载失败", finishedAt=int(time.time()))
+            return
+        dst = _unique_path(folder, safe_name(out_name if os.path.splitext(out_name)[1] else out_name + os.path.splitext(src)[1]))
+        try:
+            shutil.move(src, dst)
+        except Exception:
+            shutil.copy2(src, dst)
+            try:
+                os.remove(src)
+            except OSError:
+                pass
+        _finish_job_ok(jid, dst, os.path.basename(dst), j.get("platform"), t.get("title") or out_name, "video")
+        return
+
+
+def _run_job(jid):
+    _job_update(jid, status="running", message="准备中…")
+    with JOBS_LOCK:
+        kind = (JOBS.get(jid) or {}).get("kind")
+    try:
+        if kind == "vendor":
+            _run_vendor_job(jid)
+        elif kind == "images":
+            _run_images_job(jid)
+        elif kind == "yt":
+            _run_yt_job(jid)
+        else:
+            _job_update(jid, status="error", error="未知任务类型", message="任务类型不对", finishedAt=int(time.time()))
+    except Exception as e:
+        _job_update(jid, status="error", error=str(e)[:120], message="任务异常", finishedAt=int(time.time()))
+
+
+@app.post("/api/jobs")
+def jobs_create():
+    body = request.get_json(silent=True) or {}
+    kind = str(body.get("kind") or "")
+    if kind not in ("vendor", "yt", "images"):
+        return jsonify(ok=False, error="kind 只能是 vendor / yt / images"), 400
+    jid = uuid.uuid4().hex[:10]
+    now = int(time.time())
+    j = {"id": jid, "kind": kind, "title": str(body.get("title") or "")[:120],
+         "platform": str(body.get("platform") or ""), "quality": str(body.get("quality") or ""),
+         "status": "queued", "progress": 0, "message": "排队中", "error": "", "name": "",
+         "path": "", "dir": "", "size": 0, "createdAt": now, "finishedAt": 0, "cancel": False}
+    if kind == "vendor":
+        j["url"] = body.get("url") or ""
+        j["filename"] = body.get("filename") or body.get("title") or "video"
+    elif kind == "images":
+        j["urls"] = body.get("urls") or []
+        j["mode"] = body.get("mode") or "files"
+    else:
+        j["body"] = body.get("body") or {}
+    with JOBS_LOCK:
+        JOBS[jid] = j
+        JOBS_ORDER.insert(0, jid)
+        if len(JOBS_ORDER) > JOBS_MAX:
+            old = JOBS_ORDER.pop()
+            JOBS.pop(old, None)
+    threading.Thread(target=_run_job, args=(jid,), daemon=True).start()
+    return jsonify(ok=True, job=_job_pub(j))
+
+
+@app.get("/api/jobs")
+def jobs_list():
+    with JOBS_LOCK:
+        items = [_job_pub(JOBS[i]) for i in JOBS_ORDER if i in JOBS]
+    return jsonify(ok=True, items=items[:80], active=sum(1 for x in items if x["status"] in ("queued", "running")))
+
+
+@app.post("/api/jobs/<jid>/cancel")
+def jobs_cancel(jid):
+    with JOBS_LOCK:
+        j = JOBS.get(jid)
+        if not j:
+            return jsonify(ok=False, error="任务不存在"), 404
+        j["cancel"] = True
+    return jsonify(ok=True)
+
+
+@app.post("/api/jobs/clear")
+def jobs_clear():
+    with JOBS_LOCK:
+        for i in list(JOBS_ORDER):
+            j = JOBS.get(i)
+            if j and j.get("status") in ("done", "error", "canceled"):
+                JOBS.pop(i, None)
+                JOBS_ORDER.remove(i)
+    return jsonify(ok=True)
 
 
 # ---------- 缓存可视 / 更新检查 / 一键诊断 ----------
