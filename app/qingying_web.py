@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.23"
+VERSION = "1.24"
 VERSION_DATE = "2026-12-30"
 # v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
 # 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
@@ -1537,7 +1537,7 @@ def _default_dl_dir():
         base = os.path.join(os.path.expanduser("~"), "Downloads")
     if not os.path.isdir(base):
         base = os.path.expanduser("~")
-    return os.path.join(base, "清影")
+    return base
 
 
 def _read_settings():
@@ -1922,6 +1922,57 @@ def jobs_clear():
             if j and j.get("status") in ("done", "error", "canceled"):
                 JOBS.pop(i, None)
                 JOBS_ORDER.remove(i)
+    return jsonify(ok=True)
+
+
+# ---------- v1.24：扩展「加入批量列表」收件箱（batch.html 打开时自动取走） ----------
+INBOX_FILE = os.path.join(CACHE_DIR, "batch_inbox.json")
+INBOX_LOCK = threading.Lock()
+
+
+def _inbox_load():
+    try:
+        with open(INBOX_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, list) else []
+    except Exception:
+        return []
+
+
+def _inbox_save(items):
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with open(INBOX_FILE, "w", encoding="utf-8") as f:
+            json.dump(items[:200], f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+@app.get("/api/batch/inbox")
+def batch_inbox_get():
+    return jsonify(ok=True, items=_inbox_load())
+
+
+@app.post("/api/batch/inbox")
+def batch_inbox_add():
+    body = request.get_json(silent=True) or {}
+    url = str(body.get("url") or "").strip()
+    if not re.match(r"^https?://", url):
+        return jsonify(ok=False, error="链接不对"), 400
+    title = str(body.get("title") or "")[:120]
+    with INBOX_LOCK:
+        items = _inbox_load()
+        if not any(x.get("url") == url for x in items if isinstance(x, dict)):
+            items.insert(0, {"url": url, "title": title, "at": int(time.time())})
+            _inbox_save(items)
+        n = len(items)
+    return jsonify(ok=True, count=n)
+
+
+@app.post("/api/batch/inbox/clear")
+def batch_inbox_clear():
+    with INBOX_LOCK:
+        _inbox_save([])
     return jsonify(ok=True)
 
 
@@ -3110,14 +3161,10 @@ def _ext_profile_name(pdir, dirname):
 
 
 def _ext_profile_state(pdir):
-    """返回 (已安装, 已启用)。兼容打包安装（Extensions/<id>/）和「加载解压缩的扩展」。"""
-    root = os.path.join(pdir, "Extensions", EXT_ID)
-    if os.path.isdir(root):
-        try:
-            if os.listdir(root):
-                return True, True
-        except OSError:
-            pass
+    """返回 (已安装且启用, 状态说明)。以浏览器 Preferences 里的真实记录为准（v1.24）：
+    - settings 里没有这个扩展 id → 视为没装（哪怕 Extensions/<id> 旧目录还在，那是卸载/禁用后的残留）；
+    - state == 0 或 disable_reasons 非空 → 已装但被停用（常见于更新后「加载解压缩的扩展」失效 / 路径变了）；
+    - location == 4（加载解压缩的扩展）或 settings 里给了 path → 检查目录还在不在，目录没了就是「已掉」。"""
     for fn in ("Secure Preferences", "Preferences"):
         fp = os.path.join(pdir, fn)
         if not os.path.isfile(fp):
@@ -3132,11 +3179,22 @@ def _ext_profile_state(pdir):
         try:
             data = json.loads(txt)
         except ValueError:
-            return True, True  # 浏览器正在写文件，粗略命中即可
+            continue
         st = ((data.get("extensions") or {}).get("settings") or {}).get(EXT_ID)
-        if isinstance(st, dict):
-            return True, st.get("state") != 0
-    return False, False
+        if not isinstance(st, dict):
+            return False, "missing"
+        if st.get("state") == 0 or st.get("disable_reasons"):
+            return False, "disabled"
+        p = st.get("path") or ""
+        if p:
+            cand = p if os.path.isabs(p) else os.path.join(pdir, "Extensions", p)
+            if not os.path.exists(cand):
+                return False, "path_missing"
+        elif st.get("location") == 4:
+            # 解压加载但没记录路径：无法确认文件还在，按不可用处理
+            return False, "path_missing"
+        return True, "enabled"
+    return False, "missing"
 
 
 def _ext_status():
@@ -3159,10 +3217,12 @@ def _ext_status():
                 if not os.path.isfile(os.path.join(pdir, "Preferences")):
                     continue
                 total += 1
-                inst, enabled = _ext_profile_state(pdir)
+                inst, st_note = _ext_profile_state(pdir)
                 if inst:
-                    installed_profiles.append({"dir": n, "name": _ext_profile_name(pdir, n),
-                                               "enabled": bool(enabled)})
+                    installed_profiles.append({"dir": n, "name": _ext_profile_name(pdir, n), "enabled": True})
+                else:
+                    # 记录一下「旧残留」：prefs 里还有它但状态不可用（disabled / path_missing）时不显示已安装
+                    pass
         browsers.append({
             "key": b["key"], "name": b["name"], "exe": exe, "available": bool(exe),
             "installed": bool(installed_profiles), "count": len(installed_profiles),
