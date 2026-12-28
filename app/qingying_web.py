@@ -52,8 +52,8 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.17"
-VERSION_DATE = "2026-12-29"
+VERSION = "1.18"
+VERSION_DATE = "2026-12-30"
 # v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
 # 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
 DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/RintoTan/QYing-Local/main/version.json"
@@ -1939,7 +1939,7 @@ def cookie_status():
     rows, path = _yt_file_rows()
     return jsonify(
         ok=True,
-        platforms=[_platform_status(p, rows) for p in COOKIE_PLATFORMS],
+        platforms=[dict(_platform_status(p, rows), domains=list(p["domains"])) for p in COOKIE_PLATFORMS],
         file={"path": os.path.relpath(path, BASE) if path else "", "entries": len(rows)},
     )
 
@@ -2864,9 +2864,229 @@ def update_check():
     latest = str(m.get("version") or "").strip()
     if not latest:
         return jsonify(ok=False, configured=True, current=cur, error="更新源内容格式不对（需要 {\"version\":\"1.9\"}）")
-    return jsonify(ok=True, configured=True, current=cur, latest=latest,
-                   has_update=_ver_tuple(latest) > _ver_tuple(cur),
-                   notes=str(m.get("notes") or "")[:300], url=str(m.get("url") or ""))
+    has_update = _ver_tuple(latest) > _ver_tuple(cur)
+    # v1.18：增量补丁信息（只有「来源版本一致 + 免安装包 + 运行时标记一致」才放行）
+    pinfo = m.get("patch") if isinstance(m.get("patch"), dict) else None
+    zinfo = m.get("zip") if isinstance(m.get("zip"), dict) else None
+    can_patch = bool(has_update and pinfo and pinfo.get("url") and _is_packaged()
+                     and str(pinfo.get("from") or "") == cur
+                     and (not pinfo.get("runtime") or str(pinfo.get("runtime")) == _runtime_tag()))
+    return jsonify(ok=True, configured=True, current=cur, latest=latest, has_update=has_update,
+                   notes=str(m.get("notes") or "")[:300], url=str(m.get("url") or ""),
+                   can_patch=can_patch, packaged=_is_packaged(),
+                   patch=(pinfo if can_patch else None), zip=zinfo)
+
+
+# ---------- v1.18：一键升级（增量补丁：后端只下载校验，替换交给启动器在服务停止后做） ----------
+UPDATE_DIR = os.path.join(BASE, "update")
+PATCH_ALLOW = ("qingying_web.py", "qingying_run.py", "使用说明.txt", "start.bat", "stop.bat",
+               "static/", "extension/", "tools/", "vendor-media-parser/")
+PATCH_ALLOW_EXACT = ("QYingLocal.exe",)
+PATCH_DENY_PARTS = ("vendor-media-parser/data/", "vendor-media-parser/logs/", "vendor-media-parser/.env",
+                    "vendor-media-parser/cookies.txt", "__pycache__/", ".env", "update/")
+
+
+def _is_packaged():
+    """是不是免安装包形态：包根目录同时有 QYingLocal.exe 与 runtime\\python\\python.exe。"""
+    return (os.path.isfile(os.path.join(BASE, "QYingLocal.exe"))
+            and os.path.isfile(os.path.join(BASE, "runtime", "python", "python.exe")))
+
+
+def _runtime_tag():
+    try:
+        with open(os.path.join(BASE, "runtime", "runtime_version.txt"), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _patch_path_ok(rel):
+    rel = rel.replace("\\", "/")
+    if not rel or rel.startswith("/") or ".." in rel.split("/"):
+        return False
+    if rel == "patch.json":
+        return True
+    if any(rel == x for x in PATCH_ALLOW_EXACT):
+        return True
+    if not any(rel.startswith(x) for x in PATCH_ALLOW):
+        return False
+    low = rel.lower()
+    return not any(d in low for d in PATCH_DENY_PARTS)
+
+
+def _patch_state():
+    """读取 update/pending.json（如果有且 stage 还在），给前端显示「已下载待安装」。"""
+    try:
+        with open(os.path.join(UPDATE_DIR, "pending.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict) and os.path.isdir(os.path.join(UPDATE_DIR, "stage")):
+            return d
+    except Exception:
+        pass
+    return None
+
+
+@app.post("/api/update/patch/download")
+def update_patch_download():
+    """下载并校验增量补丁，解到 update/stage，写 pending.json / pending.txt；不碰任何正在使用的文件。"""
+    import hashlib
+    body = request.get_json(silent=True) or {}
+    url = (body.get("url") or "").strip()
+    sha = (body.get("sha256") or "").strip().lower()
+    ver = str(body.get("version") or "").strip()
+    if len(sha) != 64:
+        return jsonify(ok=False, error="缺少补丁校验值（sha256）"), 400
+    p = urllib.parse.urlparse(url)
+    host = (p.hostname or "").lower()
+    if p.scheme != "https" or not any(host == h or host.endswith("." + h)
+                                      for h in ("github.com", "githubusercontent.com")):
+        return jsonify(ok=False, error="补丁地址不受信任（只接受 GitHub 的 https 地址）"), 400
+    if not _is_packaged():
+        return jsonify(ok=False, error="当前不是免安装包运行方式，请用完整包更新"), 400
+    try:
+        os.makedirs(UPDATE_DIR, exist_ok=True)
+    except OSError as e:
+        return jsonify(ok=False, error="安装目录不可写：%s" % str(e)[:60]), 400
+    tmpzip = os.path.join(UPDATE_DIR, "patch.zip")
+    stage = os.path.join(UPDATE_DIR, "stage")
+    t0 = time.time()
+    h = hashlib.sha256()
+    n = 0
+    try:
+        with requests.get(url, timeout=30, stream=True, headers={"Cache-Control": "no-cache"}) as r:
+            if r.status_code != 200:
+                return jsonify(ok=False, error="补丁下载失败：HTTP %s" % r.status_code)
+            with open(tmpzip, "wb") as f:
+                for chunk in r.iter_content(64 * 1024):
+                    if not chunk:
+                        continue
+                    n += len(chunk)
+                    if n > 64 * 1024 * 1024:
+                        return jsonify(ok=False, error="补丁包超过 64 MB，已放弃")
+                    h.update(chunk)
+                    f.write(chunk)
+    except Exception as e:
+        return jsonify(ok=False, error="补丁下载失败：%s" % str(e)[:80])
+    if h.hexdigest() != sha:
+        try:
+            os.remove(tmpzip)
+        except OSError:
+            pass
+        return jsonify(ok=False, error="补丁校验不通过（sha256 不一致），已丢弃")
+    if n == 0:
+        return jsonify(ok=False, error="补丁是空文件")
+    try:
+        shutil.rmtree(stage, ignore_errors=True)
+        os.makedirs(stage)
+        import zipfile
+        files = []
+        with zipfile.ZipFile(tmpzip) as z:
+            for zi in z.infolist():
+                if zi.is_dir():
+                    continue
+                name = zi.filename.replace("\\", "/")
+                if not _patch_path_ok(name):
+                    shutil.rmtree(stage, ignore_errors=True)
+                    return jsonify(ok=False, error="补丁里包含不允许的路径：%s" % name[:80])
+                z.extract(zi, stage)
+                files.append(name)
+        with open(os.path.join(stage, "patch.json"), encoding="utf-8") as f:
+            man = json.load(f)
+    except Exception as e:
+        shutil.rmtree(stage, ignore_errors=True)
+        return jsonify(ok=False, error="补丁解包失败：%s" % str(e)[:80])
+    if str(man.get("version") or "") != ver or str(man.get("from") or "") != VERSION:
+        shutil.rmtree(stage, ignore_errors=True)
+        return jsonify(ok=False, error="补丁版本不匹配（补丁要求 %s → %s，当前 %s）" % (man.get("from"), man.get("version"), VERSION))
+    expect = {str(x.get("path")): x for x in (man.get("files") or []) if isinstance(x, dict)}
+    real = [x for x in files if x != "patch.json"]
+    if set(expect) != set(real) or not expect:
+        shutil.rmtree(stage, ignore_errors=True)
+        return jsonify(ok=False, error="补丁清单与实际文件不一致")
+    for rel, meta in expect.items():
+        full = os.path.join(stage, rel.replace("/", os.sep))
+        if not os.path.isfile(full):
+            shutil.rmtree(stage, ignore_errors=True)
+            return jsonify(ok=False, error="补丁缺少文件：%s" % rel)
+        hh = hashlib.sha256()
+        with open(full, "rb") as f:
+            for chunk in iter(lambda: f.read(64 * 1024), b""):
+                hh.update(chunk)
+        if hh.hexdigest() != str(meta.get("sha256") or "").lower():
+            shutil.rmtree(stage, ignore_errors=True)
+            return jsonify(ok=False, error="补丁文件校验不通过：%s" % rel)
+    has_exe = any(rel == "QYingLocal.exe" for rel in expect)
+    pending = {"version": ver, "from": VERSION, "files": sorted(expect), "has_exe": has_exe,
+               "size": n, "at": int(time.time())}
+    try:
+        with open(os.path.join(UPDATE_DIR, "pending.json"), "w", encoding="utf-8") as f:
+            json.dump(pending, f, ensure_ascii=False)
+        # 给 C# 启动器读的纯文本清单（不用 JSON 解析器）
+        with open(os.path.join(UPDATE_DIR, "pending.txt"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("version=%s\nfrom=%s\nhas_exe=%s\n" % (ver, VERSION, "1" if has_exe else "0"))
+            for rel in sorted(expect):
+                f.write("file=%s\n" % rel)
+    except OSError as e:
+        return jsonify(ok=False, error="写待安装清单失败：%s" % str(e)[:60])
+    return jsonify(ok=True, pending=pending, elapsed=round(time.time() - t0, 2))
+
+
+@app.get("/api/update/patch/state")
+def update_patch_state():
+    return jsonify(ok=True, pending=_patch_state(), can_apply=_is_packaged())
+
+
+def _signal_launcher_update():
+    """Windows：发 Local\\QYingLocal_Update 事件给托盘启动器；没在跑启动器时返回 False。"""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenEventW.restype = ctypes.c_void_p
+        k32.OpenEventW.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.c_wchar_p]
+        h = k32.OpenEventW(0x0002, 0, "Local\\QYingLocal_Update")   # EVENT_MODIFY_STATE
+        if not h:
+            return False
+        k32.SetEvent.argtypes = [ctypes.c_void_p]
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        try:
+            k32.SetEvent(h)
+        finally:
+            k32.CloseHandle(h)
+        return True
+    except Exception:
+        return False
+
+
+@app.post("/api/update/patch/apply")
+def update_patch_apply():
+    """请求应用已下载的补丁：托盘启动器在跑 → 发事件让它停服务、备份、覆盖、重启；否则写一个双击脚本兜底。"""
+    pending = _patch_state()
+    if not pending:
+        return jsonify(ok=False, error="还没有下载好的补丁，请先点「下载更新」"), 400
+    try:
+        probe = os.path.join(BASE, ".qy_update_probe")
+        with open(probe, "w") as f:
+            f.write("ok")
+        os.remove(probe)
+    except OSError as e:
+        return jsonify(ok=False, error="安装目录不可写（%s）：把清影移到有写权限的目录，或下载完整包手动覆盖" % str(e)[:60]), 400
+    busy = [t for t in list(YT_TASKS.values())
+            if isinstance(t, dict) and t.get("status") in ("queued", "running")]
+    if busy:
+        return jsonify(ok=False, error="还有下载 / 转码任务在进行，等它完成后再更新"), 409
+    if _signal_launcher_update():
+        return jsonify(ok=True, restarting=True, version=pending.get("version"))
+    cmd = os.path.join(UPDATE_DIR, "apply_update.cmd")
+    try:
+        with open(cmd, "w", encoding="utf-8", newline="") as f:
+            f.write("@echo off\r\ncd /d \"%~dp0..\"\r\nping -n 3 127.0.0.1 >nul\r\n"
+                    "\"%~dp0..\\QYingLocal.exe\" --apply-patch \"%~dp0stage\"\r\n")
+    except OSError as e:
+        return jsonify(ok=False, error="写升级脚本失败：%s" % str(e)[:60]), 400
+    return jsonify(ok=True, restarting=False, version=pending.get("version"), cmd=cmd,
+                   message="已生成升级脚本：退出清影后双击 update\\apply_update.cmd，或重新打开 QYingLocal.exe")
 
 
 def _tail_lines(path, n=14):
