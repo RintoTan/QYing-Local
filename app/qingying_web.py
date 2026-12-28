@@ -51,14 +51,92 @@ CHUNK = 64 * 1024
 VERSION = "1.7"
 VERSION_DATE = "2026-12-26"
 
+# 开发热重载：只有 qingying_dev.py 启动时才会设置 QINGYING_DEV=1，发布包/普通启动不受影响
+DEV_MODE = os.environ.get("QINGYING_DEV") == "1"
+DEV_INSTANCE = uuid.uuid4().hex
+
 app = Flask(__name__)
 
 
 # ---------- 基础 ----------
 
+def _static_sig() -> str:
+    """static/index.html 的修改指纹；开发模式下前端轮询它来自动刷新。"""
+    try:
+        st = os.stat(os.path.join(BASE, "static", "index.html"))
+        return "%x-%x" % (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return "0"
+
+
+DEV_RELOAD_JS = r"""
+(() => {
+  if (window.__qyDevReload) return;
+  window.__qyDevReload = true;
+  const pill = document.createElement('div');
+  pill.id = 'qyDevPill';
+  pill.textContent = 'DEV · 热重载';
+  pill.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:99999;font:600 11px/1 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:.04em;color:#fff;background:rgba(20,20,24,.72);padding:7px 10px;border-radius:999px;pointer-events:none;backdrop-filter:blur(6px);opacity:.8;transition:background .2s';
+  const mount = () => document.documentElement.appendChild(pill);
+  if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
+  let token = null, fails = 0;
+  async function tick() {
+    try {
+      const r = await fetch('/api/dev/state?ts=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error('state ' + r.status);
+      const j = await r.json();
+      fails = 0;
+      if (!token) {
+        token = j.token;
+      } else if (j.token !== token) {
+        pill.textContent = '已更新 · 刷新中…';
+        location.reload();
+        return;
+      }
+      pill.textContent = 'DEV · 热重载';
+      pill.style.background = 'rgba(20,20,24,.72)';
+      setTimeout(tick, 700);
+    } catch (e) {
+      fails++;
+      pill.textContent = fails > 1 ? '服务重启中 · 等待恢复…' : 'DEV · 热重载';
+      pill.style.background = 'rgba(217,72,15,.86)';
+      setTimeout(tick, 700);
+    }
+  }
+  tick();
+})();
+"""
+
+
 @app.get("/")
 def index():
-    return send_from_directory(os.path.join(BASE, "static"), "index.html")
+    if not DEV_MODE:
+        return send_from_directory(os.path.join(BASE, "static"), "index.html")
+    # 开发模式：在页面末尾注入热重载探针（静态文件本身不改动）
+    with open(os.path.join(BASE, "static", "index.html"), encoding="utf-8") as f:
+        html = f.read()
+    tag = '<script src="/api/dev/reload.js" defer></script>\n'
+    html = html.replace("</body>", tag + "</body>", 1) if "</body>" in html else html + tag
+    resp = Response(html, mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/api/dev/state")
+def dev_state():
+    if not DEV_MODE:
+        return jsonify(ok=False, error="not in dev mode"), 404
+    sig = _static_sig()
+    return jsonify(ok=True, token="%s:%s" % (DEV_INSTANCE, sig), pid=os.getpid(), html=sig)
+
+
+@app.get("/api/dev/reload.js")
+def dev_reload_js():
+    if not DEV_MODE:
+        return ("", 404)
+    resp = Response(DEV_RELOAD_JS, mimetype="application/javascript")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.get("/api/ping")

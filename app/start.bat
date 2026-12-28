@@ -3,7 +3,7 @@ chcp 65001 >nul
 setlocal EnableExtensions
 cd /d "%~dp0"
 set "PYTHONUTF8=1"
-title 清影 · 开发模式（源码 venv）
+title 清影 · 开发模式（热重载）
 
 if not exist ".venv\Scripts\python.exe" (
   echo.
@@ -14,6 +14,6 @@ if not exist ".venv\Scripts\python.exe" (
   exit /b 1
 )
 
-".venv\Scripts\python.exe" "qingying_run.py"
+".venv\Scripts\python.exe" "qingying_dev.py"
 echo.
 pause

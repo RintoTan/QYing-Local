@@ -195,9 +195,32 @@ def main() -> int:
     return rc
 
 
+def kill_dev_supervisor() -> None:
+    """--stop 时顺带停掉开发热重载守护进程（app/.qingying-dev.pid），否则它会把子服务又拉起来。"""
+    p = os.path.join(BASE, ".qingying-dev.pid")
+    try:
+        with open(p, encoding="utf-8") as f:
+            pid = int(f.read().strip())
+    except Exception:
+        return
+    if pid and pid != os.getpid():
+        try:
+            if IS_WIN:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, timeout=15)
+            else:
+                os.kill(pid, signal.SIGTERM)
+        except Exception:
+            pass
+    try:
+        os.remove(p)
+    except OSError:
+        pass
+
+
 if __name__ == "__main__":
     if "--stop" in sys.argv:
         # stop.bat 用：只停服务就退出
+        kill_dev_supervisor()
         kill_port(PARSER_PORT)
         kill_port(WEB_PORT)
         print("清影已停止。")
