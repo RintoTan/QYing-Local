@@ -443,6 +443,7 @@ def _bili_meta(url: str):
             try:
                 pages.append({"page": int(it.get("page") or 0),
                               "part": str(it.get("part") or "").strip(),
+                              "cid": int(it.get("cid") or 0),
                               "duration": int(it.get("duration") or 0)})
             except Exception:
                 continue
@@ -491,6 +492,7 @@ def _bili_attach_parts(payload, url: str, dd: dict = None):
         item = {
             "i": n,
             "label": "P%d" % n,
+            "cid": pg.get("cid") or 0,
             "title": pg.get("part") or ("P%d" % n),
             "duration": pg.get("duration") or 0,
             "current": n == cur,
@@ -2243,18 +2245,351 @@ def _run_job(jid):
             _run_images_job(jid)
         elif kind == "yt":
             _run_yt_job(jid)
+        elif kind == "bili":
+            _run_bili_batch_job(jid)
         else:
             _job_update(jid, status="error", error="未知任务类型", message="任务类型不对", finishedAt=int(time.time()))
     except Exception as e:
         _job_update(jid, status="error", error=str(e)[:120], message="任务异常", finishedAt=int(time.time()))
 
 
+# ---------- v1.28：B 站多 P 下载任务（父任务 + 子任务队列；合集只解析一次，播放流按需并发获取） ----------
+
+BILI_QN = {"4k": 120, "1080p+": 112, "1080p": 80, "720p": 64, "480p": 32, "360p": 16}
+BILI_QN_LABEL = {127: "8K", 126: "杜比视界", 125: "HDR", 120: "4K", 116: "1080P60", 112: "1080P+",
+                 80: "1080P", 64: "720P", 32: "480P", 16: "360P", 6: "240P"}
+BILI_CODEC = {"avc": 7, "hevc": 12, "av1": 13}
+BILI_CODEC_LABEL = {7: "H.264", 12: "H.265", 13: "AV1"}
+BILI_BATCH_CONC = {"resolve": 4, "download": 2, "merge": 1}   # 建议初始值：取流 3~5 / 下载 2~3 / 合并 1~2
+
+
+def _bili_api_get(path, params, timeout=10):
+    h = {"User-Agent": UA, "Referer": "https://www.bilibili.com/"}
+    ck = _bili_cookie()
+    if ck:
+        h["Cookie"] = ck
+    r = requests.get("https://api.bilibili.com" + path, params=params, headers=h, timeout=timeout)
+    return r.json() or {}
+
+
+def _bili_streams(bvid, cid):
+    """按 CID 取这一 P 的播放流（DASH：video 列表 + audio 列表，含直链）。失败返回 {}。"""
+    if not bvid or not cid:
+        return {}
+    try:
+        d = _bili_api_get("/x/player/playurl",
+                          {"bvid": bvid, "cid": cid, "qn": 127, "fnval": 4048, "fnver": 0, "fourk": 1}, timeout=12)
+        if d.get("code") != 0:
+            return {}
+        data = d.get("data") or {}
+        dash = data.get("dash") or {}
+        vids = []
+        for v in dash.get("video") or []:
+            vids.append({
+                "qn": int(v.get("id") or 0), "codecid": int(v.get("codecid") or 0),
+                "codecs": str(v.get("codecs") or ""),
+                "width": int(v.get("width") or 0), "height": int(v.get("height") or 0),
+                "bandwidth": int(v.get("bandwidth") or 0), "fps": str(v.get("frameRate") or ""),
+                "url": v.get("baseUrl") or v.get("base_url") or "",
+                "backups": v.get("backupUrl") or v.get("backup_url") or [],
+            })
+        auds = []
+        for a in dash.get("audio") or []:
+            auds.append({"id": int(a.get("id") or 0), "bandwidth": int(a.get("bandwidth") or 0),
+                         "codecs": str(a.get("codecs") or ""),
+                         "url": a.get("baseUrl") or a.get("base_url") or "",
+                         "backups": a.get("backupUrl") or a.get("backup_url") or []})
+        if not vids:
+            # 老视频 / 没有 DASH：回退 durl（单文件，带音轨）
+            for du in data.get("durl") or []:
+                if du.get("url"):
+                    vids.append({"qn": int(data.get("quality") or 0), "codecid": 7, "codecs": "durl",
+                                 "width": 0, "height": 0, "bandwidth": 0, "fps": "",
+                                 "url": du.get("url"), "backups": du.get("backup_url") or []})
+                    break
+        if not vids:
+            return {}
+        return {"videos": vids, "audios": auds, "durl": not dash}
+    except Exception:
+        return {}
+
+
+def _bili_pick(streams, quality="auto", codec="any"):
+    """按全局配置挑一条视频流 + 一条音频流：优先所选编码/画质，不支持就自动降级（取最接近的较低档）。"""
+    vids = streams.get("videos") or []
+    if not vids:
+        return None
+    cand = vids
+    if codec in BILI_CODEC:
+        cand = [v for v in vids if v["codecid"] == BILI_CODEC[codec]]
+        if not cand:
+            cand = vids
+    qn = BILI_QN.get(str(quality or "auto").lower())
+
+    def best(xs):
+        return max(xs, key=lambda v: (v["qn"], v["bandwidth"]))
+
+    if not qn:
+        chosen = best(cand)
+    else:
+        exact = [v for v in cand if v["qn"] == qn]
+        lower = [v for v in cand if v["qn"] < qn]
+        higher = [v for v in cand if v["qn"] > qn]
+        if exact:
+            chosen = best(exact)
+        elif lower:
+            chosen = best(lower)
+        elif higher:
+            chosen = min(higher, key=lambda v: v["qn"])
+        else:
+            chosen = best(cand)
+    auds = streams.get("audios") or []
+    aud = max(auds, key=lambda a: a["bandwidth"]) if auds else None
+    label = BILI_QN_LABEL.get(chosen["qn"]) or ("%dP" % chosen["height"] if chosen["height"] else "原画")
+    return {"video": chosen, "audio": aud, "qn": chosen["qn"], "label": label,
+            "codec": BILI_CODEC_LABEL.get(chosen["codecid"], chosen.get("codecs") or ""),
+            "audio_kbps": int(round((aud or {}).get("bandwidth", 0) / 1000.0)) if aud else 0}
+
+
+def _bili_dl_stream(urls, dest, on_progress=None, timeout=25):
+    """下载一个流（候选地址依次尝试）。on_progress(got, total)。返回字节数。"""
+    last = "下载失败"
+    for u in urls:
+        if not u:
+            continue
+        try:
+            with requests.get(u, stream=True, timeout=timeout, headers={
+                    "User-Agent": UA, "Referer": "https://www.bilibili.com/video/",
+                    "Origin": "https://www.bilibili.com", "Accept": "*/*",
+                    "Accept-Language": "zh-CN,zh;q=0.9", "Range": "bytes=0-"}) as r:
+                if r.status_code not in (200, 206):
+                    last = "HTTP %s" % r.status_code
+                    continue
+                total = int(r.headers.get("Content-Length") or 0)
+                cr = str(r.headers.get("Content-Range") or "")
+                if "/" in cr:
+                    try:
+                        total = int(cr.rsplit("/", 1)[1])
+                    except Exception:
+                        pass
+                got = 0
+                with open(dest, "wb") as f:
+                    for chunk in r.iter_content(chunk_size=256 * 1024):
+                        if not chunk:
+                            continue
+                        if _stop_dl[0]:
+                            raise RuntimeError("cancelled")
+                        f.write(chunk)
+                        got += len(chunk)
+                        if on_progress:
+                            on_progress(got, total)
+                if got > 0:
+                    return got
+                last = "空文件"
+        except Exception as e:
+            last = str(e)[:60]
+            continue
+    raise RuntimeError(last)
+
+
+_stop_dl = [False]
+
+
+@app.post("/api/bili/stream")
+def bili_stream_info():
+    """给「查看实际画质」「单独播放」用：按全局配置解析这一 P 的真实播放流（不下载）。"""
+    body = request.get_json(silent=True) or {}
+    bvid = _bili_bvid(str(body.get("bvid") or body.get("url") or ""))
+    cid = int(body.get("cid") or 0)
+    if not bvid or not cid:
+        return jsonify(ok=False, error="缺少 bvid / cid"), 400
+    st = _bili_streams(bvid, cid)
+    if not st.get("videos"):
+        return jsonify(ok=False, error="没拿到播放流（可能需要登录态，或这一 P 受限）"), 502
+    pk = _bili_pick(st, body.get("quality") or "auto", body.get("codec") or "any")
+    avail = []
+    for v in sorted(st["videos"], key=lambda x: -x["qn"]):
+        lb = BILI_QN_LABEL.get(v["qn"]) or ("%dP" % v["height"] if v["height"] else str(v["qn"]))
+        if lb not in avail:
+            avail.append(lb)
+    return jsonify(ok=True, actual=pk["label"], qn=pk["qn"], codec=pk["codec"],
+                   available=avail, audio_kbps=pk["audio_kbps"],
+                   preview=proxied(pk["video"]["url"], inline=True) if pk["video"].get("url") else "",
+                   width=pk["video"].get("width") or 0, height=pk["video"].get("height") or 0)
+
+
+def _run_bili_batch_job(jid):
+    """父任务：对每个子任务（P）并发取流 → 限流下载 → 限流合并；汇总进度写回 JOBS[jid]。"""
+    with JOBS_LOCK:
+        j = dict(JOBS[jid])
+        items = j.get("items") or []          # 同一个 list 对象，改元素即改 JOBS[jid]["items"]
+    folder = _dl_dir()
+    if not _ensure_dir(folder):
+        _job_update(jid, status="error", error="下载目录不可写", message="下载目录不可写", finishedAt=int(time.time()))
+        return
+    bvid = j.get("bvid") or ""
+    title = safe_name(j.get("title") or "B站视频")
+    quality = j.get("quality") or "auto"
+    codec = j.get("codec") or "any"
+    audio_fmt = j.get("audio") or "m4a"
+    audio_only = bool(j.get("audio_only"))
+    sem_res = threading.Semaphore(BILI_BATCH_CONC["resolve"])
+    sem_dl = threading.Semaphore(BILI_BATCH_CONC["download"])
+    sem_mix = threading.Semaphore(BILI_BATCH_CONC["merge"])
+    work_dir = os.path.join(CACHE_DIR, "bili_batch", jid)
+    try:
+        os.makedirs(work_dir, exist_ok=True)
+    except OSError:
+        pass
+
+    def upd(it, **kw):
+        with JOBS_LOCK:
+            it.update(kw)
+
+    def prog(it, lo, hi):
+        st = {"t": time.time(), "b": 0}
+
+        def cb(got, total):
+            now = time.time()
+            dt = now - st["t"]
+            if dt >= 0.4:
+                sp = (got - st["b"]) / dt
+                st["t"], st["b"] = now, got
+                upd(it, speed=int(max(0, sp)))
+            if total:
+                upd(it, percent=int(lo + (hi - lo) * min(1.0, got / float(total))))
+        return cb
+
+    def work(it):
+        idx = it.get("i")
+        part = it.get("title") or ""
+        try:
+            if _job_canceled(jid):
+                upd(it, state="cancelled")
+                return
+            upd(it, state="resolving", percent=0, speed=0)
+            with sem_res:
+                st = _bili_streams(bvid, it.get("cid") or 0)
+            if _job_canceled(jid):
+                upd(it, state="cancelled")
+                return
+            if not st.get("videos"):
+                raise RuntimeError("拿不到这一 P 的播放流（可能受限 / 需要登录态）")
+            pk = _bili_pick(st, quality, codec)
+            v = pk["video"]
+            a = pk["audio"]
+            upd(it, actual=pk["label"], codec_label=pk["codec"])
+            vsrc = os.path.join(work_dir, "%s.v.m4s" % idx)
+            asrc = os.path.join(work_dir, "%s.a.m4s" % idx)
+            upd(it, state="downloading", percent=1)
+            with sem_dl:
+                if _job_canceled(jid):
+                    raise RuntimeError("cancelled")
+                if audio_only and a:
+                    _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 1, 94))
+                else:
+                    _bili_dl_stream([v["url"]] + list(v.get("backups") or []), vsrc, prog(it, 1, 86))
+                    if a:
+                        _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 86, 95))
+            if _job_canceled(jid):
+                upd(it, state="cancelled")
+                return
+            upd(it, state="merging", percent=96, speed=0)
+            with sem_mix:
+                if audio_only:
+                    ext = ".mp3" if audio_fmt == "mp3" else ".m4a"
+                else:
+                    ext = ".mp4"
+                out = _unique_path(folder, safe_name("%s P%d %s" % (title, idx, part)) + ext)
+                ff = _ffmpeg_bin()
+                if audio_only:
+                    src = asrc if os.path.exists(asrc) else vsrc
+                    if audio_fmt == "mp3":
+                        cmd = [ff, "-y", "-loglevel", "error", "-i", src, "-vn", "-c:a", "libmp3lame", "-b:a", "192k", out]
+                    else:
+                        cmd = [ff, "-y", "-loglevel", "error", "-i", src, "-vn", "-c:a", "copy", out]
+                else:
+                    cmd = [ff, "-y", "-loglevel", "error", "-i", vsrc]
+                    if os.path.exists(asrc):
+                        if audio_fmt == "mp3":
+                            cmd += ["-i", asrc, "-c:v", "copy", "-c:a", "libmp3lame", "-b:a", "192k"]
+                        else:
+                            cmd += ["-i", asrc, "-c:v", "copy", "-c:a", "copy"]
+                    cmd += ["-movflags", "+faststart", out]
+                rr = subprocess.run(cmd, capture_output=True, timeout=1800)
+                if rr.returncode != 0 or not os.path.exists(out):
+                    raise RuntimeError("合并失败：%s" % ((rr.stderr or b"")[:80].decode("utf-8", "replace") or "ffmpeg 出错"))
+            sz = os.path.getsize(out) if os.path.exists(out) else 0
+            upd(it, state="done", percent=100, speed=0, file=out, size=sz)
+            try:
+                _hist_add({"id": jid, "file": "", "path": out, "name": os.path.basename(out),
+                           "title": "%s P%d" % (title, idx), "platform": "哔哩哔哩", "size": sz,
+                           "at": int(time.time()), "kind": "audio" if audio_only else "video"})
+            except Exception:
+                pass
+        except Exception as e:
+            if str(e) == "cancelled" or _job_canceled(jid):
+                upd(it, state="cancelled", speed=0)
+            else:
+                upd(it, state="failed", error=str(e)[:140], speed=0)
+
+    ths = [threading.Thread(target=work, args=(it,), daemon=True) for it in items]
+    for t in ths:
+        t.start()
+    total = len(items)
+    while any(t.is_alive() for t in ths):
+        with JOBS_LOCK:
+            done = sum(1 for x in items if x.get("state") == "done")
+            failed = sum(1 for x in items if x.get("state") == "failed")
+            pcts = [float(x.get("percent") or 0) for x in items]
+            spd = sum(int(x.get("speed") or 0) for x in items if x.get("state") == "downloading")
+        _job_update(jid, progress=min(99, int(sum(pcts) / max(1, total))),
+                    message="%d / %d 已完成" % (done, total), done=done, failed=failed, speed=spd)
+        time.sleep(0.6)
+    with JOBS_LOCK:
+        states = [x.get("state") for x in items]
+        done = sum(1 for s in states if s == "done")
+        failed = sum(1 for s in states if s == "failed")
+        cancelled = any(s == "cancelled" for s in states)
+    upd_j = {"progress": 100, "done": done, "failed": failed, "speed": 0, "finishedAt": int(time.time())}
+    if _job_canceled(jid) or cancelled:
+        upd_j.update(status="canceled", message="已取消（完成 %d / %d）" % (done, total))
+    elif failed == 0 and done == total:
+        upd_j.update(status="done", message="全部完成（%d / %d）" % (done, total))
+    elif done > 0:
+        upd_j.update(status="done", message="完成 %d / %d，失败 %d" % (done, total, failed))
+    else:
+        upd_j.update(status="error", message="全部失败", error="%d 个分 P 下载失败" % failed)
+    _job_update(jid, **upd_j)
+    shutil.rmtree(work_dir, ignore_errors=True)
+
+
+@app.get("/api/bili/batch/<jid>")
+def bili_batch_get(jid):
+    """父任务进度（含每个子任务 P 的状态 / 进度 / 实际画质 / 文件）。"""
+    with JOBS_LOCK:
+        j = JOBS.get(jid)
+        if not j:
+            return jsonify(ok=False, error="任务不存在"), 404
+        items = [dict(x) for x in (j.get("items") or [])]
+        out = {"ok": True, "id": jid, "status": j.get("status") or "queued", "title": j.get("title") or "",
+               "message": j.get("message") or "", "progress": j.get("progress") or 0,
+               "total": len(items), "done": sum(1 for x in items if x.get("state") == "done"),
+               "failed": sum(1 for x in items if x.get("state") == "failed"),
+               "speed": j.get("speed") or 0, "dir": _dl_dir(), "error": j.get("error") or "",
+               "audio_only": bool(j.get("audio_only")), "quality": j.get("quality") or "auto",
+               "codec": j.get("codec") or "any", "audio": j.get("audio") or "m4a"}
+        out["items"] = items
+    for it in items:
+        it["file"] = os.path.basename(it.get("file") or "")
+    return jsonify(out)
+
 @app.post("/api/jobs")
 def jobs_create():
     body = request.get_json(silent=True) or {}
     kind = str(body.get("kind") or "")
-    if kind not in ("vendor", "yt", "images"):
-        return jsonify(ok=False, error="kind 只能是 vendor / yt / images"), 400
+    if kind not in ("vendor", "yt", "images", "bili"):
+        return jsonify(ok=False, error="kind 只能是 vendor / yt / images / bili"), 400
     jid = uuid.uuid4().hex[:10]
     now = int(time.time())
     j = {"id": jid, "kind": kind, "title": str(body.get("title") or "")[:120],
@@ -2267,6 +2602,25 @@ def jobs_create():
     elif kind == "images":
         j["urls"] = body.get("urls") or []
         j["mode"] = body.get("mode") or "files"
+    elif kind == "bili":
+        # v1.28：B 站多 P 下载父任务（每个 P 一个子任务）；合集元数据只解析这一次，播放流由任务按 CID 去取
+        j["bvid"] = _bili_bvid(str(body.get("bvid") or body.get("url") or ""))
+        j["title"] = str(body.get("title") or "")[:160]
+        j["quality"] = str(body.get("quality") or "auto")
+        j["codec"] = str(body.get("codec") or "any")
+        j["audio"] = str(body.get("audio") or "m4a")
+        j["audio_only"] = bool(body.get("audio_only"))
+        j["done"] = 0
+        j["failed"] = 0
+        j["speed"] = 0
+        items_ = []
+        for k, pg in enumerate(body.get("pages") or []):
+            items_.append({"i": int(pg.get("i") or (k + 1)), "cid": int(pg.get("cid") or 0),
+                           "title": str(pg.get("title") or "")[:200],
+                           "duration": int(pg.get("duration") or 0),
+                           "state": "pending", "percent": 0, "speed": 0, "error": "",
+                           "file": "", "size": 0, "actual": "", "codec_label": ""})
+        j["items"] = items_
     else:
         j["body"] = body.get("body") or {}
     with JOBS_LOCK:

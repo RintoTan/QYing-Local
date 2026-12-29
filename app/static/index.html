@@ -440,6 +440,80 @@
   .link-btn{border:0;background:transparent;font:inherit;color:var(--accent);font-size:13px;font-weight:650;cursor:pointer;padding:4px 2px}
   .link-btn:hover{text-decoration:underline}
 
+  /* v1.28：B 站多P 下载计划（视频信息下方：下载配置 / 分P列表 / 底部操作 / 父任务面板） */
+  .bplan{margin-top:22px}
+  .bcfg{border:1px solid var(--line);border-radius:14px;background:var(--soft);padding:14px 16px 12px}
+  .bcfg-h{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+  .bcfg-h b{font-size:13.5px;font-weight:700;color:var(--ink)}
+  .bcfg-badge{font-size:10.5px;font-weight:700;color:#1f9d55;background:rgba(31,157,85,.12);border:1px solid rgba(31,157,85,.28);border-radius:999px;padding:1px 8px;line-height:1.6}
+  .bcfg-row{display:flex;align-items:flex-start;gap:12px;padding:6px 0}
+  .bcfg-row .bk{flex:none;width:62px;font-size:12.5px;color:var(--muted);padding-top:7px}
+  .bchips{display:flex;flex-wrap:wrap;gap:8px;flex:1;min-width:0}
+  .bchip{height:32px;padding:0 14px;border-radius:9px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:border-color .12s,background .12s}
+  .bchip:hover{border-color:var(--muted)}
+  .bchip.on{border-color:var(--accent);background:var(--accent-soft);color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
+  .bchip.bchip-ao.on{background:var(--accent);color:#fff;box-shadow:none}
+  .bcfg-note{margin-top:6px;font-size:12px;line-height:1.6;color:var(--faint)}
+  .bplist{margin-top:18px}
+  .bplist-h{display:flex;align-items:baseline;gap:10px;margin:0 2px 8px}
+  .bplist-h b{font-size:13.5px;font-weight:700;color:var(--ink)}
+  .bplist-h .bpsub{font-size:12px;color:var(--faint)}
+  .bplist-h .grow{flex:1}
+  .bplist-h .bpcn{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .bplist-ops{display:flex;align-items:center;gap:2px;margin:0 2px 8px;font-size:12px;color:var(--faint)}
+  .bplist-ops .grow{flex:1}
+  .bop{border:0;background:transparent;color:var(--muted);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;padding:4px 9px;border-radius:8px}
+  .bop:hover{color:var(--ink);background:var(--chip)}
+  .bproll{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface)}
+  .bprow{display:flex;align-items:center;gap:10px;padding:11px 10px 11px 14px;border-bottom:1px solid var(--line);position:relative}
+  .bprow.off .bpttl,.bprow.off .bpstat{color:var(--faint)}
+  .bpno{flex:none;width:34px;font-size:12px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
+  .bpttl{flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bpdur{flex:none;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums;min-width:40px;text-align:right}
+  .bpstat{flex:none;width:48px;text-align:right;font-size:12px;color:var(--muted)}
+  .bpmorew{position:relative;flex:none}
+  .bpm{border:0;background:transparent;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;width:28px;height:28px;border-radius:8px}
+  .bpm:hover{background:var(--chip);color:var(--ink)}
+  .bpmenu{position:absolute;right:0;top:32px;z-index:30;min-width:152px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 34px rgba(0,0,0,.22);padding:6px;display:flex;flex-direction:column;gap:2px}
+  .bpmenu[hidden]{display:none!important}
+  .bpmenu button{display:flex;align-items:center;gap:8px;border:0;background:transparent;text-align:left;padding:8px 10px;border-radius:8px;font:inherit;font-size:13px;color:var(--ink);cursor:pointer}
+  .bpmenu button:hover{background:var(--chip)}
+  .bpmenu button svg{width:14px;height:14px}
+  .blink{border:0;background:transparent;color:var(--accent);font:inherit;font-weight:600;cursor:pointer;padding:0 2px;text-decoration:underline;text-underline-offset:2px}
+  .bplook{padding:8px 14px 10px 34px;font-size:12px;line-height:1.6;color:var(--muted);border-bottom:1px solid var(--line);background:var(--soft)}
+  .bplook[hidden]{display:none!important}
+  .foldhide{display:none!important}
+  .bpmorebtn{display:block;width:100%;margin-top:8px;border:1px dashed var(--line-2);background:transparent;color:var(--muted);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;padding:9px 0;border-radius:12px}
+  .bpmorebtn:hover{color:var(--ink);border-color:var(--muted);background:var(--soft)}
+  .bfoot{display:flex;align-items:center;gap:14px;margin-top:14px;padding:12px 14px 12px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+  .bfoot-l{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+  .bfoot-l b{font-size:13.5px;font-weight:700;color:var(--ink)}
+  .bfoot-l span{font-size:12px;color:var(--muted)}
+  .bgo{height:42px;padding:0 22px;border-radius:12px;font-size:14px}
+  .bgo[disabled]{opacity:.45;cursor:default;box-shadow:none}
+  .bjob{margin-top:14px;border:1px solid var(--line);border-radius:14px;background:var(--soft);padding:14px 16px}
+  .bjob[hidden]{display:none!important}
+  .bjob-h{display:flex;align-items:center;gap:10px}
+  .bjob-h b{flex:1;min-width:0;font-size:13.5px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bjob-st{font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--chip);color:var(--muted)}
+  .bjob-st.running{color:var(--accent);background:var(--accent-soft)}
+  .bjob-st.done{color:#1f9d55;background:rgba(31,157,85,.12)}
+  .bjob-st.error{color:#d9534f;background:rgba(217,83,79,.12)}
+  .bjob-n{display:flex;align-items:baseline;gap:8px;margin-top:10px}
+  .bjob-n b{font-size:22px;font-weight:750;color:var(--ink);font-variant-numeric:tabular-nums}
+  .bjob-n span{font-size:12px;color:var(--faint)}
+  .bjob-pct{margin-left:auto;font-weight:700;color:var(--ink)!important}
+  .bjob-bar{height:6px;border-radius:999px;background:var(--line);overflow:hidden;margin-top:8px}
+  .bjob-bar i{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .4s ease}
+  .bjob-list{margin-top:10px;display:flex;flex-direction:column}
+  .bjrow{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:12.5px;border-top:1px dashed var(--line)}
+  .bjno{flex:none;width:32px;color:var(--muted);font-weight:700}
+  .bjttl{flex:1;min-width:0;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bjst{flex:none;color:var(--muted)}
+  .bjst.ok{color:#1f9d55}
+  .bjst.run{color:var(--accent)}
+  .bjst.bad{color:#d9534f}
+  .bjob-foot{margin-top:8px;font-size:12px;color:var(--faint)}
   /* v1.28：分P / 合集列表（B 站分P、YouTube 播放列表共用）—— 每 P 一张卡，可展开选画质/音频 */
   .parts{margin-top:22px}
   .parts-h{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:0 2px 10px}
@@ -982,6 +1056,7 @@
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
       <div class="logv"><div class="logv-h"><b>v1.28</b><span>2026-12-30</span></div><ul>
+        <li>B 站多 P 下载重做 ——「一次解析、统一配置、批量执行」：解析只取一次合集元数据（标题 / CID / 时长）；「下载配置」清晰度（自动最高 / 4K / 1080P+ / 1080P / 720P / 480P / 360P）、视频编码（自动 / H.264 / H.265 / AV1）、音频格式（M4A / MP3，可勾「仅音频」）全局生效、作用于所有已选 P，个别 P 不支持时自动降级并在任务里标注实际画质；「分 P 列表」默认全选，全选 / 反选 / 清空，默认只显示前 5 个 P 可展开，每行 ⋯ 菜单：单独播放 / 单独下载 / 查看实际画质；「下载所选」创建父任务（播放流并发获取 → 限流下载 → 限流合并），任务面板显示总体进度、每个 P 的状态，可取消，完成后在文件夹中显示</li>
         <li>视频预览补全：所有解析到的视频都能预览——YouTube / B 站（含 Cookie 通道）的每一档、分P 列表里的每一个 P、X 多视频的每一条都有自己的预览地址；分轨档只有画面轨，预览显示「无声预览 · 下载时本机合并音视频」。点卡片封面默认从最高档开始，灯箱里可切「预览画质」，底栏「下载这档」就下当前预览的那一档；分P 卡片每行多了 ▶ 预览按钮</li>
         <li>B 站分P 与 YouTube 播放列表统一成「分P / 合集列表」：按 P1…Pn（YouTube 为 1…N）的顺序编号，显示真实标题、时长与「当前」标记，列表不压缩、全部铺开；每一 P 一张卡——可勾选、可直接下载，展开「选项」可选这一 P 的画质（1080P … 360P）或「仅音频 MP3 / M4A」，顶部「全选」后「下载所选（N）」按各自选项逐个下；分P 场景下旧的主卡清晰度 / 仅音频 / 「合集·分P」入口全部收起，只留这一份列表；带 Cookie 的 B 站多 P 视频也能看到完整分P</li>
         <li>实况照片：徽标改用 Apple 实况图标（三同心圆）并对齐；灯箱里像 Apple 相册一样「按住查看实况」——静帧淡入动态、松手淡回，没有播放控件；底栏三个下载：下载JPG图片 / 下载MP4视频 / 下载LIVP实况（.livp 为 ZIP 包：主图 + 动轨 .mov）</li>
@@ -1932,7 +2007,268 @@
     });
   }
 
+  /* v1.28：B 站多 P —— 一次解析、统一配置、批量执行（父任务 + 子任务） */
+  var BQ = [['auto', '自动最高'], ['4k', '4K'], ['1080p+', '1080P+'], ['1080p', '1080P'], ['720p', '720P'], ['480p', '480P'], ['360p', '360P']];
+  var BC = [['any', '自动'], ['avc', 'H.264'], ['hevc', 'H.265'], ['av1', 'AV1']];
+  var BA = [['m4a', 'M4A 原声'], ['mp3', 'MP3 192k']];
+
+  function bpLabel(list, v){ for (let i = 0; i < list.length; i++) if (list[i][0] === v) return list[i][1]; return v || ''; }
+  function bpDurText(n){
+    n = Math.max(0, Math.round(n || 0));
+    const h = Math.floor(n / 3600), m = Math.round((n % 3600) / 60);
+    if (h) return h + ' 小时' + (m ? ' ' + m + ' 分' : '');
+    return Math.max(1, m) + ' 分钟';
+  }
+  function bpBvid(d){
+    if (d._bvid !== undefined) return d._bvid;
+    const u = String((d.parts && d.parts[0] && d.parts[0].url) || '');
+    const m = u.match(/BV[0-9A-Za-z]{10}/);
+    d._bvid = m ? m[0] : '';
+    return d._bvid;
+  }
+  function bpCfgText(cfg){
+    const q = bpLabel(BQ, cfg.quality), c = bpLabel(BC, cfg.codec), a = bpLabel(BA, cfg.audio);
+    return cfg.audio_only ? ('仅音频 · ' + a) : (q + ' · ' + c + ' · ' + a);
+  }
+
+  function biliPlanBlock(d){
+    const P = d.parts || [];
+    const cfg = d._bcfg || (d._bcfg = {quality: '1080p', codec: 'avc', audio: 'm4a', audio_only: false});
+    const total = P.reduce((a, p) => a + (p.duration || 0), 0);
+    const rows = P.map((p, i) => `<div class="bprow" data-brow="${i}">
+        <label class="pchk"><input type="checkbox" data-bsel="${i}" checked><span class="box"></span></label>
+        <span class="bpno">P${p.i}</span>
+        <span class="bpttl" title="${esc(p.title || '')}">${esc(p.title || ('P' + p.i))}</span>
+        <span class="bpdur">${p.duration ? fmtDur(p.duration) : ''}</span>
+        <span class="bpstat" data-bstat="${i}">已选择</span>
+        <span class="bpmorew">
+          <button class="bpm" type="button" data-bmore="${i}" aria-label="更多操作">⋯</button>
+          <div class="bpmenu" hidden>
+            <button type="button" data-bact="preview">${svg.play} 单独播放</button>
+            <button type="button" data-bact="one">${svg.dl} 单独下载</button>
+            <button type="button" data-bact="look">查看实际画质</button>
+          </div>
+        </span>
+      </div>
+      <div class="bplook" data-blook="${i}" hidden></div>`).join('');
+    return `<div class="bplan" id="biliPlan">
+      <div class="bcfg">
+        <div class="bcfg-h"><b>下载配置</b><span class="bcfg-badge">全局生效</span></div>
+        <div class="bcfg-row"><span class="bk">清晰度</span><div class="bchips" data-bcfg="quality">${BQ.map(x => `<button class="bchip${cfg.quality === x[0] ? ' on' : ''}" type="button" data-bc="${x[0]}">${x[1]}</button>`).join('')}</div></div>
+        <div class="bcfg-row"><span class="bk">视频编码</span><div class="bchips" data-bcfg="codec">${BC.map(x => `<button class="bchip${cfg.codec === x[0] ? ' on' : ''}" type="button" data-bc="${x[0]}">${x[1]}</button>`).join('')}</div></div>
+        <div class="bcfg-row"><span class="bk">音频格式</span><div class="bchips" data-bcfg="audio">${BA.map(x => `<button class="bchip${cfg.audio === x[0] ? ' on' : ''}" type="button" data-bc="${x[0]}">${x[1]}</button>`).join('')}<button class="bchip bchip-ao${cfg.audio_only ? ' on' : ''}" type="button" data-bc="only">仅音频</button></div></div>
+        <div class="bcfg-note">配置统一应用于所有已选 P；个别 P 不支持所选画质 / 编码时自动降级，并在任务里标注实际画质。</div>
+      </div>
+      <div class="bplist" id="bpList">
+        <div class="bplist-h"><b>分 P 列表</b><span class="bpsub">共 ${P.length} P · 总时长约 ${bpDurText(total)}</span><span class="grow"></span><span class="bpcn">已选择 <b id="bpSelN">${P.length}</b> / ${P.length}</span></div>
+        <div class="bplist-ops"><span>选择下载内容</span><span class="grow"></span>
+          <button type="button" class="bop" data-bop="all">全选</button>
+          <button type="button" class="bop" data-bop="inv">反选</button>
+          <button type="button" class="bop" data-bop="none">清空</button>
+        </div>
+        <div class="bproll" id="bpRows">${rows}</div>
+        ${P.length > 5 ? `<button class="bpmorebtn" type="button" id="bpMore">展开其余 ${P.length - 5} 个分 P</button>` : ''}
+      </div>
+      <div class="bfoot">
+        <div class="bfoot-l"><b>已选择 <span id="bpFootN">${P.length}</span> 个视频</b><span id="bpFootCfg">${esc(bpCfgText(cfg))}</span></div>
+        <button class="btn btn-main bgo" type="button" id="bpGo">${svg.dl} 下载所选</button>
+      </div>
+      <div class="bjob" id="bpJob" hidden></div>
+    </div>`;
+  }
+
+  function wireBiliPlan(d){
+    const box = resultEl.querySelector('#biliPlan');
+    if (!box) return;
+    const P = d.parts || [];
+    const cfg = d._bcfg || (d._bcfg = {quality: '1080p', codec: 'avc', audio: 'm4a', audio_only: false});
+    if (!d._bsel) d._bsel = new Set(P.map((_, i) => i));
+    const rowsEl = box.querySelector('#bpRows');
+    const more = box.querySelector('#bpMore');
+
+    const cfgSync = () => {
+      box.querySelectorAll('.bchips[data-bcfg]').forEach(g => {
+        const key = g.dataset.bcfg;
+        g.querySelectorAll('[data-bc]').forEach(b => {
+          const v = b.dataset.bc;
+          if (v === 'only') b.classList.toggle('on', !!cfg.audio_only);
+          else b.classList.toggle('on', cfg[key] === v);
+        });
+      });
+      const f = box.querySelector('#bpFootCfg');
+      if (f) f.textContent = bpCfgText(cfg);
+    };
+    const selSync = () => {
+      const n = d._bsel.size;
+      const sn = box.querySelector('#bpSelN'); if (sn) sn.textContent = n;
+      const fn = box.querySelector('#bpFootN'); if (fn) fn.textContent = n;
+      const go = box.querySelector('#bpGo'); if (go) go.disabled = n === 0;
+      box.querySelectorAll('[data-bsel]').forEach(c => {
+        const i = +c.dataset.bsel;
+        c.checked = d._bsel.has(i);
+        const st = box.querySelector(`[data-bstat="${i}"]`);
+        if (st) st.textContent = c.checked ? '已选择' : '未选择';
+        const r = c.closest('.bprow');
+        if (r) r.classList.toggle('off', !c.checked);
+      });
+    };
+    const applyFold = () => {
+      const fold = d._bcol !== false;   // 默认折叠：只显示前 5 个 P
+      if (rowsEl) {
+        rowsEl.querySelectorAll('.bprow,.bplook').forEach(el => {
+          const idx = +(el.dataset.brow != null ? el.dataset.brow : el.dataset.blook);
+          el.classList.toggle('foldhide', fold && idx >= 5);
+        });
+      }
+      if (more) more.textContent = fold ? ('展开其余 ' + Math.max(0, P.length - 5) + ' 个分 P') : '收起分 P 列表';
+    };
+    cfgSync(); selSync(); applyFold();
+
+    box.addEventListener('change', e => {
+      const t = e.target;
+      if (t && t.dataset && t.dataset.bsel != null) {
+        const i = +t.dataset.bsel;
+        if (t.checked) d._bsel.add(i); else d._bsel.delete(i);
+        selSync();
+      }
+    });
+
+    box.addEventListener('click', async e => {
+      if (!e.target.closest('.bpmenu') && !e.target.closest('[data-bmore]')) {
+        box.querySelectorAll('.bpmenu').forEach(m => { m.hidden = true; });
+      }
+      const chip = e.target.closest('[data-bc]');
+      if (chip) {
+        const g = chip.closest('.bchips');
+        if (!g) return;
+        const key = g.dataset.bcfg, v = chip.dataset.bc;
+        if (v === 'only') cfg.audio_only = !cfg.audio_only;
+        else cfg[key] = v;
+        cfgSync();
+        return;
+      }
+      const op = e.target.closest('[data-bop]');
+      if (op) {
+        const k = op.dataset.bop;
+        if (k === 'all') P.forEach((_, i) => d._bsel.add(i));
+        else if (k === 'none') d._bsel.clear();
+        else if (k === 'inv') P.forEach((_, i) => { if (d._bsel.has(i)) d._bsel.delete(i); else d._bsel.add(i); });
+        selSync();
+        return;
+      }
+      if (e.target.closest('#bpMore')) { d._bcol = d._bcol === false; applyFold(); return; }
+      const mb = e.target.closest('[data-bmore]');
+      if (mb) {
+        const row = mb.closest('.bprow');
+        const menu = row && row.querySelector('.bpmenu');
+        const isOpen = menu && !menu.hidden;
+        box.querySelectorAll('.bpmenu').forEach(m => { m.hidden = true; });
+        if (menu) menu.hidden = isOpen;
+        return;
+      }
+      const act = e.target.closest('[data-bact]');
+      if (act) {
+        const row = act.closest('.bprow');
+        const i = +row.dataset.brow;
+        box.querySelectorAll('.bpmenu').forEach(m => { m.hidden = true; });
+        await bpRowAct(d, i, act.dataset.bact, box);
+        return;
+      }
+      if (e.target.closest('#bpGo')) {
+        if (d._bsel.size) await bpStartJob(d, box, [...d._bsel].sort((a, b) => a - b));
+        return;
+      }
+    });
+  }
+
+  async function bpRowAct(d, i, act, box){
+    const p = (d.parts || [])[i];
+    if (!p) return;
+    const cfg = d._bcfg || {};
+    const bvid = bpBvid(d);
+    const st = await jpost('/api/bili/stream', {bvid: bvid, cid: p.cid || 0, quality: cfg.quality, codec: cfg.codec}).catch(() => ({ok: false, error: '请求失败'}));
+    if (act === 'preview') {
+      if (!st.ok) { showError(st.error || '拿不到这一 P 的播放流'); return; }
+      showVideoPreview([{label: st.actual || '原画', preview: st.preview, mute: true, sid: null}], 0, d.cover || '', d);
+      return;
+    }
+    if (act === 'one') { await bpStartJob(d, box, [i]); return; }
+    if (act === 'look') {
+      const el = box.querySelector(`[data-blook="${i}"]`);
+      if (!el) return;
+      if (!el.hidden) { el.hidden = true; return; }
+      el.hidden = false;
+      if (!st.ok) { el.textContent = st.error || '拿不到这一 P 的播放流（可能受限 / 需要登录态）'; return; }
+      const want = bpLabel(BQ, cfg.quality);
+      let tip = '';
+      if (cfg.quality !== 'auto' && st.actual && want !== st.actual) tip = '（按当前配置 ' + want + ' 会降级为 ' + st.actual + '）';
+      el.textContent = '这一 P 实际可用：' + st.actual + ' · ' + st.codec + ' · 音频约 ' + st.audio_kbps + ' kbps；可选：' + (st.available || []).join(' / ') + tip;
+      return;
+    }
+  }
+
+  async function bpStartJob(d, box, idxs){
+    const P = d.parts || [];
+    const cfg = d._bcfg || {};
+    const pages = idxs.map(i => ({i: P[i].i, cid: P[i].cid || 0, title: P[i].title || '', duration: P[i].duration || 0}));
+    if (!pages.length) return;
+    const body = {kind: 'bili', bvid: bpBvid(d), title: d.title || 'B站视频', pages: pages,
+      quality: cfg.quality || 'auto', codec: cfg.codec || 'any', audio: cfg.audio || 'm4a', audio_only: !!cfg.audio_only};
+    try {
+      const r = await jpost('/api/jobs', body);
+      if (!r.ok) throw new Error(r.error || '创建任务失败');
+      bpWatchJob(d, box, r.job.id);
+    } catch (e) {
+      showError('任务创建失败：' + (e.message || e));
+    }
+  }
+
+  function bpWatchJob(d, box, jid){
+    const el = box.querySelector('#bpJob');
+    if (!el) return;
+    el.hidden = false;
+    const t0 = Date.now();
+    const esc2 = esc;
+    const paint = b => {
+      const sl = ({queued: '排队中', running: '下载中', done: '已完成', error: '失败', canceled: '已取消'})[b.status] || b.status;
+      const items = (b.items || []).map(it => {
+        let s = '等待中', cls = 'wait';
+        if (it.state === 'resolving') { s = '获取播放流…'; cls = 'run'; }
+        else if (it.state === 'downloading') { s = '下载中 ' + (it.percent || 0) + '%'; cls = 'run'; }
+        else if (it.state === 'merging') { s = '合并中…'; cls = 'run'; }
+        else if (it.state === 'done') { s = '已完成' + (it.actual ? ' · ' + it.actual : '') + (it.file ? '' : ''); cls = 'ok'; }
+        else if (it.state === 'failed') { s = '失败' + (it.error ? '：' + it.error : ''); cls = 'bad'; }
+        else if (it.state === 'cancelled') { s = '已取消'; cls = 'wait'; }
+        return `<div class="bjrow"><span class="bjno">P${it.i}</span><span class="bjttl">${esc2(it.title || '')}</span><span class="bjst ${cls}">${esc2(s)}</span></div>`;
+      }).join('');
+      const run = b.status === 'running' || b.status === 'queued';
+      const el2 = Math.round((Date.now() - t0) / 1000);
+      const eta = (run && b.progress > 2 && b.progress < 100) ? Math.round(el2 * (100 - b.progress) / b.progress) : 0;
+      const done = b.done || 0, fail = b.failed || 0, tot = b.total || 0;
+      el.innerHTML = `<div class="bjob-h"><b>${esc2(b.title || d.title || '')}</b><span class="bjob-st ${b.status}">${esc2(sl)}</span></div>
+        <div class="bjob-n"><b>${done} / ${tot}</b><span>已完成分 P${fail ? ' · 失败 ' + fail : ''}</span><span class="bjob-pct">${b.progress || 0}%</span></div>
+        <div class="bjob-bar"><i style="width:${Math.max(2, b.progress || 0)}%"></i></div>
+        <div class="bjob-list">${items}</div>
+        <div class="bjob-foot">${b.speed ? '↓ ' + fmtSize(b.speed) + '/s' : ''}${eta ? ' · 剩余约 ' + fmtDur(eta) : ''}${run ? ' · <button class="blink" type="button" data-bcancel="1">取消任务</button>' : ''}${!run ? ' · <button class="blink" type="button" data-bopen="1">在文件夹中显示</button>' : ''}</div>`;
+      const bc = el.querySelector('[data-bcancel]');
+      if (bc) bc.addEventListener('click', async () => { try { await jpost('/api/jobs/' + jid + '/cancel', {}); } catch (e) {} });
+      const bo = el.querySelector('[data-bopen]');
+      if (bo) bo.addEventListener('click', async () => { try { await jpost('/api/reveal', {f: b.dir || ''}); } catch (e) {} });
+    };
+    const tick = async () => {
+      try {
+        const b = await (await fetch('/api/bili/batch/' + jid)).json();
+        if (!b.ok) { el.hidden = true; return; }
+        paint(b);
+        if (b.status === 'done' || b.status === 'error' || b.status === 'canceled') return;
+      } catch (e) {}
+      setTimeout(tick, 800);
+    };
+    tick();
+  }
+
   function partsBlock(d){
+    if (d && d.parts_kind === 'bili') return biliPlanBlock(d);
     const P = d.parts || [];
     if (!P.length) return '';
     const isBili = d.parts_kind === 'bili';
@@ -2045,6 +2381,7 @@
   }
 
   function wireParts(d){
+    if (d && d.parts_kind === 'bili') { wireBiliPlan(d); return; }
     const box = resultEl.querySelector('#partsBox');
     if (!box) return;
     const P = d.parts || [];
