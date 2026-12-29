@@ -9,43 +9,43 @@
     {
       "from": "1.21",
       "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.21-patch.zip",
-      "size": 2642136,
-      "sha256": "3a9d87300a29b02c1a0a41751efd39aa22c333d26b45230398095a8883aa9986",
+      "size": 2670503,
+      "sha256": "fb0af03ea60289d2096f1f6b4ef3cf6fad2e589073986d7d35fdf96fa899da18",
       "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.21-patch.zip"
     },
     {
       "from": "1.22",
       "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.22-patch.zip",
-      "size": 2642136,
-      "sha256": "5bad76f5f39a253e0157a7ccf4166d0e9cef051d0f3e092027b5ba374d542a2e",
+      "size": 2670503,
+      "sha256": "668d0e0bd81922ca44423af466824f0212e87810c17708c10e4132af68f04b21",
       "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.22-patch.zip"
     },
     {
       "from": "1.23",
       "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.23-patch.zip",
-      "size": 2642136,
-      "sha256": "4b9aea34dbd28e03a0181073caf28dcdcc485d211e5b0a184313daa6b0d030eb",
+      "size": 2670503,
+      "sha256": "2e7e7cbcfda45a4a271ce7bc6b794be42c070e5578c5acd8c2292488e10c7d9f",
       "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.23-patch.zip"
     },
     {
       "from": "1.24",
       "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.24-patch.zip",
-      "size": 2642136,
-      "sha256": "4c1a10d6ca82aac99873e589fd6d8435ecd08d5902f60328edcf3b20c6ca058b",
+      "size": 2670503,
+      "sha256": "aec93143f6925a584ca4eaf6e2b645d6a88f8eac9b69bb79b1eb9168accb1bb8",
       "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.24-patch.zip"
     },
     {
       "from": "1.25",
       "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.25-patch.zip",
-      "size": 2642136,
-      "sha256": "0a17e151a75b5161f4402053bc9dd47f8ff750267622264d5535608c99266b1a",
+      "size": 2670503,
+      "sha256": "ee609fe54968e348fda5dded2ab414b6c2dfb75023657b9106f64e38cec94748",
       "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.25-patch.zip"
     },
     {
       "from": "1.26",
       "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip",
-      "size": 2642136,
-      "sha256": "84a8625d64d237297e70567489384294322a9a7eda50a7de8221d385b2932b6d",
+      "size": 2670503,
+      "sha256": "103bb46887b1002b8628c8d10eb11e6c1f299e4a448170348c180703fc021538",
       "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip"
     }
   ],
@@ -55,8 +55,8 @@
   "proto": 2,
   "zip": {
     "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip",
-    "size": 77903833,
-    "sha256": "06409be2dca5cfa6f0966a99437ac4cb1332d61dfbaffe03eb00599d4449527c",
+    "size": 77932404,
+    "sha256": "19f33d50f12723968a0d3c04328c2d914e95665a73b9e256ddffd694dd609cd0",
     "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip"
   }
 }
