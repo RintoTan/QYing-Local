@@ -440,30 +440,65 @@
   .link-btn{border:0;background:transparent;font:inherit;color:var(--accent);font-size:13px;font-weight:650;cursor:pointer;padding:4px 2px}
   .link-btn:hover{text-decoration:underline}
 
-  /* v1.28：分P / 合集列表（B 站分P、YouTube 播放列表共用） */
+  /* v1.28：分P / 合集列表（B 站分P、YouTube 播放列表共用）—— 每 P 一张卡，可展开选画质/音频 */
   .parts{margin-top:22px}
-  .parts-h{display:flex;align-items:baseline;gap:9px;margin:0 2px 10px}
+  .parts-h{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:0 2px 10px}
   .parts-h b{font-size:12px;font-weight:650;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
-  .parts-h span{font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
-  .parts-l{display:flex;flex-direction:column;gap:6px;max-height:336px;overflow:auto;padding-right:2px;scrollbar-width:thin}
-  .prow{display:flex;align-items:center;gap:10px;min-height:44px;padding:5px 6px 5px 12px;border:1px solid var(--line);border-radius:12px;background:var(--soft);transition:border-color .15s,background .15s}
-  .prow:hover{border-color:var(--line-2);background:var(--surface)}
-  .prow.cur{border-color:var(--accent);background:var(--accent-soft)}
-  .prow .pidx{flex:none;min-width:30px;font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--muted);font-variant-numeric:tabular-nums}
-  .prow.cur .pidx{color:var(--accent)}
-  .prow .pt{flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;padding:6px 0}
-  .prow .pt:hover{text-decoration:underline;text-underline-offset:2px}
-  .prow .pcur{flex:none;font-style:normal;font-size:10.5px;font-weight:700;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:1px 7px;line-height:1.5}
-  .prow .pdur{flex:none;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
-  .prow .pdl{flex:none;display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 12px;border-radius:10px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
-  .prow .pdl:hover{background:var(--chip)}
-  .prow .pdl svg{width:14px;height:14px}
-  .prow .pdl[disabled]{opacity:.5;cursor:default}
-  /* 实况预览（灯箱内） */
+  .parts-h>span{font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+  .parts-h .grow{flex:1}
+  .pcs{display:flex;flex-direction:column;gap:8px}
+  .pcard{border:1px solid var(--line);border-radius:13px;background:var(--soft);transition:border-color .15s,background .15s}
+  .pcard.cur{border-color:var(--accent);background:var(--accent-soft)}
+  .pcard.sel{border-color:var(--line-2);background:var(--surface)}
+  .pcard-h{display:flex;align-items:center;gap:10px;min-height:46px;padding:5px 6px 5px 12px}
+  .pcard .pidx{flex:none;min-width:28px;font-size:12px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
+  .pcard.cur .pidx{color:var(--accent)}
+  .pcard .pt{flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:6px 0}
+  .pcard .pcur{flex:none;font-style:normal;font-size:10.5px;font-weight:700;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:1px 7px;line-height:1.5}
+  .pcard .pdur{flex:none;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums;min-width:36px;text-align:right}
+  .popt{flex:none;display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 9px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--muted);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+  .popt:hover{background:var(--chip);color:var(--ink)}
+  .popt i{font-style:normal;font-size:10px;transition:transform .15s}
+  .popt[aria-expanded="true"] i{transform:rotate(180deg)}
+  .pdl{flex:none;display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 12px;border-radius:10px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+  .pdl:hover{background:var(--chip)}
+  .pdl svg{width:14px;height:14px}
+  .pbody{border-top:1px dashed var(--line);padding:9px 12px 11px;display:flex;flex-direction:column;gap:8px}
+  .prow2{display:flex;align-items:flex-start;gap:9px}
+  .pk{flex:none;width:30px;font-size:11.5px;font-weight:650;color:var(--faint);padding-top:5px}
+  .pchips{display:flex;flex-wrap:wrap;gap:6px;min-height:26px}
+  .pchip{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:8px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink);font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+  .pchip:hover{border-color:var(--accent)}
+  .pchip.on{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
+  .pchip[disabled]{opacity:.5;cursor:default}
+  .pdim{font-size:12px;color:var(--faint);padding-top:5px}
+  .pdim.err{color:#d9534f}
+  /* 复选（分P 与图集共用） */
+  .pchk,.pall,.gchk{position:relative;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none}
+  .pchk input,.pall input,.gchk input{position:absolute;opacity:0;width:0;height:0}
+  .pchk .box,.pall .box,.gchk .box{width:18px;height:18px;border-radius:6px;border:1.5px solid var(--line-2);background:var(--surface);display:inline-flex;align-items:center;justify-content:center;transition:background .12s,border-color .12s;flex:none}
+  .pchk input:checked + .box,.pall input:checked + .box,.gchk input:checked + .box{background:var(--accent);border-color:var(--accent)}
+  .pchk input:checked + .box::after,.pall input:checked + .box::after,.gchk input:checked + .box::after{content:'';width:5px;height:9px;border:2px solid #fff;border-top:0;border-left:0;transform:rotate(45deg) translate(-1px,-1px)}
+  .pall input:indeterminate + .box{background:var(--accent);border-color:var(--accent)}
+  .pall input:indeterminate + .box::after{content:'';width:8px;height:2px;background:#fff;border-radius:1px}
+  /* 图集选择条 */
+  .selbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:2px 0 4px}
+  .seln{font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+  .selbar .btn{height:38px;padding:0 14px;font-size:13px;border-radius:12px}
+  .selbar .btn[disabled]{opacity:.45;cursor:default;box-shadow:none}
+  .thumb-chk{position:absolute;top:7px;right:7px;width:22px;height:22px;border-radius:50%;border:1.5px solid rgba(255,255,255,.92);background:rgba(0,0,0,.32);display:flex;align-items:center;justify-content:center;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);transition:background .12s,border-color .12s;z-index:2}
+  .thumb-chk::after{content:'';width:5px;height:9px;border:2px solid #fff;border-top:0;border-left:0;transform:rotate(45deg) translate(-1px,-1px);opacity:0}
+  .thumb-chk.on{background:var(--accent);border-color:var(--accent)}
+  .thumb-chk.on::after{opacity:1}
+  .thumb.unsel img{opacity:.42}
+  /* 实况预览（灯箱内）—— 按住查看，像 Apple 相册一样静帧与动态无缝淡入淡出 */
   .lb-media{position:relative;display:inline-flex;align-items:center;justify-content:center}
-  .lb-livebtn{position:absolute;left:12px;bottom:12px;z-index:2;border:0;cursor:pointer;font:inherit;font-size:12.5px;font-weight:650;color:#fff;background:rgba(18,18,22,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);padding:8px 13px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;transition:background .15s}
-  .lb-livebtn:hover{background:rgba(18,18,22,.84)}
-  .lb-livebtn svg{width:14px;height:14px}
+  .lb-livevid{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .18s ease;pointer-events:none}
+  .lb-media.playing .lb-livevid{opacity:1}
+  .lb-livebadge{position:absolute;top:12px;left:12px;display:inline-flex;align-items:center;gap:5px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;font-weight:700;letter-spacing:.08em;height:24px;padding:0 9px 0 7px;border-radius:999px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);pointer-events:none;z-index:2}
+  .lb-livebadge svg{width:13px;height:13px}
+  .lb-livehint{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.55);color:#fff;font-size:12px;font-weight:600;padding:6px 12px;border-radius:999px;transition:opacity .18s ease;pointer-events:none;white-space:nowrap;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);z-index:2}
+  .lb-media.playing .lb-livehint{opacity:0}
   .lb-dl.lb-ghost{background:rgba(255,255,255,.14);color:#fff;box-shadow:none;border:1px solid rgba(255,255,255,.24)}
   .lb-dl.lb-ghost:hover{background:rgba(255,255,255,.24)}
   .lb-dl[hidden]{display:none!important}
@@ -931,8 +966,9 @@
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
       <div class="logv"><div class="logv-h"><b>v1.28</b><span>2026-12-30</span></div><ul>
-        <li>B 站分P 与 YouTube 播放列表统一成「分P / 合集列表」：按 P1…Pn（YouTube 为 1…N）的顺序编号，显示每 P 的真实标题、时长与「当前」标记；每行可直接下载（B 站给直链，YouTube 按默认清晰度下载并显示进度），点标题即可单独解析这一 P。带 Cookie 的 B 站多 P 视频也能看到完整分P（以前只显示当前这一 P）</li>
-        <li>图集与实况：实况徽标换成 Apple 实况图标（三个同心圆）并修正竖直对齐；灯箱里可「播放实况」看动态视频并「下载实况」（.mp4 动轨）；图集数量多了不再出现 5+1 的孤行（按数量自动铺满列数），两张及以下尺寸封顶不再拉满整行；图集的封面与首图相同时去掉多余重复的「下载封面」按钮</li>
+        <li>B 站分P 与 YouTube 播放列表统一成「分P / 合集列表」：按 P1…Pn（YouTube 为 1…N）的顺序编号，显示真实标题、时长与「当前」标记，列表不压缩、全部铺开；每一 P 一张卡——可勾选、可直接下载，展开「选项」可选这一 P 的画质（1080P … 360P）或「仅音频 MP3 / M4A」，顶部「全选」后「下载所选（N）」按各自选项逐个下；分P 场景下旧的主卡清晰度 / 仅音频 / 「合集·分P」入口全部收起，只留这一份列表；带 Cookie 的 B 站多 P 视频也能看到完整分P</li>
+        <li>实况照片：徽标改用 Apple 实况图标（三同心圆）并对齐；灯箱里像 Apple 相册一样「按住查看实况」——静帧淡入动态、松手淡回，没有播放控件；底栏三个下载：下载JPG图片 / 下载MP4视频 / 下载LIVP实况（.livp 为 ZIP 包：主图 + 动轨 .mov）</li>
+        <li>多图图集：每张缩略图带勾选框，顶部「全选 · 已选 N / M 张」+「下载所选」+「打包所选 ZIP」；列数按数量铺满（不再 5+1 孤行），两张及以下单格封顶 300px；封面与首图相同时不再出现重复的「下载封面」</li>
       </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.27</b><span>2026-12-30</span></div><ul>
         <li>批量下载改版：解析结果改成逐条卡片（封面 / 标题 / 平台 / 时长），每行直接带清晰度下拉、类型分段（视频 / 仅音频；图集为逐张 / ZIP + 选图）和「下载」按钮；去掉勾选框、全选反选、统一清晰度那一行与底部固定条；「批量设置」浮层统一改清晰度 / 类型 / 范围；「全部下载」一键入队；下载队列改为细进度条样式</li>
@@ -1378,6 +1414,7 @@
     <span class="lb-count" id="lbCount"></span>
     <button class="lb-dl" id="lbDl" type="button"></button>
     <button class="lb-dl lb-ghost" id="lbDlLive" type="button" hidden></button>
+    <button class="lb-dl lb-ghost" id="lbDlLivp" type="button" hidden></button>
   </div>
 </div>
 
@@ -1470,21 +1507,22 @@
           ${d.desc && d.desc !== d.title ? `<p class="desc">${esc(d.desc)}</p>` : ''}
           ${d.cookie_tip ? ckTipBlock(d.cookie_tip) : ''}
           ${d.yt ? ((d.yt.items && d.yt.items.length > 1) ? (d.parts ? '' : multiBlock(d)) : ytBlock(d)) : ''}
-          ${!d.yt && d.qualities && d.qualities.length > 1 ? qualBlock(d) : ''}
-          ${!d.yt ? audioBlock('下载源视频后在本机抽出音轨') : ''}
+          ${!d.yt && !d.parts && d.qualities && d.qualities.length > 1 ? qualBlock(d) : ''}
+          ${!d.yt && !d.parts ? audioBlock('下载源视频后在本机抽出音轨') : ''}
           <div class="actions">
             ${d.yt
-              ? ((d.yt.items && d.yt.items.length > 1) ? ''
+              ? ((d.parts || (d.yt.items && d.yt.items.length > 1)) ? ''
               : (d.yt.xgif
                   ? `<button class="btn btn-main" id="gifGo" type="button">${svg.gif} <span id="gifGoTxt">生成 GIF 图</span></button>`
                   : `<button class="btn btn-main" id="ytGo" type="button">${svg.dl} <span id="ytGoTxt">下载 ${esc(d.yt.formats[d.yt.default].label)}</span></button>`
                     + (d.yt.gif ? `<button class="btn btn-sub" id="gifGo" type="button">${svg.gif} <span id="gifGoTxt">生成 GIF</span></button>` : '')
                     + `<button class="btn btn-sub" id="audioGo" type="button">${svg.music} <span id="audioGoTxt">提取音频 MP3</span></button>`))
+              : (d.parts ? ''
               : `<button class="btn btn-main" id="dlMain" data-dl="${esc((d.qualities && d.qualities.length > 1 ? d.qualities[0] : v).download)}">${svg.dl} <span id="dlMainTxt">${d.qualities && d.qualities.length > 1 ? '下载 ' + esc(d.qualities[0].label) : '下载无水印视频'}</span></button>`
-                + `<button class="btn btn-sub" id="audioGo" type="button">${svg.music} <span id="audioGoTxt">提取音频 MP3</span></button>`}
+                + `<button class="btn btn-sub" id="audioGo" type="button">${svg.music} <span id="audioGoTxt">提取音频 MP3</span></button>`)}
             ${d.cover_dl ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
             ${d.music ? `<button class="btn btn-sub" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
-            ${(copyTarget || canList) ? `<span class="morewrap">
+            ${(!d.parts && (copyTarget || canList)) ? `<span class="morewrap">
               <button class="btn btn-sub more-btn" id="moreBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="更多操作" aria-label="更多操作">⋯</button>
               <div class="moremenu" id="moreMenu" role="menu" hidden>
                 ${copyTarget ? `<button class="more-item" type="button" role="menuitem" data-copy-dl="${esc(copyTarget)}">复制代理直链</button>` : ''}
@@ -1492,7 +1530,7 @@
               </div>
             </span>` : ''}
           </div>
-          ${!d.yt ? `<div class="qmeta sizesum" id="sizeSum"></div>` : ''}
+          ${!d.yt && !d.parts ? `<div class="qmeta sizesum" id="sizeSum"></div>` : ''}
           ${d.parts ? partsBlock(d) : (d.videos.length > 1 ? `<div class="sec-label">更多视频</div><div class="actions">` + d.videos.slice(1).map(vv => `<button class="btn btn-sub" data-dl="${esc(vv.download)}">${svg.dl} ${esc(vv.label)}</button>`).join('') + `</div>` : '')}
         </div>
       </div>`;
@@ -1508,17 +1546,26 @@
           </div>
           ${d.desc && d.desc !== d.title ? `<p class="desc">${esc(d.desc)}</p>` : ''}
           ${d.cookie_tip ? ckTipBlock(d.cookie_tip) : ''}
-          <div class="actions">
-            <button class="btn btn-main" id="dlAll">${svg.dl} 下载全部 ${d.images.length} 张</button>
-            <button class="btn btn-sub" id="zipAll" type="button">打包下载 ZIP</button>
-            ${d.cover_dl && !d.cover_same ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
-            ${d.music ? `<button class="btn btn-sub" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
-          </div>
+          ${d.images.length > 1
+            ? `<div class="selbar" id="selBar">
+                 <label class="gchk"><input type="checkbox" id="imgAll" checked><span class="box"></span><span>全选</span></label>
+                 <span class="seln">已选 <b id="imgSelN">${d.images.length}</b> / ${d.images.length} 张</span>
+                 <button class="btn btn-main" id="dlSel" type="button">${svg.dl} 下载所选</button>
+                 <button class="btn btn-sub" id="zipSel" type="button">打包所选 ZIP</button>
+                 ${d.cover_dl && !d.cover_same ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
+                 ${d.music ? `<button class="btn btn-sub" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
+               </div>`
+            : `<div class="actions">
+                 <button class="btn btn-main" data-dl="${esc(d.images[0].download)}">${svg.dl} 下载这张</button>
+                 ${d.cover_dl && !d.cover_same ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
+                 ${d.music ? `<button class="btn btn-sub" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
+               </div>`}
           <div class="thumbs${d.images.length <= 2 ? ' cap' : ''}" style="--cols:${thumbCols(d.images.length)}">
             ${d.images.map((im, i) => `
               <button class="thumb" type="button" data-img="${i}" aria-label="预览图 ${i+1}">
                 <img loading="lazy" src="${esc(im.src)}" alt="图 ${i+1}">
                 ${im.gif ? `<span class="live">GIF</span>` : (im.live ? `<span class="live">${svg.live} 实况</span>` : '')}
+                ${d.images.length > 1 ? `<span class="thumb-chk on" data-chk="${i}" role="checkbox" aria-checked="true" aria-label="选择图 ${i + 1}"></span>` : ''}
                 <span class="dl">${svg.img} ${im.live ? '点击预览实况' : '点击预览'}</span>
               </button>`).join('')}
           </div>
@@ -1533,17 +1580,39 @@
 
     resultEl.querySelectorAll('[data-dl]').forEach(b => b.addEventListener('click', () => trigger(b.dataset.dl)));
     resultEl.querySelectorAll('[data-ck-tip]').forEach(b => b.addEventListener('click', () => openAbout('cookie', b.dataset.ckTip)));
-    const zb = resultEl.querySelector('#zipAll');
-    if (zb) zb.addEventListener('click', async () => {
-      const old = zb.textContent; zb.disabled = true; zb.textContent = '打包中…';
-      try {
-        const r = await (await fetch('/api/gallery/zip', {method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({urls: (d.images || []).map(x => x.src), name: (d.title || '清影图集') + ' 图集', platform: d.platform || ''})})).json();
-        if (r.ok) { trigger(r.download); zb.textContent = `已打包 ${r.count} 张，开始下载`; }
-        else { zb.textContent = r.error || '打包失败'; }
-      } catch (e) { zb.textContent = '打包失败'; }
-      setTimeout(() => { zb.textContent = old; zb.disabled = false; }, 2000);
-    });
+    /* v1.28：图集选择条 —— 全选 / 单张勾选 / 下载所选 / 打包所选 ZIP */
+    if (d.kind === 'images' && d.images && d.images.length > 1) {
+      d._imsel = new Set(d.images.map((_, i) => i));
+    }
+    const selbar = resultEl.querySelector('#selBar');
+    if (selbar) {
+      const all = selbar.querySelector('#imgAll');
+      if (all) all.addEventListener('change', () => {
+        if (all.checked) d.images.forEach((_, i) => d._imsel.add(i)); else d._imsel.clear();
+        imgSelSync(d);
+      });
+      const dlSel = selbar.querySelector('#dlSel');
+      if (dlSel) dlSel.addEventListener('click', () => {
+        const idxs = [...d._imsel].sort((a, b) => a - b);
+        let k = 0;
+        idxs.forEach(i => { const im = d.images[i]; if (im) setTimeout(() => trigger(im.download), k++ * 380); });
+        idxs.forEach(i => { const im = d.images[i]; if (im && im.live) setTimeout(() => trigger(im.live), k++ * 380); });
+      });
+      const zs = selbar.querySelector('#zipSel');
+      if (zs) zs.addEventListener('click', async () => {
+        const idxs = [...d._imsel].sort((a, b) => a - b);
+        if (!idxs.length) return;
+        const old = zs.textContent; zs.disabled = true; zs.textContent = '打包中…';
+        try {
+          const r = await (await fetch('/api/gallery/zip', {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({urls: idxs.map(i => d.images[i].src), name: (d.title || '清影图集') + ' 图集', platform: d.platform || ''})})).json();
+          if (r.ok) { trigger(r.download); zs.textContent = `已打包 ${r.count} 张，开始下载`; }
+          else { zs.textContent = r.error || '打包失败'; }
+        } catch (e) { zs.textContent = '打包失败'; }
+        setTimeout(() => { zs.textContent = old; zs.disabled = false; imgSelSync(d); }, 2000);
+      });
+    }
+    imgSelSync(d);
     const lb = resultEl.querySelector('#listBtn');
     if (lb) lb.addEventListener('click', () => { closeMoreMenus(); listOpen(((input && input.value) || '').trim()); });
     const moreBtn = resultEl.querySelector('#moreBtn'), moreMenu = resultEl.querySelector('#moreMenu');
@@ -1555,11 +1624,6 @@
         if (willOpen) { moreMenu.hidden = false; moreBtn.setAttribute('aria-expanded', 'true'); }
       });
     }
-    const dlAll = $('#dlAll');
-    if (dlAll) dlAll.addEventListener('click', () => {
-      d.images.forEach((im, i) => setTimeout(() => trigger(im.download), i * 380));
-      d.images.filter(im => im.live).forEach((im, i) => setTimeout(() => trigger(im.live), (d.images.length + i) * 380));
-    });
 
     // 预览入口：点封面看视频，点缩略图看大图
     const pv = resultEl.querySelector('[data-pv]');
@@ -1568,7 +1632,18 @@
       pv.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openVideo(d.videos[0], d); } });
     }
     resultEl.querySelectorAll('[data-img]').forEach(el => {
-      el.addEventListener('click', () => openImages(d.images, Number(el.dataset.img)));
+      el.addEventListener('click', e => {
+        const chk = e.target.closest('[data-chk]');
+        if (chk) {
+          e.preventDefault(); e.stopPropagation();
+          const i = +chk.dataset.chk;
+          if (!d._imsel) d._imsel = new Set();
+          if (d._imsel.has(i)) d._imsel.delete(i); else d._imsel.add(i);
+          imgSelSync(d);
+          return;
+        }
+        openImages(d.images, Number(el.dataset.img), '', d.title || '');
+      });
     });
     const coverBtn = resultEl.querySelector('[data-cover-preview]');
     if (coverBtn) {
@@ -1583,9 +1658,9 @@
       });
     }
     if (d.parts) wireParts(d);
-    if (d.yt) { (d.yt.items && d.yt.items.length > 1) ? (d.parts ? null : wireMulti(d)) : wireYt(d); }
-    if (!d.yt && d.qualities && d.qualities.length > 1) wireQual(d);
-    if (!d.yt) wireAudioN(d);
+    if (d.yt) { (d.yt.items && d.yt.items.length > 1) ? (d.parts ? null : wireMulti(d)) : (d.parts ? null : wireYt(d)); }
+    if (!d.yt && !d.parts && d.qualities && d.qualities.length > 1) wireQual(d);
+    if (!d.yt && !d.parts) wireAudioN(d);
     if (!d.yt) updateSizeSum(d, 0);
   }
 
@@ -1759,7 +1834,8 @@
     flash('已打开文件夹，可直接拖拽分享');
   }
 
-  /* v1.28：分P / 合集列表（B 站分P 与 YouTube 播放列表共用一套；严格按 P1..Pn / 1..N 的顺序） */
+    /* v1.28：分P / 合集列表（B 站分P 与 YouTube 播放列表共用一套）—— 每 P 一张卡：
+     勾选 / 单独下载 / 展开选画质 / 仅音频 MP3·M4A / 「下载所选（N）」；列表不压缩，全部铺开。 */
   function thumbCols(n){
     if (!n || n < 1) return 1;
     if (n <= 5) return n;
@@ -1770,75 +1846,251 @@
     return best;
   }
 
+  function imgSelSync(d){
+    const n = (d.images || []).length;
+    const sel = d._imsel || new Set();
+    const bar = resultEl.querySelector('#selBar');
+    if (bar) {
+      const nEl = bar.querySelector('#imgSelN'); if (nEl) nEl.textContent = sel.size;
+      const all = bar.querySelector('#imgAll');
+      if (all) { all.checked = sel.size === n && n > 0; all.indeterminate = sel.size > 0 && sel.size < n; }
+      const dl = bar.querySelector('#dlSel'); if (dl) dl.disabled = sel.size === 0;
+      const zs = bar.querySelector('#zipSel'); if (zs) zs.disabled = sel.size === 0;
+    }
+    resultEl.querySelectorAll('[data-chk]').forEach(c => {
+      const i = +c.dataset.chk;
+      const on = sel.has(i);
+      c.classList.toggle('on', on);
+      c.setAttribute('aria-checked', on ? 'true' : 'false');
+      const th = c.closest('.thumb'); if (th) th.classList.toggle('unsel', !on);
+    });
+  }
+
+  async function jpost(url, body){
+    const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+    return r.json();
+  }
+
+  function pollYtTask(tid, onP){
+    return new Promise((resolve, reject) => {
+      const tick = async () => {
+        try {
+          const t = await (await fetch('/api/yt/task/' + tid)).json();
+          if (t.state === 'done') return resolve(t);
+          if (t.state === 'error') return reject(new Error(t.error || '下载失败'));
+          if (onP) onP(t);
+          setTimeout(tick, 430);
+        } catch (e) { reject(e); }
+      };
+      tick();
+    });
+  }
+
   function partsBlock(d){
     const P = d.parts || [];
     if (!P.length) return '';
     const isBili = d.parts_kind === 'bili';
     const curIdx = P.findIndex(x => x.current);
-    return `<div class="parts">
-      <div class="parts-h"><b>${isBili ? '分P 列表' : '合集列表'}</b><span>共 ${P.length} ${isBili ? 'P' : '条'}${curIdx >= 0 ? ' · 当前第 ' + (curIdx + 1) + (isBili ? ' P' : ' 条') : ''}</span></div>
-      <div class="parts-l">
-        ${P.map((p, i) => `<div class="prow${p.current ? ' cur' : ''}">
-          <span class="pidx">${esc(p.label || (i + 1))}</span>
-          <span class="pt" role="button" tabindex="0" data-pparse="${i}" title="点击解析这一${isBili ? ' P' : '条'}">${esc(p.title || ((isBili ? 'P' : '第 ') + (i + 1)))}</span>
-          ${p.current ? '<em class="pcur">当前</em>' : ''}
-          ${p.duration ? `<span class="pdur">${fmtDur(p.duration)}</span>` : ''}
-          ${p.download
-            ? `<button class="pdl" type="button" data-pdl="${i}">${svg.dl} 下载</button>`
-            : (p.yt_item != null
-                ? `<button class="pdl" type="button" data-ytdl="${i}">${svg.dl} 下载${p.hint ? ' ' + esc(p.hint) : ''}</button>`
-                : `<button class="pdl" type="button" data-pparse="${i}">解析</button>`)}
+    return `<div class="parts" id="partsBox" data-kind="${isBili ? 'bili' : 'yt'}">
+      <div class="parts-h">
+        <b>${isBili ? '分P 列表' : '合集列表'}</b>
+        <span>共 ${P.length} ${isBili ? 'P' : '条'}${curIdx >= 0 ? ' · 当前第 ' + (curIdx + 1) + (isBili ? ' P' : ' 条') : ''}</span>
+        <span class="grow"></span>
+        <label class="pall"><input type="checkbox" id="pAll"><span class="box"></span>全选</label>
+        <button class="btn btn-main pdlsel" id="pDlSel" type="button">${svg.dl} <span id="pDlSelTxt">下载所选</span></button>
+      </div>
+      <div class="pcs">
+        ${P.map((p, i) => `<div class="pcard${p.current ? ' cur' : ''}" data-pc="${i}">
+          <div class="pcard-h">
+            <label class="pchk"><input type="checkbox" data-psel="${i}"><span class="box"></span></label>
+            <span class="pidx">${esc(p.label || (i + 1))}</span>
+            <span class="pt" title="${esc(p.title || '')}">${esc(p.title || ((isBili ? 'P' : '第 ') + (i + 1)))}</span>
+            ${p.current ? '<em class="pcur">当前</em>' : ''}
+            <span class="pdur">${p.duration ? fmtDur(p.duration) : ''}</span>
+            <button class="popt" type="button" data-popt="${i}" aria-expanded="false" title="展开选画质 / 音频">选项 <i>▾</i></button>
+            <button class="pdl" type="button" data-pdl="${i}">${svg.dl} 下载</button>
+          </div>
+          <div class="pbody" hidden>
+            <div class="prow2"><span class="pk">画质</span><div class="pchips" data-pq="${i}"><span class="pdim">点「选项」后加载这一 P 的清晰度…</span></div></div>
+            <div class="prow2"><span class="pk">音频</span><div class="pchips">
+              <button class="pchip" type="button" data-paudio="${i}:mp3">仅音频 MP3</button>
+              <button class="pchip" type="button" data-paudio="${i}:m4a">仅音频 M4A</button>
+            </div></div>
+          </div>
         </div>`).join('')}
       </div>
     </div>`;
   }
 
-  function wireParts(d){
-    const P = d.parts || [];
-    resultEl.querySelectorAll('[data-pdl]').forEach(b => {
-      const p = P[+b.dataset.pdl];
-      if (p && p.download) b.addEventListener('click', () => trigger(p.download));
-    });
-    resultEl.querySelectorAll('[data-pparse]').forEach(b => {
-      const go = () => {
-        const p = P[+b.dataset.pparse];
-        if (!p || !p.url) return;
-        if (input) input.value = p.url;
-        if (typeof parse === 'function') parse(p.url);
-      };
-      b.addEventListener('click', go);
-      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
-    });
-    resultEl.querySelectorAll('[data-ytdl]').forEach(b => b.addEventListener('click', () => ytPartDownload(d, +b.dataset.ytdl, b)));
+  function pState(d, i){
+    d._pst = d._pst || {};
+    if (d._pst[i]) return d._pst[i];
+    const p = d.parts[i] || {};
+    const st = {sid: '', formats: [], sel: 0, loaded: false, loading: false, err: '', item: null};
+    if (p.yt_item != null && d.yt && d.yt.items && d.yt.items[p.yt_item]) {
+      const it = d.yt.items[p.yt_item] || {};
+      st.sid = d.yt.sid || ''; st.item = p.yt_item;
+      st.formats = (it.formats && it.formats.length) ? it.formats : [{label: p.hint || '默认档'}];
+      st.sel = (it.formats && it.formats.length) ? (it.default || 0) : (p.fmt || 0);
+      st.loaded = true;
+    }
+    d._pst[i] = st;
+    return st;
   }
 
-  async function ytPartDownload(d, idx, btn){
-    const p = (d.parts || [])[idx];
-    if (!p || p.yt_item == null) return;
-    if (btn.dataset.done === '1') { if (btn.dataset.file) trigger(btn.dataset.file); return; }
-    if (btn.dataset.busy === '1') return;
+  function pChipHtml(d, i){
+    const st = pState(d, i);
+    if (st.loading) return '<span class="pdim">正在拿这一 P 的清晰度…</span>';
+    if (!st.formats.length) return `<span class="pdim err">${esc(st.err || '这一 P 没有可选清晰度')}</span>`;
+    return st.formats.map((f, k) => {
+      const sz = f.size_text || (f.size ? fmtSize(f.size) : '');
+      return `<button class="pchip${k === st.sel ? ' on' : ''}" type="button" data-pqs="${i}:${k}">${esc(f.label)}${sz ? ' · ' + esc(sz) : ''}</button>`;
+    }).join('');
+  }
+
+  function pPaint(d, i){
+    const box = resultEl.querySelector('#partsBox');
+    if (!box) return;
+    const q = box.querySelector(`[data-pq="${i}"]`);
+    if (q) q.innerHTML = pChipHtml(d, i);
+  }
+
+  async function pLoadFmt(d, i){
+    const st = pState(d, i);
+    if (st.loaded) return true;
+    if (st.loading) { await st.promise; return st.loaded; }
+    st.loading = true; st.err = '';
+    pPaint(d, i);
+    st.promise = (async () => {
+      try {
+        const j = await jpost('/api/bili/part', {url: (d.parts[i] || {}).url || ''});
+        if (j.ok && j.formats && j.formats.length) {
+          st.sid = j.sid || ''; st.formats = j.formats; st.sel = j.default || 0; st.loaded = true;
+        } else { st.err = j.error || '这一 P 拿不到清晰度（可能被限制）'; }
+      } catch (e) { st.err = '拿不到这一 P 的清晰度'; }
+      st.loading = false;
+    })();
+    await st.promise;
+    pPaint(d, i);
+    return st.loaded;
+  }
+
+  async function pRun(d, i, btn, opts, mode){
+    // mode: 'video' | 'audio'
     const orig = btn.innerHTML;
-    btn.dataset.busy = '1'; btn.textContent = '准备中…';
-    const reset = () => { btn.dataset.busy = ''; btn.innerHTML = orig; };
+    btn.dataset.busy = '1';
+    const idle = () => { btn.dataset.busy = ''; btn.innerHTML = orig; btn.title = ''; };
     try {
-      const j = await (await fetch('/api/yt/start', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({sid: d.yt.sid, item: p.yt_item, index: Number(p.fmt || 0)})})).json();
-      if (!j.ok) { btn.textContent = j.error || '启动失败'; btn.dataset.busy = ''; setTimeout(reset, 2000); return; }
-      const tid = j.taskId;
-      const tick = async () => {
-        try {
-          const t = await (await fetch('/api/yt/task/' + tid)).json();
-          if (t.state === 'done') { btn.dataset.done = '1'; btn.dataset.file = (t.file && t.file.download) || ''; btn.dataset.busy = ''; btn.textContent = '再次保存'; if (t.file && t.file.download) trigger(t.file.download); return; }
-          if (t.state === 'error') { btn.dataset.busy = ''; btn.textContent = '重试'; setTimeout(reset, 1600); return; }
-          btn.textContent = t.percent ? Math.round(t.percent) + '%' : '下载中…';
-          setTimeout(tick, 450);
-        } catch (e) { reset(); }
-      };
-      tick();
-    } catch (e) { reset(); }
+      const st = pState(d, i);
+      if (!st.loaded) { btn.textContent = '准备中…'; const ok = await pLoadFmt(d, i); if (!ok) throw new Error(st.err || '拿不到清晰度'); }
+      btn.textContent = '准备中…';
+      const body = Object.assign({sid: st.sid, index: st.sel || 0}, st.item != null ? {item: st.item} : {}, opts || {});
+      const j = await jpost('/api/yt/start', body);
+      if (!j.ok) throw new Error(j.error || '启动失败');
+      const t = await pollYtTask(j.taskId, tt => { btn.textContent = tt.percent ? Math.round(tt.percent) + '%' : '下载中…'; });
+      const file = t.file && t.file.download;
+      if (mode === 'video') { btn.dataset.done = '1'; btn.dataset.file = file || ''; btn.textContent = '再次保存'; btn.dataset.busy = ''; }
+      else { btn.textContent = '已保存'; setTimeout(idle, 1800); }
+      if (file) trigger(file);
+    } catch (e) {
+      btn.textContent = '重试'; btn.title = e.message || '失败'; setTimeout(idle, 1600);
+    }
   }
 
-  function multiBlock(d){
+  function wireParts(d){
+    const box = resultEl.querySelector('#partsBox');
+    if (!box) return;
+    const P = d.parts || [];
+    d._psel = d._psel || new Set();
+    const selSync = () => {
+      const all = box.querySelector('#pAll');
+      const n = P.length;
+      if (all) { all.checked = d._psel.size === n && n > 0; all.indeterminate = d._psel.size > 0 && d._psel.size < n; }
+      const t = box.querySelector('#pDlSelTxt');
+      if (t) t.textContent = d._psel.size ? '下载所选（' + d._psel.size + '）' : '下载所选';
+      const b = box.querySelector('#pDlSel');
+      if (b) b.disabled = d._psel.size === 0 || b.dataset.busy === '1';
+      box.querySelectorAll('[data-psel]').forEach(c => {
+        const i = +c.dataset.psel;
+        c.checked = d._psel.has(i);
+        const card = c.closest('.pcard');
+        if (card) card.classList.toggle('sel', c.checked && !card.classList.contains('cur'));
+      });
+    };
+    selSync();
+
+    box.addEventListener('change', e => {
+      const t = e.target;
+      if (t && t.id === 'pAll') {
+        if (t.checked) P.forEach((_, i) => d._psel.add(i)); else d._psel.clear();
+        box.querySelectorAll('[data-psel]').forEach(c => { c.checked = t.checked; });
+        selSync();
+      } else if (t && t.dataset && t.dataset.psel != null) {
+        const i = +t.dataset.psel;
+        if (t.checked) d._psel.add(i); else d._psel.delete(i);
+        selSync();
+      }
+    });
+
+    box.addEventListener('click', async e => {
+      const opt = e.target.closest('[data-popt]');
+      if (opt) {
+        const i = +opt.dataset.popt;
+        const card = opt.closest('.pcard');
+        const body = card.querySelector('.pbody');
+        const open = body.hidden;
+        body.hidden = !open;
+        opt.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) pLoadFmt(d, i).then(() => pPaint(d, i));
+        return;
+      }
+      const q = e.target.closest('[data-pqs]');
+      if (q) {
+        const bits = q.dataset.pqs.split(':');
+        const i = +bits[0], k = +bits[1];
+        const st = pState(d, i);
+        st.sel = k; pPaint(d, i);
+        return;
+      }
+      const au = e.target.closest('[data-paudio]');
+      if (au) {
+        const bits = au.dataset.paudio.split(':');
+        const i = +bits[0], codec = bits[1];
+        if (au.dataset.busy === '1') return;
+        await pRun(d, i, au, {mode: 'audio', codec: codec}, 'audio');
+        return;
+      }
+      const dl = e.target.closest('[data-pdl]');
+      if (dl) {
+        const i = +dl.dataset.pdl;
+        if (dl.dataset.busy === '1') return;
+        if (dl.dataset.done === '1') { if (dl.dataset.file) trigger(dl.dataset.file); return; }
+        await pRun(d, i, dl, null, 'video');
+        return;
+      }
+      const sel = e.target.closest('#pDlSel');
+      if (sel) {
+        if (sel.dataset.busy === '1' || !d._psel.size) return;
+        sel.dataset.busy = '1'; selSync();
+        const idxs = [...d._psel].sort((a, b) => a - b);
+        const txt = box.querySelector('#pDlSelTxt');
+        try {
+          for (let n = 0; n < idxs.length; n++) {
+            const i = idxs[n];
+            const btn = box.querySelector(`[data-pdl="${i}"]`);
+            if (!btn) continue;
+            if (txt) txt.textContent = '下载所选 ' + (n + 1) + '/' + idxs.length + '…';
+            delete btn.dataset.done;
+            await pRun(d, i, btn, null, 'video');
+          }
+        } finally {
+          sel.dataset.busy = ''; selSync();
+        }
+      }
+    });
+  }
+
+function multiBlock(d){
     const items = d.yt.items;
     return `<div class="mlist">` + items.map((it, i) => {
       const gifRow = it.gif ? `
@@ -2209,7 +2461,7 @@
 
   /* ---- 预览层（视频 / 图片，点蒙层或 Esc 关闭） ---- */
   const lb = $('#lightbox'), lbStage = $('#lbStage'), lbCount = $('#lbCount'),
-        lbPrev = $('#lbPrev'), lbNext = $('#lbNext'), lbDl = $('#lbDl'), lbDlLive = $('#lbDlLive');
+        lbPrev = $('#lbPrev'), lbNext = $('#lbNext'), lbDl = $('#lbDl'), lbDlLive = $('#lbDlLive'), lbDlLivp = $('#lbDlLivp');
   let viewer = {type: null, images: [], index: 0, dlLabel: '', sizes: null, sizeIdx: 0, onSize: null};
 
   function setScrollLock(on){ document.documentElement.style.overflow = on ? 'hidden' : ''; }
@@ -2243,6 +2495,7 @@
       lbDl.innerHTML = `${svg.dl} 下载视频`;
       lbDl.onclick = downloadFlow;
       if (lbDlLive) lbDlLive.hidden = true;
+      if (lbDlLivp) lbDlLivp.hidden = true;
       lb.classList.add('show');
       setScrollLock(true);
     };
@@ -2255,6 +2508,8 @@
     lb.classList.remove('multi');
     lbDl.innerHTML = `${svg.dl} 下载视频`;
     lbDl.onclick = downloadFlow;
+    if (lbDlLive) lbDlLive.hidden = true;
+    if (lbDlLivp) lbDlLivp.hidden = true;
     lb.classList.add('show');
     setScrollLock(true);
     const vid = lbStage.querySelector('video');
@@ -2269,19 +2524,24 @@
     const im = images[index];
     if (!im) return;
     const isLive = !!im.live;
-    lbStage.innerHTML = `<div class="lb-media">
+    lbStage.innerHTML = `<div class="lb-media${isLive ? ' islive' : ''}" id="lbMedia">
         <img src="${esc(im.src)}" alt="图 ${index+1}">
-        ${isLive ? `<button class="lb-livebtn" type="button" id="lbLiveBtn" title="播放实况动态">${svg.live} 播放实况</button>` : ''}
+        ${isLive ? `<video class="lb-livevid" src="${esc(im.live)}" muted playsinline preload="auto"></video>
+          <span class="lb-livebadge">${svg.live} LIVE</span>
+          <span class="lb-livehint">按住查看实况</span>` : ''}
       </div>`;
     lbCount.textContent = `${index+1} / ${images.length}`;
-    lbDl.innerHTML = `${svg.dl} ${viewer.dlLabel || '下载这张'}`;
-    lbDl.onclick = () => trigger(im.download);
-    if (lbDlLive) {
-      if (isLive) { lbDlLive.hidden = false; lbDlLive.innerHTML = `${svg.dl} 下载实况`; lbDlLive.onclick = () => trigger(im.live); }
-      else { lbDlLive.hidden = true; lbDlLive.onclick = null; }
+    if (isLive) {
+      lbDl.innerHTML = `${svg.dl} 下载JPG图片`;
+      if (lbDlLive) { lbDlLive.hidden = false; lbDlLive.innerHTML = `${svg.dl} 下载MP4视频`; lbDlLive.onclick = () => trigger(im.live); }
+      if (lbDlLivp) { lbDlLivp.hidden = false; lbDlLivp.innerHTML = `${svg.dl} 下载LIVP实况`; lbDlLivp.onclick = () => { const u = livpUrl(im, index); if (u) trigger(u); }; }
+      bindLiveHold();
+    } else {
+      lbDl.innerHTML = `${svg.dl} ${viewer.dlLabel || '下载这张'}`;
+      if (lbDlLive) { lbDlLive.hidden = true; lbDlLive.onclick = null; }
+      if (lbDlLivp) { lbDlLivp.hidden = true; lbDlLivp.onclick = null; }
     }
-    const liveBtn = $('#lbLiveBtn');
-    if (liveBtn) liveBtn.addEventListener('click', e => { e.stopPropagation(); playLive(im); });
+    lbDl.onclick = () => trigger(im.download);
     lb.classList.toggle('multi', images.length > 1);
     const szEl = $('#lbSizes');
     if (viewer.sizes && viewer.sizes.length > 1) {
@@ -2294,17 +2554,36 @@
     }
   }
 
-  /* v1.28：实况照片预览——在灯箱里直接播放动态视频，可切回照片 */
-  function playLive(im){
-    if (!im || !im.live) return;
-    lbStage.innerHTML = `<div class="lb-media">
-        <video src="${esc(im.live)}" autoplay loop muted playsinline controls></video>
-        <button class="lb-livebtn" type="button" id="lbLiveBack">${svg.img} 回到照片</button>
-      </div>`;
-    const back = $('#lbLiveBack');
-    if (back) back.addEventListener('click', e => { e.stopPropagation(); renderImage(); });
-    const v = lbStage.querySelector('video');
-    if (v) v.play().catch(() => {});
+  /* v1.28：实况预览就像 Apple 相册 —— 按住图片，静帧淡入到动态、松手淡回静帧，没有播放控件 */
+  function bindLiveHold(){
+    const m = $('#lbMedia');
+    if (!m) return;
+    const vid = m.querySelector('video');
+    if (!vid) return;
+    const start = e => {
+      if (e && e.cancelable) e.preventDefault();
+      m.classList.add('playing');
+      try { vid.currentTime = 0; const p = vid.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+    };
+    const stop = () => {
+      if (!m.classList.contains('playing')) return;
+      m.classList.remove('playing');
+      try { vid.pause(); } catch (_) {}
+    };
+    m.addEventListener('pointerdown', start);
+    m.addEventListener('pointerup', stop);
+    m.addEventListener('pointerleave', stop);
+    m.addEventListener('pointercancel', stop);
+    m.addEventListener('contextmenu', e => e.preventDefault());
+    m.tabIndex = 0;
+    m.addEventListener('keydown', e => { if (e.key === ' ' && !e.repeat) { e.preventDefault(); start(e); } });
+    m.addEventListener('keyup', e => { if (e.key === ' ') { e.preventDefault(); stop(); } });
+  }
+
+  function livpUrl(im, index){
+    if (!im || !im.raw || !im.live_raw) return '';
+    const q = new URLSearchParams({img: im.raw, live: im.live_raw, name: viewer.name || '清影实况', i: String(index + 1)});
+    return '/api/live/livp?' + q.toString();
   }
 
   function setCoverSize(i) {
@@ -2325,8 +2604,8 @@
     setScrollLock(true);
   }
 
-  function openImages(images, index, dlLabel){
-    viewer = {type:'image', images, index, dlLabel: dlLabel || ''};
+  function openImages(images, index, dlLabel, name){
+    viewer = {type:'image', images, index, dlLabel: dlLabel || '', name: name || ''};
     renderImage();
     lb.classList.add('show');
     setScrollLock(true);

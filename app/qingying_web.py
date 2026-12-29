@@ -1560,6 +1560,7 @@ def api_parse():
             "gif": ext == ".gif",
             "download": proxied(img) + "&name=" + urllib.parse.quote(f"{base}-{i}{ext}"),
             "live": (proxied(live) + "&name=" + urllib.parse.quote(f"{base}-{i}-live.mp4")) if live else "",
+            "live_raw": live or "",
         })
 
     cover_raw = dd.get("cover_url") or (images[0]["raw"] if images else "")
@@ -1778,6 +1779,61 @@ def gallery_zip():
                "at": int(time.time()), "kind": "zip"})
     return jsonify(ok=True, count=okn, size=size, file=fname,
                    download="/api/local?" + urllib.parse.urlencode({"f": fname, "name": dl_name}))
+
+
+@app.post("/api/bili/part")
+def bili_part():
+    """v1.28：分P 里单独拿某一 P 的清晰度（yt-dlp 按 ?p=N 解析），返回 sid + formats，供 /api/yt/start 下载。"""
+    body = request.get_json(silent=True) or {}
+    url = (body.get("url") or "").strip()
+    if not _is_bili(url):
+        return jsonify(ok=False, error="不是 B 站链接"), 400
+    try:
+        r = yt_parse(url)
+    except Exception as e:
+        return jsonify(ok=False, error="解析失败：%s" % str(e)[:60]), 500
+    if not r.get("ok"):
+        return jsonify(ok=False, error=r.get("error") or "这一 P 解析失败"), 502
+    y = r.get("yt") or {}
+    fmts = [{k: f.get(k) for k in ("label", "codec", "size", "size_text", "spec", "note", "height")}
+            for f in (y.get("formats") or [])]
+    return jsonify(ok=True, sid=y.get("sid") or "", formats=fmts,
+                   default=int(y.get("default") or 0),
+                   title=r.get("title") or "", duration=y.get("duration") or 0)
+
+
+@app.get("/api/live/livp")
+def live_livp():
+    """v1.28：把实况照片打成 .livp（ZIP：主图 + 动轨 .mov），给 iPhone「文件」/ 相册识别用。"""
+    import io
+    import zipfile
+    img = (request.args.get("img") or "").strip()
+    live = (request.args.get("live") or "").strip()
+    name = safe_name(request.args.get("name") or "清影实况", "实况")
+    idx = re.sub(r"[^0-9A-Za-z_-]", "", (request.args.get("i") or ""))[:6]
+    if not (img.startswith("http") and live.startswith("http")):
+        return jsonify(ok=False, error="缺少图片或实况地址"), 400
+    try:
+        ra = requests.get(img, timeout=30, headers={"User-Agent": UA, "Referer": referer_for(img)})
+        rb = requests.get(live, timeout=60, headers={"User-Agent": UA, "Referer": referer_for(live)})
+    except Exception as e:
+        return jsonify(ok=False, error="下载源文件失败：%s" % str(e)[:60]), 502
+    if ra.status_code != 200 or rb.status_code != 200 or not ra.content or not rb.content:
+        return jsonify(ok=False, error="源文件获取失败（图片 %s / 视频 %s）" % (ra.status_code, rb.status_code)), 502
+    ct = (ra.headers.get("Content-Type") or "").lower()
+    img_ext = ".heic" if ("heic" in ct or img.lower().split("?")[0].endswith((".heic", ".heif"))) else ".jpg"
+    inner = "IMG_%04d" % (int(idx) if idx.isdigit() else 1)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        z.writestr(inner + img_ext, ra.content)
+        z.writestr(inner + ".mov", rb.content)
+    data = buf.getvalue()
+    fname = "%s%s.livp" % (name, ("-" + idx) if idx else "")
+    return Response(data, mimetype="application/octet-stream", headers={
+        "Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(fname),
+        "Content-Length": str(len(data)),
+        "Cache-Control": "no-store",
+    })
 
 
 @app.post("/api/yt/playlist")
