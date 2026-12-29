@@ -683,10 +683,16 @@ def _pick_yt_formats(info):
         if label in seen:
             continue
         seen.add(label)
+        # v1.28：每一档都给「可预览地址」——分轨档预览只有画面轨（无声），一体流有声
+        pu = str(f.get("url") or "")
+        proto = str(f.get("protocol") or "")
+        pv = proxied(pu, inline=True) if (pu.startswith("http") and "m3u8" not in proto
+                                         and (f.get("ext") or "") in ("mp4", "webm", "mov", "m4v")) else ""
         opts.append({
             "label": label, "height": h, "fps": round(f.get("fps") or 0),
             "codec": codec_name(f), "size": size, "vsize": vs, "asize": as_, "spec": spec,
             "note": "音视频本机合并" if "+" in spec else "原片直下",
+            "preview": pv, "preview_mute": ("+" in spec),
         })
     if not opts:
         # 兜底：没有分辨率元数据的单流（X / Twitter 的动图 GIF 与部分短视频）
@@ -695,9 +701,14 @@ def _pick_yt_formats(info):
         if cands:
             f = sorted(cands, key=lambda x: -fsize(x))[0]
             ext = (f.get("ext") or "mp4").upper()
+            pu2 = str(f.get("url") or "")
+            proto2 = str(f.get("protocol") or "")
+            pv2 = proxied(pu2, inline=True) if (pu2.startswith("http") and "m3u8" not in proto2
+                                               and (f.get("ext") or "") in ("mp4", "webm", "mov", "m4v")) else ""
             opts.append({
                 "label": "原片", "height": 0, "fps": round(f.get("fps") or 0), "codec": ext,
                 "size": fsize(f), "vsize": fsize(f), "asize": 0, "spec": f["format_id"], "note": "原视频",
+                "preview": pv2, "preview_mute": False,
             })
     return opts[:6]
 
@@ -709,6 +720,10 @@ def _yt_preview_url(info, options, default_idx):
     raw = (info or {}).get("formats") or []
     if not options:
         return ""
+    # v1.28：预览默认用「最高档」的预览地址（options 按清晰度从高到低）
+    for _o in options:
+        if _o.get("preview"):
+            return _o["preview"]
     try:
         opt = options[default_idx] if 0 <= default_idx < len(options) else options[0]
     except Exception:
@@ -1795,7 +1810,8 @@ def bili_part():
     if not r.get("ok"):
         return jsonify(ok=False, error=r.get("error") or "这一 P 解析失败"), 502
     y = r.get("yt") or {}
-    fmts = [{k: f.get(k) for k in ("label", "codec", "size", "size_text", "spec", "note", "height")}
+    fmts = [{k: f.get(k) for k in ("label", "codec", "size", "size_text", "spec", "note", "height",
+                                    "preview", "preview_mute")}
             for f in (y.get("formats") or [])]
     return jsonify(ok=True, sid=y.get("sid") or "", formats=fmts,
                    default=int(y.get("default") or 0),

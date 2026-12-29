@@ -502,6 +502,11 @@
   .lb-dl.lb-ghost{background:rgba(255,255,255,.14);color:#fff;box-shadow:none;border:1px solid rgba(255,255,255,.24)}
   .lb-dl.lb-ghost:hover{background:rgba(255,255,255,.24)}
   .lb-dl[hidden]{display:none!important}
+  .lb-mute{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(0,0,0,.55);color:#fff;font-size:12px;font-weight:600;padding:6px 12px;border-radius:999px;pointer-events:none;white-space:nowrap;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);z-index:2}
+  .ppv{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer}
+  .ppv:hover{background:var(--chip);color:var(--ink)}
+  .ppv svg{width:13px;height:13px}
+  .ppv[data-busy="1"]{opacity:.45}
 
   /* 骨架屏 */
   /* 与 .result 保持同样的上边距：解析中时提示行下方留出安全距离，不贴住骨架卡 */
@@ -966,6 +971,7 @@
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
       <div class="logv"><div class="logv-h"><b>v1.28</b><span>2026-12-30</span></div><ul>
+        <li>视频预览补全：所有解析到的视频都能预览——YouTube / B 站（含 Cookie 通道）的每一档、分P 列表里的每一个 P、X 多视频的每一条都有自己的预览地址；分轨档只有画面轨，预览显示「无声预览 · 下载时本机合并音视频」。点卡片封面默认从最高档开始，灯箱里可切「预览画质」，底栏「下载这档」就下当前预览的那一档；分P 卡片每行多了 ▶ 预览按钮</li>
         <li>B 站分P 与 YouTube 播放列表统一成「分P / 合集列表」：按 P1…Pn（YouTube 为 1…N）的顺序编号，显示真实标题、时长与「当前」标记，列表不压缩、全部铺开；每一 P 一张卡——可勾选、可直接下载，展开「选项」可选这一 P 的画质（1080P … 360P）或「仅音频 MP3 / M4A」，顶部「全选」后「下载所选（N）」按各自选项逐个下；分P 场景下旧的主卡清晰度 / 仅音频 / 「合集·分P」入口全部收起，只留这一份列表；带 Cookie 的 B 站多 P 视频也能看到完整分P</li>
         <li>实况照片：徽标改用 Apple 实况图标（三同心圆）并对齐；灯箱里像 Apple 相册一样「按住查看实况」——静帧淡入动态、松手淡回，没有播放控件；底栏三个下载：下载JPG图片 / 下载MP4视频 / 下载LIVP实况（.livp 为 ZIP 包：主图 + 动轨 .mov）</li>
         <li>多图图集：每张缩略图带勾选框，顶部「全选 · 已选 N / M 张」+「下载所选」+「打包所选 ZIP」；列数按数量铺满（不再 5+1 孤行），两张及以下单格封顶 300px；封面与首图相同时不再出现重复的「下载封面」</li>
@@ -1628,8 +1634,8 @@
     // 预览入口：点封面看视频，点缩略图看大图
     const pv = resultEl.querySelector('[data-pv]');
     if (pv) {
-      pv.addEventListener('click', () => openVideo(d.videos[0], d));
-      pv.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openVideo(d.videos[0], d); } });
+      pv.addEventListener('click', () => openPreview(d));
+      pv.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPreview(d); } });
     }
     resultEl.querySelectorAll('[data-img]').forEach(el => {
       el.addEventListener('click', e => {
@@ -1907,6 +1913,7 @@
             <span class="pt" title="${esc(p.title || '')}">${esc(p.title || ((isBili ? 'P' : '第 ') + (i + 1)))}</span>
             ${p.current ? '<em class="pcur">当前</em>' : ''}
             <span class="pdur">${p.duration ? fmtDur(p.duration) : ''}</span>
+            <button class="ppv" type="button" data-ppv="${i}" title="预览这一 P" aria-label="预览这一 P">${svg.play}</button>
             <button class="popt" type="button" data-popt="${i}" aria-expanded="false" title="展开选画质 / 音频">选项 <i>▾</i></button>
             <button class="pdl" type="button" data-pdl="${i}">${svg.dl} 下载</button>
           </div>
@@ -2033,6 +2040,17 @@
     });
 
     box.addEventListener('click', async e => {
+      const pvB = e.target.closest('[data-ppv]');
+      if (pvB) {
+        const i = +pvB.dataset.ppv;
+        const st0 = pState(d, i);
+        if (!st0.loaded) { pvB.dataset.busy = '1'; await pLoadFmt(d, i); pvB.dataset.busy = ''; }
+        const st = pState(d, i);
+        const popts = previewOptsFrom(st.formats, st.sid, st.item);
+        if (popts.length) showVideoPreview(popts, 0, d.cover || '', d);
+        else openVideo({preview: ''}, d);
+        return;
+      }
       const opt = e.target.closest('[data-popt]');
       if (opt) {
         const i = +opt.dataset.popt;
@@ -2141,7 +2159,13 @@ function multiBlock(d){
       if (revealBtn) revealBtn.disabled = true;
       const mthumb = root.querySelector('.mthumb');
       if (mthumb) {
-        const openIt = () => openVideo({preview: it.preview || '', download: '', cover: it.cover || ''}, d, root);
+        const openIt = () => {
+          const popts = [];
+          (it.formats || []).forEach((f, k) => { if (f && f.preview) popts.push({label: f.label || '原画', preview: f.preview, mute: !!f.preview_mute, fmt: k, sid: d.yt && d.yt.sid, item: i}); });
+          popts.sort((a, b) => pvSortHeight(b.label) - pvSortHeight(a.label));
+          if (popts.length) showVideoPreview(popts, 0, it.cover || '', d);
+          else openVideo({preview: it.preview || '', download: '', cover: it.cover || ''}, d, root);
+        };
         mthumb.addEventListener('click', openIt);
         mthumb.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openIt(); } });
       }
@@ -2465,6 +2489,95 @@ function multiBlock(d){
   let viewer = {type: null, images: [], index: 0, dlLabel: '', sizes: null, sizeIdx: 0, onSize: null};
 
   function setScrollLock(on){ document.documentElement.style.overflow = on ? 'hidden' : ''; }
+
+  /* v1.28：视频预览 —— 每一档都有自己的预览地址（分轨档只有画面轨 → 无声预览）；
+     默认从最高档开始，灯箱里可切档；「下载这档」按当前预览的档位下。 */
+  function pvSortHeight(label){
+    const s = String(label || '');
+    let m = s.match(/(\d{3,4})\s*[Pp]/); if (m) return Number(m[1]);
+    m = s.match(/[×x]\s*(\d{3,4})/); if (m) return Number(m[1]);
+    m = s.match(/^(\d{3,4})$/); if (m) return Number(m[1]);
+    return 0;
+  }
+
+  function previewOpts(d){
+    const out = [];
+    if (d && d.yt && d.yt.formats && d.yt.formats.length){
+      d.yt.formats.forEach((f, k) => { if (f && f.preview) out.push({label: f.label || '原画', preview: f.preview, mute: !!f.preview_mute, fmt: k, sid: d.yt.sid}); });
+    } else if (d && d.qualities && d.qualities.length > 1){
+      d.qualities.forEach(q => { if (q && q.preview) out.push({label: q.label || '原画', preview: q.preview, mute: false, dl: q.download || ''}); });
+    } else if (d && d.videos && d.videos.length){
+      d.videos.forEach(v => { if (v && v.preview) out.push({label: v.label || v.quality || '原画', preview: v.preview, mute: false, dl: v.download || ''}); });
+    }
+    out.sort((a, b) => pvSortHeight(b.label) - pvSortHeight(a.label));
+    return out;
+  }
+
+  function previewOptsFrom(fmts, sid, item){
+    const out = [];
+    (fmts || []).forEach((f, k) => { if (f && f.preview) out.push({label: f.label || '原画', preview: f.preview, mute: !!f.preview_mute, fmt: k, sid: sid, item: item}); });
+    out.sort((a, b) => pvSortHeight(b.label) - pvSortHeight(a.label));
+    return out;
+  }
+
+  async function previewDownload(o, btn){
+    if (btn.dataset.busy === '1') return;
+    if (btn.dataset.done === '1') { if (btn.dataset.file) trigger(btn.dataset.file); return; }
+    if (o.fmt != null && o.sid){
+      const orig = btn.innerHTML; btn.dataset.busy = '1'; btn.textContent = '准备中…';
+      try {
+        const body = Object.assign({sid: o.sid, index: o.fmt}, o.item != null ? {item: o.item} : {});
+        const j = await jpost('/api/yt/start', body);
+        if (!j.ok) throw new Error(j.error || '启动失败');
+        const t = await pollYtTask(j.taskId, tt => { btn.textContent = tt.percent ? Math.round(tt.percent) + '%' : '下载中…'; });
+        const file = t.file && t.file.download;
+        btn.dataset.busy = ''; btn.dataset.done = '1'; btn.dataset.file = file || ''; btn.textContent = '再次保存';
+        if (file) trigger(file);
+      } catch (e) { btn.dataset.busy = ''; btn.textContent = '重试'; setTimeout(() => { btn.innerHTML = orig; }, 1600); }
+      return;
+    }
+    if (o.dl) { trigger(o.dl); return; }
+    closeLightbox();
+    const b = $('#ytGo') || $('#gifGo') || $('#dlMain');
+    if (b) b.click();
+  }
+
+  function showVideoPreview(opts, idx, cover, d){
+    const o = opts[idx];
+    if (!o) return;
+    viewer = {type:'video', images: [], index: idx};
+    lbStage.innerHTML = `<video src="${esc(o.preview)}" controls autoplay playsinline></video>`
+      + (o.mute ? `<span class="lb-mute">无声预览 · 下载时本机合并音视频</span>` : '');
+    lb.classList.remove('multi');
+    lbCount.textContent = '';
+    lbDl.innerHTML = `${svg.dl} 下载这档`;
+    delete lbDl.dataset.done; delete lbDl.dataset.busy; delete lbDl.dataset.file;
+    lbDl.onclick = () => previewDownload(o, lbDl);
+    if (lbDlLive) lbDlLive.hidden = true;
+    if (lbDlLivp) lbDlLivp.hidden = true;
+    lb.classList.add('show');
+    setScrollLock(true);
+    const szEl = $('#lbSizes');
+    if (opts.length > 1) {
+      szEl.innerHTML = opts.map((x, i) => `<button type="button" class="lbsz ${i === idx ? 'on' : ''}" data-pvi="${i}">${esc(x.label)}</button>`).join('');
+      szEl.style.display = 'flex';
+      szEl.querySelectorAll('[data-pvi]').forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); showVideoPreview(opts, Number(b.dataset.pvi), cover, d); }));
+    } else { szEl.innerHTML = ''; szEl.style.display = 'none'; }
+    const vid = lbStage.querySelector('video');
+    if (vid) {
+      vid.addEventListener('error', () => {
+        if (idx + 1 < opts.length) { showVideoPreview(opts, idx + 1, cover, d); return; }
+        lbStage.innerHTML = `<div class="lb-fallback">${cover ? `<img src="${esc(cover)}" alt="">` : ''}<p>这段视频的直链没法在浏览器里直接播放（可能是 m3u8 分片），下载后即可正常看</p></div>`;
+      });
+      vid.play().catch(() => {});
+    }
+  }
+
+  function openPreview(d){
+    const opts = previewOpts(d);
+    if (!opts.length) { openVideo((d.videos && d.videos[0]) || {preview: ''}, d); return; }
+    showVideoPreview(opts, 0, d.cover || '', d);
+  }
 
   function openVideo(v, d, hostEl){
     if (!v) return;
