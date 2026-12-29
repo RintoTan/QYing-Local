@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "清影 Cookie 助手",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "读取当前浏览器里已登录平台的 Cookie，一键发送给本机清影（127.0.0.1:8070）；还能右键用清影解析当前链接。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyYBZ6VBrOkPk359cIeUcygD0mAp2Zsj32SDft+5a6UliHSnMGXFxfRTeTTMPclNjERJukRUSvmEkUIWUnfPkK4RHohI1a2sSw/HhitVorCNfaWd32M9AkC5Nvs2FkM4RYfqApAaebjSABgEqOR6TI+WmvVtdwRx0kIrdndP6KuygHWznaXT3NnvQkT4GFbnjqkOHCIR2muVUWvQbQ0G44wsNF8WklB05SoVC4FfPpiQFkLBtA2luSo41kT2CO2W3mNFTgVMIqHMiaxoZFcfJLEwmdhU0ZVji7ZWA0lapDUiii9ZTEjJft/sU0vZ2GdKn+N3nlkHEIpCm5f2wtxTqAwIDAQAB",
   "permissions": [
@@ -14,6 +14,29 @@
   "background": {
     "service_worker": "background.js"
   },
+  "externally_connectable": {
+    "matches": [
+      "http://127.0.0.1:8070/*",
+      "http://localhost:8070/*"
+    ]
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "popup.html",
+        "popup.js",
+        "icon16.png",
+        "icon32.png",
+        "icon48.png",
+        "icon128.png",
+        "icon128-dark.png"
+      ],
+      "matches": [
+        "http://127.0.0.1:8070/*",
+        "http://localhost:8070/*"
+      ]
+    }
+  ],
   "host_permissions": [
     "http://127.0.0.1:8070/*",
     "https://*.youtube.com/*",

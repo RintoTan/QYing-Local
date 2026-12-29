@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyProduct("QYing Local")]
 [assembly: System.Reflection.AssemblyDescription("QYing Local 启动器")]
 [assembly: System.Reflection.AssemblyCompany("QYing Local")]
-[assembly: System.Reflection.AssemblyFileVersion("1.12.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.12")]
+[assembly: System.Reflection.AssemblyFileVersion("1.14.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.14")]
 
 namespace QYingLocal
 {
@@ -1644,8 +1644,15 @@ namespace QYingLocal
                 if (_state == "stopped") StartAsync(true);
                 else if (_state == "running") Restart();
             };
-            _stopExitItem = new ToolStripMenuItem("停止并退出");
-            _stopExitItem.Click += delegate { StopAndExit(); };
+            _stopExitItem = new ToolStripMenuItem("退出（会停止服务）");
+            _stopExitItem.Click += delegate
+            {
+                // v1.14：退出前明确代价，默认按钮 = 保持运行（No）
+                DialogResult r = MessageBox.Show(_ui,
+                    "退出会停止清影服务，网页里的解析和下载都不能用了。\n要继续用请选择「否」（保持运行），要退出请选择「是」。",
+                    Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (r == DialogResult.Yes) StopAndExit();
+            };
             _logItem = new ToolStripMenuItem("查看日志");
             _logItem.Click += delegate { OpenLog(); };
             _aboutItem = new ToolStripMenuItem("关于启动器");
@@ -1958,7 +1965,7 @@ namespace QYingLocal
                         if (_state == "stopping") return;
                         SetState("running", null);
                         if (openAfter && !_noBrowser) OpenBrowserNow();
-                        ShowBalloon("清影已启动", "页面已在浏览器打开；右键托盘图标可重启或退出。");
+                        ShowBalloon("清影已启动", "清影已在托盘运行，关掉网页不影响，别退出这个图标。");
                     });
                 }
                 else
@@ -2764,12 +2771,17 @@ namespace QYingLocal
 
         private void OpenLog()
         {
+            // v1.13：不再跳记事本，改为启动器内置日志窗口（启动器 / web.log / parser.log，1.5 秒自动刷新）
             try
             {
                 if (!File.Exists(LauncherLog.PathName)) LauncherLog.Write("（打开日志时文件尚不存在，自动创建）");
-                ProcessStartInfo psi = new ProcessStartInfo("notepad.exe", "\"" + LauncherLog.PathName + "\"");
-                psi.UseShellExecute = true;
-                Process.Start(psi);
+                string baseDir = _rt != null ? _rt.BaseDir : AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+                string[] names = new string[] { "启动器 launcher.log", "页面 web.log", "解析 parser.log" };
+                string[] paths = new string[] { LauncherLog.PathName, Path.Combine(baseDir, "web.log"), Path.Combine(baseDir, "parser.log") };
+                using (LogForm f = new LogForm(names, paths, Title))
+                {
+                    f.ShowDialog(_ui);
+                }
             }
             catch (Exception ex)
             {
@@ -2819,6 +2831,158 @@ namespace QYingLocal
                 try { if (_ui != null) _ui.Dispose(); } catch (Exception) { }
             }
             base.Dispose(disposing);
+        }
+    }
+
+    // v1.13：启动器内置日志窗口（替代记事本）。只读、自动滚动到底部，每 1.5 秒追读新增内容。
+    internal sealed class LogForm : Form
+    {
+        private readonly string[] _names;
+        private readonly string[] _paths;
+        private ComboBox _pick;
+        private TextBox _box;
+        private System.Windows.Forms.Timer _timer;
+        private long _pos;
+
+        public LogForm(string[] names, string[] paths, string appTitle)
+        {
+            _names = names;
+            _paths = paths;
+            Text = appTitle + " · 日志";
+            Font = new Font("Microsoft YaHei UI", 9F);
+            ClientSize = new Size(860, 580);
+            MinimumSize = new Size(600, 380);
+            StartPosition = FormStartPosition.CenterParent;
+            ShowInTaskbar = false;
+            MinimizeBox = false;
+
+            Panel top = new Panel();
+            top.Dock = DockStyle.Top;
+            top.Height = 44;
+            _pick = new ComboBox();
+            _pick.DropDownStyle = ComboBoxStyle.DropDownList;
+            _pick.Items.AddRange(_names);
+            _pick.SelectedIndex = 0;
+            _pick.Location = new Point(12, 10);
+            _pick.Width = 230;
+            _pick.SelectedIndexChanged += delegate { ReloadAll(); };
+            Button btnRefresh = new Button();
+            btnRefresh.Text = "刷新";
+            btnRefresh.Location = new Point(252, 8);
+            btnRefresh.Size = new Size(72, 28);
+            btnRefresh.FlatStyle = FlatStyle.System;
+            btnRefresh.Click += delegate { ReloadAll(); };
+            Button btnOpen = new Button();
+            btnOpen.Text = "在文件夹中显示";
+            btnOpen.Location = new Point(332, 8);
+            btnOpen.Size = new Size(132, 28);
+            btnOpen.FlatStyle = FlatStyle.System;
+            btnOpen.Click += delegate
+            {
+                try
+                {
+                    string p = _paths[_pick.SelectedIndex];
+                    if (File.Exists(p)) Process.Start("explorer.exe", "/select,\"" + p + "\"");
+                    else Process.Start("explorer.exe", Path.GetDirectoryName(p));
+                }
+                catch (Exception) { }
+            };
+            Label hint = new Label();
+            hint.Text = "每 1.5 秒自动刷新 · 只显示末尾 200 KB";
+            hint.AutoSize = true;
+            hint.ForeColor = Color.FromArgb(130, 132, 138);
+            hint.Location = new Point(478, 14);
+            top.Controls.Add(_pick);
+            top.Controls.Add(btnRefresh);
+            top.Controls.Add(btnOpen);
+            top.Controls.Add(hint);
+
+            _box = new TextBox();
+            _box.Multiline = true;
+            _box.ReadOnly = true;
+            _box.WordWrap = false;
+            _box.ScrollBars = ScrollBars.Both;
+            _box.Dock = DockStyle.Fill;
+            _box.BorderStyle = BorderStyle.None;
+            _box.Font = new Font("Consolas", 9.5F);
+            _box.BackColor = Color.FromArgb(250, 249, 246);
+            _box.ForeColor = Color.FromArgb(24, 25, 29);
+
+            Controls.Add(_box);
+            Controls.Add(top);
+
+            Shown += delegate
+            {
+                ReloadAll();
+                _timer = new System.Windows.Forms.Timer();
+                _timer.Interval = 1500;
+                _timer.Tick += delegate { Tail(); };
+                _timer.Start();
+            };
+            FormClosed += delegate
+            {
+                if (_timer != null) { _timer.Stop(); _timer.Dispose(); _timer = null; }
+            };
+        }
+
+        private void ReloadAll()
+        {
+            try
+            {
+                string p = _paths[_pick.SelectedIndex];
+                _box.Text = ReadTail(p, 200000);
+                _pos = File.Exists(p) ? new FileInfo(p).Length : 0;
+                _box.SelectionStart = _box.TextLength;
+                _box.ScrollToCaret();
+            }
+            catch (Exception ex)
+            {
+                _box.Text = "（读取日志失败：" + ex.Message + "）";
+            }
+        }
+
+        private void Tail()
+        {
+            try
+            {
+                string p = _paths[_pick.SelectedIndex];
+                if (!File.Exists(p)) return;
+                long len = new FileInfo(p).Length;
+                if (len < _pos) { ReloadAll(); return; }
+                if (len == _pos) return;
+                using (FileStream fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    fs.Seek(_pos, SeekOrigin.Begin);
+                    using (StreamReader sr = new StreamReader(fs, Encoding.UTF8))
+                    {
+                        string add = sr.ReadToEnd();
+                        _pos = fs.Position;
+                        if (add.Length > 0)
+                        {
+                            _box.AppendText(add);
+                            _box.SelectionStart = _box.TextLength;
+                            _box.ScrollToCaret();
+                        }
+                    }
+                }
+            }
+            catch (Exception) { }
+        }
+
+        private static string ReadTail(string path, int maxChars)
+        {
+            if (!File.Exists(path)) return "（暂无日志：" + path + "）";
+            using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                long len = fs.Length;
+                long start = len > maxChars ? len - maxChars : 0;
+                fs.Seek(start, SeekOrigin.Begin);
+                using (StreamReader sr = new StreamReader(fs, Encoding.UTF8))
+                {
+                    string s = sr.ReadToEnd();
+                    return s.Length == 0 ? "（日志为空）" : s;
+                }
+            }
         }
     }
 }

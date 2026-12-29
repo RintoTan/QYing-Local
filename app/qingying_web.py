@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.26"
+VERSION = "1.27"
 VERSION_DATE = "2026-12-30"
 # v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
 # 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
@@ -136,6 +136,13 @@ def batch_page():
     return resp
 
 
+@app.get("/records")
+def records_page():
+    resp = send_from_directory(os.path.join(BASE, "static"), "records.html")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.get("/api/dev/state")
 def dev_state():
     if not DEV_MODE:
@@ -211,6 +218,124 @@ def proxied(u: str, inline: bool = False) -> str:
         return ""
     prefix = "/api/media?inline=1&" if inline else "/api/download?"
     return prefix + urllib.parse.urlencode({"url": u})
+
+
+# ---------- 文件大小探测（v1.26：部分平台解析结果不带 size 时补探） ----------
+
+_SIZE_CACHE = {}   # url -> (size, ts)
+_SIZE_LOCK = threading.Lock()
+_SIZE_TTL = 1800
+
+
+def _size_text(n) -> str:
+    """字节数格式化成前端展示文本；0 / 无效返回空字符串。"""
+    try:
+        n = int(n or 0)
+    except Exception:
+        n = 0
+    if n <= 0:
+        return ""
+    if n >= 1024 ** 3:
+        return "%.2f GB" % (n / 1024 ** 3)
+    if n >= 1024 ** 2:
+        return "%.1f MB" % (n / 1024 ** 2)
+    if n >= 1024:
+        return "%d KB" % max(1, round(n / 1024))
+    return "%d B" % n
+
+
+def _probe_size(url, referer=None, timeout=4) -> int:
+    """探测远端文件大小（字节）：HEAD Content-Length → GET Range bytes=0-0 的 Content-Range → Content-Length。
+    m3u8 / 分片 / 非 http 直接返回 0；同 URL 进程内缓存，避免重复请求。"""
+    u = str(url or "").strip()
+    low = u.lower()
+    if not low.startswith(("http://", "https://")):
+        return 0
+    path = (urllib.parse.urlparse(u).path or "").lower()
+    if ".m3u8" in low or path.endswith((".ts", ".m4s", ".mp4v", ".m4f", ".cmfv")):
+        return 0
+    now = time.time()
+    with _SIZE_LOCK:
+        hit = _SIZE_CACHE.get(u)
+        if hit and now - hit[1] < _SIZE_TTL:
+            return hit[0]
+    headers = {"User-Agent": UA, "Accept": "*/*"}
+    try:
+        headers["Referer"] = referer or referer_for(u)
+    except Exception:
+        pass
+    size = 0
+    try:
+        r = requests.head(u, headers=headers, timeout=timeout, allow_redirects=True)
+        try:
+            if r.status_code < 400:
+                cl = (r.headers.get("Content-Length") or "").strip()
+                if cl.isdigit() and int(cl) > 0:
+                    size = int(cl)
+        finally:
+            r.close()
+    except Exception:
+        pass
+    if size <= 0:
+        try:
+            h2 = dict(headers)
+            h2["Range"] = "bytes=0-0"
+            r = requests.get(u, headers=h2, timeout=timeout, stream=True, allow_redirects=True)
+            try:
+                cr = r.headers.get("Content-Range") or ""
+                m = re.search(r"/\s*(\d+)\s*$", cr)
+                if m:
+                    size = int(m.group(1))
+                elif r.status_code == 200:
+                    cl = (r.headers.get("Content-Length") or "").strip()
+                    if cl.isdigit():
+                        size = int(cl)
+            finally:
+                r.close()
+        except Exception:
+            pass
+    size = int(size or 0)
+    with _SIZE_LOCK:
+        _SIZE_CACHE[u] = (size, now)
+    return size
+
+
+def _fill_sizes(items, limit=6, timeout=4):
+    """给 items（含 url / size 的 dict 列表）补齐缺失的 size，并统一写入 size_text。
+    同 URL 只探测一次并回填到所有同 URL 项；最多探测 limit 个 URL（4 线程并发），
+    总耗时受控（每 URL timeout 秒）；探测失败记为 0。"""
+    from concurrent.futures import ThreadPoolExecutor, wait
+    dicts = [it for it in items if isinstance(it, dict)]
+    for it in dicts:
+        try:
+            it["size"] = int(it.get("size") or 0)
+        except Exception:
+            it["size"] = 0
+    need = []
+    for it in dicts:
+        u = str(it.get("url") or "")
+        if it["size"] <= 0 and u and u not in need:
+            need.append(u)
+    need = need[:limit]
+    if need:
+        ex = ThreadPoolExecutor(max_workers=4)
+        try:
+            futs = {ex.submit(_probe_size, u, None, timeout): u for u in need}
+            done, _ = wait(futs.keys(), timeout=timeout + 1)
+            for f in done:
+                u = futs[f]
+                try:
+                    sz = int(f.result() or 0)
+                except Exception:
+                    sz = 0
+                if sz > 0:
+                    for it in dicts:
+                        if str(it.get("url") or "") == u and it["size"] <= 0:
+                            it["size"] = sz
+        finally:
+            ex.shutdown(wait=False, cancel_futures=True)
+    for it in dicts:
+        it["size_text"] = _size_text(it["size"])
 
 
 # ---------- yt-dlp 通道：TikTok / X / YouTube ----------
@@ -478,6 +603,49 @@ def _pick_yt_formats(info):
     return opts[:6]
 
 
+def _yt_preview_url(info, options, default_idx):
+    """给默认清晰度挑一条可直接内联播放的地址（v1.26）。
+    优先 default format 本身是一体流（spec 无 + 且 mp4/webm）；否则在 info.formats 里找
+    vcodec/acodec 都有的 http 渐进流（如 YouTube 的 18=360p mp4），取高度最接近的一档。"""
+    raw = (info or {}).get("formats") or []
+    if not options:
+        return ""
+    try:
+        opt = options[default_idx] if 0 <= default_idx < len(options) else options[0]
+    except Exception:
+        opt = {}
+    spec = str(opt.get("spec") or "")
+
+    def _ok_stream(f):
+        if not isinstance(f, dict) or not f.get("url"):
+            return False
+        v, a = f.get("vcodec"), f.get("acodec")
+        if v in (None, "none") or a in (None, "none"):
+            return False
+        if not str(f.get("protocol") or "").startswith("http"):
+            return False
+        return (f.get("ext") or "").lower() in ("mp4", "webm", "mov", "m4v")
+
+    if spec and "+" not in spec:
+        for f in raw:
+            if str(f.get("format_id") or "") == spec and _ok_stream(f):
+                return proxied(f["url"], inline=True)
+    cands = [f for f in raw if _ok_stream(f) and f.get("height")]
+    if not cands:
+        cands = [f for f in raw if _ok_stream(f)]
+    if not cands:
+        return ""
+    target = int(opt.get("height") or 0)
+    if target > 0:
+        cands.sort(key=lambda f: (abs(int(f.get("height") or 0) - target),
+                                  -int(f.get("height") or 0),
+                                  0 if (f.get("ext") or "") == "mp4" else 1))
+    else:
+        cands.sort(key=lambda f: (-int(f.get("height") or 0),
+                                  0 if (f.get("ext") or "") == "mp4" else 1))
+    return proxied(cands[0]["url"], inline=True)
+
+
 def _img_dims(b):
     """从 JPEG / WebP / PNG 头部读真实像素尺寸（yt-dlp 给的缩略图元数据不可靠）。"""
     try:
@@ -666,6 +834,7 @@ def yt_parse(url: str):
         if not fmts:
             continue
         tb = " ".join([str(e.get("thumbnail") or "")] + [str(t.get("url") or "") for t in (e.get("thumbnails") or [])])
+        def_idx = next((k for k, f in enumerate(fmts) if f["codec"] == "H.264" and 0 < f["height"] <= 1080), 0)
         items.append({
             "i": len(items), "entry": pos,
             "title": str(e.get("title") or e.get("id") or ("媒体 %d" % (len(items) + 1))).strip(),
@@ -673,7 +842,8 @@ def yt_parse(url: str):
             "xgif": "tweet_video_thumb" in tb,
             "gif": platform == "X",
             "formats": fmts,
-            "default": next((k for k, f in enumerate(fmts) if f["codec"] == "H.264" and 0 < f["height"] <= 1080), 0),
+            "default": def_idx,
+            "preview": _yt_preview_url(e, fmts, def_idx),
             "cover_raw": e.get("thumbnail") or "",
         })
     if not items:
@@ -702,8 +872,11 @@ def yt_parse(url: str):
     pub_items = [{
         "i": it["i"], "title": it["title"], "duration": it["duration"], "xgif": it["xgif"],
         "gif": it["gif"], "formats": it["formats"], "default": it["default"],
+        "preview": it.get("preview") or "",
         "cover": proxied(it["cover_raw"], inline=True) if it["cover_raw"] else "",
     } for it in items]
+
+    preview = _yt_preview_url(primary_info, formats, default)
 
     return {
         "ok": True,
@@ -715,7 +888,7 @@ def yt_parse(url: str):
         "cover_dl": cover_dl,
         "covers": covers,
         "cover_default": cov_def,
-        "videos": [{"label": "", "quality": "", "url": "", "download": "", "preview": ""}],
+        "videos": [{"label": "", "quality": "", "url": "", "download": "", "preview": preview}],
         "images": [],
         "music": "",
         "kind": "video",
@@ -1280,6 +1453,9 @@ def api_parse():
     music = ""
     if dd.get("audio_url"):
         music = proxied(dd["audio_url"]) + "&name=" + urllib.parse.quote(base + "-audio.mp3")
+
+    # v1.26：部分平台（如 B 站 720P）解析结果不带 size —— 补探测并统一 size / size_text
+    _fill_sizes(videos + qualities)
 
     platform = dd.get("platform") or ""
     # 这次解析能达到的最高档（给 B 站判断「配了登录态却只到 720P」用）
@@ -3083,11 +3259,11 @@ EXT_NAME = "清影 Cookie 助手"
 BROWSERS = (
     {
         "key": "edge", "name": "Microsoft Edge", "scheme": "edge",
-        "win_vendor": "Microsoft\\Edge", "exe": "msedge.exe", "mac_app": "Microsoft Edge",
+        "win_vendor": "Microsoft\\Edge", "exe": "msedge.exe", "mac_app": "Microsoft Edge", "mac_data": "Microsoft Edge",
     },
     {
         "key": "chrome", "name": "Google Chrome", "scheme": "chrome",
-        "win_vendor": "Google\\Chrome", "exe": "chrome.exe", "mac_app": "Google Chrome",
+        "win_vendor": "Google\\Chrome", "exe": "chrome.exe", "mac_app": "Google Chrome", "mac_data": "Google/Chrome",
     },
 )
 
@@ -3139,7 +3315,8 @@ def _ext_user_data(b):
         d = os.path.join(root, b["win_vendor"], "User Data")
         return d if os.path.isdir(d) else ""
     if sys.platform == "darwin":
-        d = os.path.expanduser("~/Library/Application Support/" + b["mac_app"])
+        # macOS 上 Chrome 的用户数据在 Google/Chrome（不是 app 名 "Google Chrome"），Edge 则是 Microsoft Edge
+        d = os.path.expanduser("~/Library/Application Support/" + (b.get("mac_data") or b["mac_app"]))
         return d if os.path.isdir(d) else ""
     return ""
 
@@ -3207,9 +3384,14 @@ def _ext_status():
             continue
         installed_profiles = []
         total = 0
+        cant_read = False
         if ud:
             try:
                 names = sorted(os.listdir(ud))
+            except PermissionError:
+                # macOS TCC：没给「完全磁盘访问权限」时列不了 ~/Library/Application Support/Google/Chrome
+                names = []
+                cant_read = True
             except OSError:
                 names = []
             for n in names:
@@ -3227,6 +3409,7 @@ def _ext_status():
             "key": b["key"], "name": b["name"], "exe": exe, "available": bool(exe),
             "installed": bool(installed_profiles), "count": len(installed_profiles),
             "profile_count": total, "profiles": installed_profiles,
+            "cant_read": cant_read,
         })
     return {
         "ok": True,
@@ -3356,6 +3539,29 @@ def _ext_open_url(exe, url):
     if os.name == "nt":
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW，不闪黑窗
     try:
+        if sys.platform == "darwin":
+            # macOS：Chrome / Edge 会忽略命令行里的 chrome://、edge:// 地址（实测 2026-12-29：执行完 active tab 不是扩展页），
+            # 用 AppleScript 在现有窗口新建一个标签并激活；失败再退回 open -a（至少把浏览器带到前台）。
+            m = re.search(r"/([^/]+)\.app/", exe or "")
+            app = m.group(1) if m else ("Microsoft Edge" if "edge" in (exe or "").lower() else "Google Chrome")
+            u_esc = url.replace("\\", "\\\\").replace('"', '\\"')
+            scr = (
+                'tell application "%s"\n'
+                '  if (count of windows) = 0 then make new window\n'
+                '  set w to window 1\n'
+                '  set t to make new tab at end of tabs of w with properties {URL:"%s"}\n'
+                '  set active tab index of w to (count of tabs of w)\n'
+                '  activate\n'
+                'end tell' % (app, u_esc)
+            )
+            try:
+                r = subprocess.run(["/usr/bin/osascript", "-e", scr], capture_output=True, text=True, timeout=20)
+                if r.returncode == 0:
+                    return True, ""
+            except Exception:
+                pass
+            subprocess.Popen(["/usr/bin/open", "-a", app, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True, ""
         if os.name != "nt":
             subprocess.Popen([exe, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return True, ""
@@ -3391,8 +3597,22 @@ def _ext_open_url(exe, url):
 
 
 def _set_clipboard_text(text):
-    """把文本写进 Windows 剪贴板（问询式安装向导：在选目录的框里 Ctrl+V 就能粘贴路径）。"""
+    """把文本写进系统剪贴板（问询式安装向导：在「加载解压缩的扩展」选目录时直接粘贴路径）。
+    Windows 走 ctypes，macOS 走 pbcopy，Linux 尝试 wl-copy / xclip。"""
+    if sys.platform == "darwin":
+        try:
+            r = subprocess.run(["/usr/bin/pbcopy"], input=(text or "").encode("utf-8"), timeout=3)
+            return r.returncode == 0
+        except Exception:
+            return False
     if os.name != "nt":
+        for cmd in (["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]):
+            try:
+                r = subprocess.run(cmd, input=(text or "").encode("utf-8"), timeout=3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if r.returncode == 0:
+                    return True
+            except Exception:
+                continue
         return False
     try:
         import ctypes

@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F4F2ED" id="metaTheme">
+<title>清影 LOCAL · 下载记录</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="alternate icon" href="/static/favicon-32.png" type="image/png">
+<script>
+  try {
+    var _t = localStorage.getItem('qingying.theme') || 'auto';
+    var _dark = _t === 'dark' || (_t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+    if (_dark) document.documentElement.dataset.theme = 'dark';
+    document.documentElement.dataset.themeMode = _t;
+  } catch (e) {}
+</script>
+<style>
+  :root{
+    --bg:#F4F2ED; --card:#FFFFFF; --ink:#16171B; --ink-2:#3A3C44; --muted:#6F727C;
+    --line:rgba(22,23,27,.08); --line-2:rgba(22,23,27,.14); --accent:#FF5A2A; --accent-ink:#C2420D;
+    --green:#0B7A54; --red:#B4322B; --amber:#8F5E14;
+    --chip:#F3F1EC; --chip-2:#ECE9E2; --soft:rgba(255,255,255,.72); --glass:rgba(255,255,255,.6);
+    --hover:rgba(22,23,27,.05); --sel-bg:#FFF7F3;
+    --shadow:0 24px 60px -28px rgba(22,23,27,.35), 0 2px 6px rgba(22,23,27,.04);
+    --err-bg:#FFF1EC; --err-bd:#FFD9CC; --err-fg:#9A3512;
+  }
+  [data-theme="dark"]{
+    --bg:#0F1013; --card:#17181C; --ink:#F2F1EC; --ink-2:#C7C9D1; --muted:#8B8E99;
+    --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.16); --accent:#FF6B3D; --accent-ink:#FF9A78;
+    --green:#41D896; --red:#FF8B7E; --amber:#F0B45A;
+    --chip:#23252B; --chip-2:#2B2D34; --soft:rgba(255,255,255,.045); --glass:rgba(255,255,255,.06);
+    --hover:rgba(255,255,255,.06); --sel-bg:rgba(255,107,61,.07);
+    --shadow:0 24px 60px -30px rgba(0,0,0,.75), 0 2px 6px rgba(0,0,0,.3);
+    --err-bg:rgba(255,90,42,.13); --err-bd:rgba(255,90,42,.32); --err-fg:#FFB7A0;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{margin:0;padding:0}
+  body{
+    background:radial-gradient(900px 480px at 85% -10%, rgba(255,90,42,.10), transparent 60%),
+               radial-gradient(700px 420px at 0% 0%, rgba(20,159,110,.08), transparent 55%), var(--bg);
+    color:var(--ink); min-height:100vh;
+    font:14px/1.6 "SF Pro Display",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:780px; margin:0 auto; padding:26px 20px 90px}   /* v1.26.7：与主页同宽（780） */
+  /* 页头：与首页 / 批量页同一套 */
+  .top{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:34px}
+  .brand{display:flex; align-items:center; gap:10px; font-weight:700; font-size:17px; letter-spacing:.01em}
+  a.brand{text-decoration:none; color:inherit; cursor:pointer}
+  a.brand:hover span{color:var(--accent)}
+  .mark{width:26px; height:26px; border-radius:8px; flex:none; background:url("/static/logo.svg") center/100% 100% no-repeat}
+  [data-theme="dark"] .mark{background-image:url("/static/logo-dark.svg")}
+  .brand em{font-style:normal; font-weight:500; font-size:12px; color:var(--muted); margin-left:2px; letter-spacing:.06em}
+  .brand .sep{width:1px; height:14px; background:var(--line-2); margin:0 2px}
+  .brand .where{font-weight:650; font-size:13px; color:var(--ink-2); letter-spacing:0}
+  .top-right{display:flex; align-items:center; gap:10px}
+  .pill{font-size:12px; color:var(--ink-2); border:1px solid var(--line-2); padding:6px 11px; border-radius:999px; background:var(--glass); backdrop-filter:blur(6px); white-space:nowrap}
+  .about-btn{display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line-2); background:var(--glass); backdrop-filter:blur(6px); border-radius:999px; padding:7px 12px; font:inherit; font-size:12.5px; font-weight:600; color:var(--ink-2); cursor:pointer; transition:background .15s,color .15s; text-decoration:none; white-space:nowrap}
+  .about-btn:hover{background:var(--card); color:var(--ink)}
+  .about-btn svg{width:14px; height:14px}
+  .theme-btn{width:33px; height:33px; border-radius:50%; border:1px solid var(--line-2); background:var(--glass); color:var(--ink-2); cursor:pointer; display:inline-flex; align-items:center; justify-content:center; padding:0; transition:background .15s,color .15s}
+  .theme-btn:hover{background:var(--card); color:var(--ink)}
+  .theme-btn svg{width:15px; height:15px}
+  .theme-btn .i-sun{display:none}
+  [data-theme-mode="dark"] .theme-btn .i-moon{display:none}
+  [data-theme-mode="dark"] .theme-btn .i-sun{display:inline}
+  /* 标题区 */
+  .head{display:flex; align-items:flex-end; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px}
+  .head h1{margin:0; font-size:24px; letter-spacing:.01em; font-weight:700}
+  .head p{margin:4px 0 0; color:var(--muted); font-size:12.5px}
+  .head .acts{display:flex; align-items:center; gap:8px}
+  .btn{display:inline-flex; align-items:center; justify-content:center; gap:5px; height:32px; border:1px solid var(--line-2); background:var(--card); color:var(--ink-2); border-radius:11px; padding:0 12px; font:inherit; font-size:12.5px; font-weight:650; cursor:pointer; transition:border-color .15s,color .15s,background .15s; text-decoration:none; white-space:nowrap}
+  .btn:hover{border-color:var(--accent); color:var(--accent-ink); background:var(--sel-bg)}
+  .btn[disabled]{opacity:.5; cursor:default}
+  .btn.mini{height:28px; padding:0 10px; font-size:11.5px; border-radius:9px}
+  .btn.warm{background:linear-gradient(135deg,#EF5A22,#D43F0C); border:1px solid transparent; color:#fff; box-shadow:0 8px 20px -12px rgba(255,90,42,.8)}
+  .btn.warm:hover{filter:brightness(1.05); color:#fff; border-color:transparent}
+  .btn.danger:hover{border-color:var(--red); color:var(--red); background:transparent}
+  /* 记录列表 */
+  .listcard{background:var(--card); border:1px solid var(--line); border-radius:22px; box-shadow:var(--shadow); overflow:hidden}
+  .lrow{display:flex; align-items:center; gap:14px; padding:14px 18px; border-bottom:1px solid var(--line)}
+  .lrow:last-child{border-bottom:0}
+  .lrow:hover{background:var(--hover)}
+  .lic{width:38px; height:38px; border-radius:11px; flex:none; display:flex; align-items:center; justify-content:center; background:var(--chip); color:var(--muted); font-size:11px; font-weight:700; letter-spacing:.02em}
+  .lrow.video .lic{background:rgba(255,90,42,.12); color:var(--accent-ink)}
+  .lrow.audio .lic{background:rgba(20,159,110,.12); color:var(--green)}
+  .lrow.gone .lic{opacity:.55}
+  .lmain{flex:1; min-width:0}
+  .lname{font-size:13px; font-weight:650; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .lrow.gone .lname{color:var(--muted); font-weight:600}
+  .lmeta{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:3px; font-size:11.5px; color:var(--muted)}
+  .lmeta .dot{opacity:.5}
+  .lmeta .gone{color:var(--amber)}
+  .lb{display:flex; align-items:center; gap:6px; flex:none}
+  .empty{padding:46px 20px; text-align:center; color:var(--muted); font-size:13px}
+  .empty b{display:block; color:var(--ink-2); font-size:14px; margin-bottom:4px}
+  .note{margin-top:14px; color:var(--muted); font-size:12px; line-height:1.7}
+  .note code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11.5px; background:var(--chip); padding:1px 5px; border-radius:5px}
+  /* 离线横幅 + toast + 关于弹层（与批量页同一套） */
+  .offline-bar{display:flex; align-items:center; gap:10px; padding:10px 16px; background:var(--err-bg); border-bottom:1px solid var(--err-bd); color:var(--err-fg); font-size:12.5px}
+  .offline-bar b{font-weight:700}
+  .offline-btn{margin-left:auto; border:0; cursor:pointer; font:inherit; font-size:12px; font-weight:650; color:#fff; background:var(--accent); padding:6px 12px; border-radius:9px}
+  .toast{position:fixed; left:50%; bottom:26px; transform:translateX(-50%); background:var(--ink); color:var(--bg); font-size:12.5px; padding:8px 14px; border-radius:999px; z-index:99; box-shadow:var(--shadow)}
+  .mask{position:fixed; inset:0; background:rgba(15,16,19,.45); display:flex; align-items:center; justify-content:center; z-index:90; padding:24px}
+  .aboutframe{width:min(560px,100%); height:min(860px,90vh); border-radius:22px; overflow:hidden; background:var(--bg); box-shadow:var(--shadow)}
+  .aboutframe iframe{width:100%; height:100%; border:0; display:block}
+  /* v1.26.9：下载记录页细节美化 */
+  .top{flex-wrap:wrap; row-gap:10px}
+  .top-right{flex-wrap:wrap; row-gap:8px; justify-content:flex-end}
+  .brand{flex:none; white-space:nowrap}
+  .brand .where{white-space:nowrap}
+  a.about-btn{text-decoration:none}
+  [data-theme="dark"] .pill,[data-theme="dark"] .about-btn,[data-theme="dark"] .theme-btn{box-shadow:none}
+  .head{align-items:center; margin-bottom:16px}
+  .head h1{font-size:26px; font-weight:750; letter-spacing:-.02em}
+  .head p{margin-top:6px; line-height:1.65; max-width:560px}
+  .head .btn{height:34px; border-radius:11px; background:var(--card)}
+  .listcard{border-radius:22px; box-shadow:0 14px 30px -26px rgba(22,23,27,.30), 0 2px 6px rgba(22,23,27,.03)}
+  /* v1.27.2：卡片阴影不再被下方说明条盖住（拉开距离、收短阴影）；说明条改成无底色的安静文字 */
+  .note{margin-top:26px; padding:0 2px; background:transparent; border-radius:0}
+  .empty{display:flex; flex-direction:column; align-items:center; gap:4px; padding:44px 20px}
+  .empty .eic{width:38px; height:38px; border-radius:12px; background:var(--chip); display:inline-flex; align-items:center; justify-content:center; font-size:16px; color:var(--muted); margin-bottom:6px}
+  .empty b{font-size:13.5px; margin:0}
+  .empty span:last-child{font-size:12.5px; line-height:1.6; max-width:420px}
+  .note{margin-top:16px; padding:12px 14px; border-radius:14px; background:var(--chip); font-size:11.5px; line-height:1.7; color:var(--muted)}
+  @media (max-width:640px){
+    .top{flex-wrap:wrap}
+    .pill{display:none}
+    .lrow{flex-wrap:wrap}
+    .lb{width:100%; justify-content:flex-end}
+  }
+  /* ===== v1.26.11：只提对比度、不染色 ===== */
+  .empty .eic{background:#26282E; color:#fff; box-shadow:0 6px 14px -9px rgba(22,23,27,.55)}
+  .empty b{color:var(--ink)}
+  .note{color:var(--ink-2)}
+  .lmeta{color:var(--ink-2)}
+  [data-theme="dark"] .empty .eic{background:#2C2E36}
+</style>
+</head>
+<body>
+<div class="offline-bar" id="offlineBar" hidden>
+  <span><b>清影服务未在运行</b> · 请重新打开启动器</span>
+  <button class="offline-btn" id="offlineRestart" type="button">重新启动清影</button>
+</div>
+<div class="wrap">
+<header class="top">
+    <a class="brand" href="/" title="回到主页" aria-label="清影 LOCAL 主页"><span class="mark"></span><span>清影</span><em>LOCAL</em></a>
+    <div class="top-right">
+      <div class="pill">仅本机运行 · 无广告 · 不限次数</div>
+      <button class="theme-btn" id="themeBtn" type="button" title="切换深浅色" aria-label="切换深浅色">
+        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z"/></svg>
+        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg>
+      </button>
+      <a class="about-btn" href="/records" title="下载记录：重新下载 / 打开位置 / 删除" style="text-decoration:none">下载记录</a>
+      <a class="about-btn" href="/batch" title="批量解析与批量下载" style="text-decoration:none">批量解析</a>
+      <button class="about-btn" id="aboutBtn2" type="button" title="关于清影" aria-label="关于清影">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.2"/></svg>
+        <span>关于清影</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="head">
+    <div>
+      <h1>下载记录</h1>
+      <p id="sub">下载完成的视频 / GIF / 音频 / 图集 ZIP 会留档在这里：可重新下载、打开所在文件夹或删除。</p>
+    </div>
+    <div class="acts">
+      <span class="toast" id="msg" hidden style="position:static; transform:none"></span>
+      <button class="btn" id="refreshBtn" type="button">刷新</button>
+    </div>
+  </div>
+
+  <div class="listcard" id="list"><div class="empty"><span class="eic">…</span><b>正在读取下载记录</b><span>马上就好。</span></div></div>
+
+  <div class="note">文件保存在下载目录（默认系统「下载」文件夹，可在批量页改）。缓存文件超过 24 小时会被自动清理，记录仍保留并标为「文件已清理」；删除记录会同时删掉对应文件。</div>
+</div>
+
+<div class="mask" id="aboutMask2" hidden><div class="aboutframe"><iframe id="aboutFrame" title="关于清影" src="about:blank"></iframe></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(s){ return document.querySelector(s); };
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  var toastTimer = null;
+  function toast(t){ var el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(function(){ el.hidden = true; }, 2400); }
+  function fmtBytes(n){ n = +n || 0; if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB'; if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'; if (n >= 1024) return Math.round(n / 1024) + ' KB'; return n + ' B'; }
+  function fmtWhen(ts){ var t = new Date((+ts || 0) * 1000); var p = function(x){ return String(x).padStart(2, '0'); }; return (t.getMonth() + 1) + '-' + p(t.getDate()) + ' ' + p(t.getHours()) + ':' + p(t.getMinutes()); }
+  function kindOf(it){
+    var s = ((it.name || '') + ' ' + (it.file || '') + ' ' + (it.kind || '')).toLowerCase();
+    if (/\.(mp3|m4a|aac|wav|flac|ogg)$/.test(s) || /audio/.test(s)) return {k:'audio', label:'音频'};
+    if (/\.(zip)$/.test(s) || /zip|images|gallery|图集/.test(s)) return {k:'zip', label:'图集 ZIP'};
+    if (/\.(gif)$/.test(s)) return {k:'video', label:'GIF'};
+    if (/\.(jpe?g|png|webp|avif)$/.test(s) || /image/.test(s)) return {k:'zip', label:'图片'};
+    return {k:'video', label:'视频'};
+  }
+
+  var ITEMS = [];
+  async function load(){
+    var box = $('#list');
+    try {
+      var d = await (await fetch('/api/history', {cache: 'no-store'})).json();
+      ITEMS = (d && d.ok && d.items) || [];
+      var n = ITEMS.length, alive = ITEMS.filter(function(x){ return x.exists; }).length;
+      $('#sub').textContent = n
+        ? ('共 ' + n + ' 条记录 · ' + alive + ' 个文件还在本机（缓存文件超过 24 小时会被清理，记录保留）')
+        : '下载完成的视频 / GIF / 音频 / 图集 ZIP 会留档在这里：可重新下载、打开所在文件夹或删除。';
+      if (!n){ box.innerHTML = '<div class="empty"><span class="eic">↓</span><b>还没有下载记录</b><span>在主页或批量页下载完成后，文件会出现在这里。</span></div>'; return; }
+      box.innerHTML = ITEMS.map(function(it){
+        var kd = kindOf(it), gone = !it.exists;
+        return '<div class="lrow ' + kd.k + (gone ? ' gone' : '') + '">'
+          + '<div class="lic">' + esc(kd.label) + '</div>'
+          + '<div class="lmain"><div class="lname" title="' + esc(it.name || it.file || '') + '">' + esc(it.name || it.file || '（未命名）') + '</div>'
+          + '<div class="lmeta"><span>' + esc(it.platform || '本地下载') + '</span><span class="dot">·</span>'
+          + (gone ? '<span class="gone">文件已清理</span>' : '<span>' + fmtBytes(it.size) + '</span>')
+          + '<span class="dot">·</span><span>' + fmtWhen(it.at) + '</span></div></div>'
+          + '<div class="lb">'
+          + (gone ? '' : '<button class="btn mini" data-a="open" data-f="' + esc(it.file) + '" type="button">打开位置</button>'
+                    + '<button class="btn mini" data-a="again" data-f="' + esc(it.file) + '" data-n="' + esc(it.name || '') + '" type="button">重新下载</button>')
+          + '<button class="btn mini danger" data-a="del" data-i="' + esc(it.id) + '" type="button">删除</button>'
+          + '</div></div>';
+      }).join('');
+    } catch (e) {
+      box.innerHTML = '<div class="empty"><span class="eic">!</span><b>读取下载记录失败</b><span>本机服务没响应，稍后点右上角「刷新」。</span></div>';
+    }
+  }
+
+  var delArm = null, delTimer = null;
+  $('#list').addEventListener('click', async function(e){
+    var b = e.target.closest('[data-a]'); if (!b) return;
+    var a = b.dataset.a;
+    if (a === 'again'){
+      var q = new URLSearchParams({f: b.dataset.f, name: b.dataset.n || b.dataset.f}).toString();
+      location.href = '/api/local?' + q; return;
+    }
+    if (a === 'open'){
+      try {
+        var r = await (await fetch('/api/reveal', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({f: b.dataset.f})})).json();
+        if (!r.ok) toast(r.error || '打不开所在文件夹');
+      } catch (err){ toast('连不上本机服务'); }
+      return;
+    }
+    if (a === 'del'){
+      if (delArm !== b){
+        if (delArm) delArm.textContent = '删除';
+        delArm = b; b.textContent = '确认删除？';
+        clearTimeout(delTimer); delTimer = setTimeout(function(){ if (delArm === b){ b.textContent = '删除'; delArm = null; } }, 3000);
+        return;
+      }
+      clearTimeout(delTimer); delArm = null; b.disabled = true;
+      try {
+        await fetch('/api/history/delete', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id: b.dataset.i})});
+        toast('已删除记录与文件'); load();
+      } catch (err){ b.disabled = false; toast('删除失败：连不上本机服务'); }
+    }
+  });
+  $('#refreshBtn').addEventListener('click', function(){ load(); toast('已刷新下载记录'); });
+
+  /* 主题（与首页一致：auto → dark → light） */
+  function applyTheme(mode){
+    localStorage.setItem('qingying.theme', mode);
+    document.documentElement.dataset.themeMode = mode;
+    var dark = mode === 'dark' || (mode === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+    if (dark) document.documentElement.dataset.theme = 'dark'; else document.documentElement.removeAttribute('data-theme');
+    var mt = document.getElementById('metaTheme'); if (mt) mt.setAttribute('content', dark ? '#0F1013' : '#F4F2ED');
+  }
+  $('#themeBtn').addEventListener('click', function(){
+    var cur = document.documentElement.dataset.themeMode || 'auto';
+    applyTheme(cur === 'auto' ? 'dark' : (cur === 'dark' ? 'light' : 'auto'));
+  });
+
+  /* 关于清影：iframe 加载首页关于面板 */
+  var aboutMask2 = $('#aboutMask2'), aboutFrame = $('#aboutFrame');
+  $('#aboutBtn2').addEventListener('click', function(){
+    if (aboutFrame.src.indexOf('embed=about') < 0) aboutFrame.src = '/?embed=about';
+    aboutMask2.hidden = false;
+  });
+  aboutMask2.addEventListener('click', function(e){ if (e.target === aboutMask2) aboutMask2.hidden = true; });
+  window.addEventListener('message', function(e){ if (e.data && e.data.type === 'qy-about-close') aboutMask2.hidden = true; });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && !aboutMask2.hidden) aboutMask2.hidden = true; });
+
+  /* 离线横幅：/api/ping 每 3 秒 */
+  var bar = $('#offlineBar');
+  $('#offlineRestart').addEventListener('click', function(){ try { location.href = 'qying://start'; } catch (e) {} });
+  var wasDown = false;
+  async function ping(){
+    var ok = false;
+    try {
+      var ctl = new AbortController(); var tm = setTimeout(function(){ ctl.abort(); }, 2200);
+      var r = await fetch('/api/ping', {cache:'no-store', signal: ctl.signal}); clearTimeout(tm);
+      ok = !!(await r.json()).ok;
+    } catch (e) { ok = false; }
+    bar.hidden = ok;
+    if (ok && wasDown) load();
+    wasDown = !ok;
+  }
+  load(); ping(); setInterval(ping, 3000);
+})();
+</script>
+</body>
+</html>
