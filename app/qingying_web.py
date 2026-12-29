@@ -448,7 +448,10 @@ def _bili_meta(url: str):
             except Exception:
                 continue
         pages.sort(key=lambda x: x["page"])
-        return {"title": str(data.get("title") or "").strip(), "pages": pages}
+        owner = data.get("owner") if isinstance(data.get("owner"), dict) else {}
+        return {"title": str(data.get("title") or "").strip(), "pages": pages,
+                "owner": str(owner.get("name") or "").strip(), "cover": str(data.get("pic") or ""),
+                "desc": str(data.get("desc") or "").strip()}
     except Exception:
         return {}
 
@@ -465,19 +468,36 @@ def _vendor_parse_data(url: str):
     return {}
 
 
-def _bili_attach_parts(payload, url: str, dd: dict = None):
-    """多 P 视频：给结果挂 parts（按 P1..Pn 排序，带每一 P 的标题、时长、直链，标出当前 P）。
+def _bili_attach_parts(payload, url: str, dd: dict = None, meta: dict = None, fallback: bool = False):
+    """B 站结果统一收尾（v1.29 / Sprint1A）：补 bvid/owner/total/current；多 P 再挂 parts。
 
-    直链来自 vendor 的 video_url + video_list（按页顺序一一对应）；数量对不上就不给直链，前端改成「解析」。
+    - meta：调用方已取到的 view 元数据（**同一次解析最多请求一次 view**）；传 None 才会自己取（旧调用方式兼容）。
+    - 解析阶段不再为每个 P 请求播放流；每 P 的播放流由下载任务按 cid 取（_bili_streams）。
+    - dd 只在 vendor 回退通道里传：仍按旧逻辑在数量对上时给 parts[].download（旧字段保留）。
+    - fallback=True 表示走的是 vendor 回退（vendor 只认 pages[0] 当主视频）：若链接带了 ?p>1，
+      不伪造数据 —— 把 current 标回 1，并写入 p_requested / parts_fallback 供前端/排查使用。
     """
-    meta = _bili_meta(url)
-    pages = (meta or {}).get("pages") or []
+    if meta is None:
+        meta = _bili_meta(url)
+    if not isinstance(meta, dict):
+        meta = {}
+    pages = meta.get("pages") or []
+    payload["bvid"] = _bili_bvid(url)
+    if meta.get("owner"):
+        payload["owner"] = meta["owner"]
+    if pages:
+        payload["total"] = len(pages)
+        payload["current"] = _bili_page_no(url) if len(pages) > 1 else 1
     if len(pages) < 2:
         return payload
     cur = _bili_page_no(url)
+    if fallback and cur > 1:
+        payload["p_requested"] = cur
+        payload["parts_fallback"] = True
+        cur = 1
     main_title = str(payload.get("title") or "").strip()
     if meta.get("title"):
-        # yt 通道（带 Cookie 走 yt-dlp）的多 P 标题会带 "p01 分P名" 前缀，统一换成视频主标题
+        # yt 通道多 P 的标题会带 "p01 分P名" 前缀，统一换成视频主标题
         main_title = meta["title"]
         payload["title"] = main_title
     base = safe_name(main_title)
@@ -504,6 +524,7 @@ def _bili_attach_parts(payload, url: str, dd: dict = None):
         parts.append(item)
     payload["parts"] = parts
     payload["parts_kind"] = "bili"
+    payload["current"] = cur
     return payload
 
 
@@ -1483,15 +1504,18 @@ def api_parse():
 
     if _is_yt(url):
         return jsonify(yt_parse(url))
-    if _is_bili(url) and _bili_cookie():
-        # 有 B 站登录态：优先走 yt-dlp（DASH，1080P 起，音视频本机合并）；失败再回退老解析器
+    bili_meta = None
+    if _is_bili(url):
+        # v1.29 / Sprint1A：B 站统一入口 ——
+        #   ① 合集元数据（view）只取这一次，之后复用（不再在 attach_parts 里二次请求）；
+        #   ② 先走 yt-dlp（只解析「当前 P」的清晰度/DASH；带不带 Cookie 都先试，yt-dlp 认 ?p=N）；
+        #   ③ yt 不行（如彻底无 Cookie 被 412）才回退 vendor；回退时不再重复取 view、也不再用 vendor 预取全部分P直链。
+        bili_meta = _bili_meta(url)
         try:
             r_yt = yt_parse(url)
             if r_yt.get("ok"):
                 try:
-                    # v1.28：多 P 时补上「分P 列表」——直链再问一次 vendor（yt 通道只认识当前 P）
-                    if len((_bili_meta(url) or {}).get("pages") or []) > 1:
-                        r_yt = _bili_attach_parts(r_yt, url, _vendor_parse_data(url))
+                    r_yt = _bili_attach_parts(r_yt, url, None, bili_meta)
                 except Exception:
                     pass
                 return jsonify(r_yt)
@@ -1633,10 +1657,10 @@ def api_parse():
         payload["cover_same"] = bool(cover_raw) and any((im.get("raw") or "") == cover_raw for im in images)
     except Exception:
         payload["cover_same"] = False
-    # v1.28：B 站多 P → 挂上「分P 列表」（按 P1..Pn 排序，带标题/时长/直链/当前 P）
+    # v1.29：B 站 → 用解析入口那一次 view 元数据收尾（不重复请求 view）；此处是 vendor 回退通道
     if _is_bili(url):
         try:
-            payload = _bili_attach_parts(payload, url, dd)
+            payload = _bili_attach_parts(payload, url, dd, bili_meta if bili_meta is not None else {}, fallback=True)
         except Exception:
             pass
     return jsonify(payload)
