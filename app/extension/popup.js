@@ -273,3 +273,23 @@ clearBtn.addEventListener('click', async () => {
 });
 
 refreshAll(false);
+
+/* v1.3：清影页面点「用扩展一键获取」时，由扩展打开 popup.html?auto=1 —— 这里等状态就绪后自动点一次
+   「一键获取并发送到清影」，用户不用再点。工具栏打开的弹窗地址里没有 auto=1，不会自动发。 */
+(function autoSendFromPage() {
+  if (!/[?&]auto=1\b/.test(location.search)) return;
+  if (location.protocol !== 'chrome-extension:') return;
+  let tries = 0;
+  const timer = setInterval(() => {
+    tries++;
+    if (UP && STATUS && STATUS.platforms && !go.disabled) {
+      clearInterval(timer);
+      if (!/正在/.test(msg.textContent || '')) go.click();
+      return;
+    }
+    if (tries >= 25) {
+      clearInterval(timer);
+      say(UP ? '没读到平台列表：请点下面的「一键获取并发送到清影」。' : '清影没有启动：先打开清影，再点「一键获取并发送到清影」。', 'bad');
+    }
+  }, 300);
+})();

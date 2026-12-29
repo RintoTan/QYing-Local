@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>清影 LOCAL · 批量下载（交互原型 v2）</title>
+<link rel="icon" href="../app/static/logo.svg" type="image/svg+xml">
+<style>
+  :root{
+    --bg:#F4F2ED; --card:#FFFFFF; --ink:#16171B; --ink-2:#3A3C44; --muted:#777A84;
+    --line:rgba(22,23,27,.08); --line-2:rgba(22,23,27,.14); --accent:#FF5A2A; --accent-ink:#C2420D;
+    --green:#0B7A54; --red:#B4322B; --amber:#8F5E14;
+    --chip:#F3F1EC; --chip-2:#ECE9E2; --hover:rgba(22,23,27,.045); --track:#ECE9E3;
+    --shadow:0 20px 50px -30px rgba(22,23,27,.32), 0 2px 6px rgba(22,23,27,.03);
+    --err-bg:#FFF1EC; --err-bd:#FFD9CC; --err-fg:#9A3512;
+    --sel-bg:#FFF7F3;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--ink); min-height:100vh;
+    font:14px/1.6 "SF Pro Display",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:780px; margin:0 auto; padding:26px 20px 90px}
+  /* 页头（与现有页面一致） */
+  .top{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:22px; flex-wrap:wrap; row-gap:10px}
+  .brand{display:flex; align-items:center; gap:10px; font-weight:700; font-size:17px; letter-spacing:.01em; white-space:nowrap; flex:none}
+  .brand .mark{width:26px; height:26px; border-radius:8px; background:url("../app/static/logo.svg") center/100% 100% no-repeat}
+  .brand em{font-style:normal; font-weight:500; font-size:12px; color:var(--muted); margin-left:2px; letter-spacing:.08em}
+  .brand .sep{width:1px; height:14px; background:var(--line-2); margin:0 2px}
+  .brand .where{font-weight:650; font-size:13px; color:var(--ink-2)}
+  .top-right{display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:flex-end}
+  .pill,.ghostbtn{display:inline-flex; align-items:center; gap:6px; height:33px; padding:0 12px; border-radius:999px; border:1px solid var(--line-2); background:var(--card); color:var(--ink-2); font:inherit; font-size:12.5px; white-space:nowrap; cursor:pointer; text-decoration:none}
+  .ghostbtn:hover{border-color:var(--accent); color:var(--accent-ink)}
+  .hero{margin:0 0 16px}
+  .hero h1{margin:0; font-size:26px; font-weight:750; letter-spacing:-.02em; line-height:1.3}
+  .hero p{margin:6px 0 0; font-size:12.5px; color:var(--muted); line-height:1.65}
+
+  .card{background:var(--card); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow)}
+  /* 输入卡 */
+  .inbox{padding:18px 20px}
+  .inbox textarea{width:100%; min-height:92px; border:0; outline:0; resize:vertical; background:transparent; color:var(--ink); font:inherit; font-size:14px; line-height:1.7}
+  .inbox textarea::placeholder{color:var(--muted); opacity:.9}
+  .inbar{display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding-top:12px; border-top:1px solid var(--line)}
+  .cnt{display:inline-flex; align-items:center; gap:7px; margin-right:auto; height:28px; padding:0 11px; border-radius:999px; background:var(--chip-2); color:var(--ink-2); font-size:11.5px; font-weight:600}
+  .cnt i{width:6px; height:6px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 3px rgba(255,90,42,.14)}
+  .btn{display:inline-flex; align-items:center; justify-content:center; gap:5px; height:32px; padding:0 13px; border-radius:10px; border:1px solid var(--line-2); background:var(--card); color:var(--ink-2); font:inherit; font-size:12.5px; cursor:pointer}
+  .btn:hover{border-color:var(--accent); color:var(--accent-ink); background:var(--sel-bg)}
+  .btn.ghost{border-color:transparent; background:transparent}
+  .btn.ghost:hover{background:var(--hover); color:var(--ink)}
+  .btn.primary{height:36px; padding:0 18px; border:0; border-radius:11px; background:linear-gradient(135deg,#EF5A22,#D43F0C); color:#fff; font-weight:650; box-shadow:0 10px 22px -14px rgba(255,90,42,.9)}
+  .btn.primary:hover{filter:brightness(1.04); color:#fff}
+  .btn.sm{height:28px; padding:0 10px; font-size:11.5px; border-radius:9px}
+
+  /* 区块标题行 */
+  .sechead{display:flex; align-items:center; gap:10px; margin:22px 2px 10px}
+  .sechead h3{margin:0; font-size:14px; font-weight:750; display:flex; align-items:center; gap:8px}
+  .sechead h3::before{content:""; width:3px; height:15px; border-radius:2px; background:linear-gradient(180deg,#FF8A5B,#E8480F)}
+  .sechead .n{font-size:11.5px; font-weight:600; color:var(--ink-2); background:var(--chip-2); border-radius:999px; padding:2px 9px}
+  .sechead .sp{flex:1}
+  .sechead .btn.primary{height:33px; padding:0 14px; font-size:12.5px; border-radius:10px}
+
+  /* 解析结果：卡片行 */
+  .list{overflow:hidden}
+  .row{display:flex; align-items:center; gap:14px; padding:14px 16px; border-top:1px solid var(--line); position:relative}
+  .row:first-child{border-top:0}
+  .row:hover{background:var(--hover)}
+  .row .cover{width:86px; height:56px; border-radius:11px; flex:none; position:relative; overflow:hidden; background:var(--track)}
+  .row .cover .ph{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:10px; color:#fff; font-weight:700; letter-spacing:.04em}
+  .row .cover .dur{position:absolute; right:5px; bottom:4px; font-size:9.5px; color:#fff; background:rgba(10,10,12,.62); border-radius:5px; padding:1px 4px; font-variant-numeric:tabular-nums}
+  .row .main{flex:1; min-width:0}
+  .row .ttl{font-size:13px; font-weight:650; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .row .meta{display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:5px; font-size:11px; color:var(--muted)}
+  .tag{display:inline-flex; align-items:center; gap:4px; height:20px; padding:0 7px; border-radius:6px; background:var(--chip); color:var(--ink-2); font-size:10.5px; font-weight:600}
+  .tag.dot::before{content:""; width:5px; height:5px; border-radius:50%; background:var(--green)}
+  .tag.warn{background:#FFF3E6; color:var(--amber)}
+  .row .ops{display:flex; align-items:center; gap:8px; flex:none}
+  /* 清晰度：胶囊下拉 */
+  .qsel{position:relative}
+  .qsel select{-webkit-appearance:none; appearance:none; height:32px; max-width:172px; padding:0 26px 0 11px; border-radius:10px; border:1px solid var(--line-2); background:var(--card); color:var(--ink); font:inherit; font-size:12px; font-weight:600; cursor:pointer;
+    background-image:url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23777A84' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 9px center}
+  .qsel select:hover{border-color:var(--accent)}
+  .qsel select:focus{outline:0; border-color:var(--accent)}
+  /* 类型：小分段 */
+  .seg{display:inline-flex; padding:2px; border-radius:10px; background:var(--chip); border:1px solid var(--line)}
+  .seg button{border:0; background:transparent; font:inherit; font-size:11px; font-weight:600; color:var(--muted); height:26px; padding:0 9px; border-radius:8px; cursor:pointer; white-space:nowrap}
+  .seg button.on{background:var(--card); color:var(--ink); box-shadow:0 1px 2px rgba(22,23,27,.10)}
+  .seg button:disabled{opacity:.35; cursor:default}
+  /* 行内下载按钮 */
+  .dl{height:32px; padding:0 14px; border-radius:10px; border:1px solid var(--ink); background:var(--ink); color:#fff; font:inherit; font-size:12px; font-weight:650; cursor:pointer; white-space:nowrap}
+  .dl:hover{background:#000; border-color:#000}
+  .dl.queued{background:var(--card); color:var(--green); border-color:rgba(11,122,84,.35); cursor:default}
+  .dl.queued::before{content:"✓ "}
+  .row.err{background:linear-gradient(90deg,rgba(180,50,43,.05),transparent 60%)}
+  .row.err .ttl{color:var(--ink-2)}
+  .row.err .why{font-size:11px; color:var(--err-fg); margin-top:4px; line-height:1.5}
+  .row.err .dl{background:var(--card); color:var(--ink-2); border-color:var(--line-2)}
+  .row.dim .cover{opacity:.55}
+  /* 行内「加入队列后」的轻提示 */
+  .row.flash::after{content:""; position:absolute; inset:0; background:rgba(11,122,84,.06); pointer-events:none; animation:flash .7s ease-out forwards}
+  @keyframes flash{to{opacity:0}}
+
+  /* 批量设置浮层 */
+  .popwrap{position:relative}
+  .pop{position:absolute; right:0; top:42px; width:288px; z-index:20; background:var(--card); border:1px solid var(--line); border-radius:16px; box-shadow:0 26px 60px -26px rgba(22,23,27,.45), 0 2px 8px rgba(22,23,27,.06); padding:14px 14px 12px}
+  .pop[hidden]{display:none}
+  .pop h5{margin:0 0 10px; font-size:12.5px; font-weight:750; color:var(--ink)}
+  .pop .f{margin-bottom:11px}
+  .pop .fl{font-size:11px; color:var(--muted); margin-bottom:5px}
+  .pop .seg{width:100%; background:var(--chip)}
+  .pop .seg button{flex:1; height:28px; font-size:11.5px}
+  .pop .acts{display:flex; justify-content:flex-end; gap:8px; margin-top:4px}
+  .pop .acts .btn{height:30px; font-size:12px; border-radius:9px}
+
+  /* 下载队列：紧凑条 */
+  .queue{padding:4px 0}
+  .qrow{display:flex; align-items:center; gap:12px; padding:12px 16px; border-top:1px dashed var(--line)}
+  .qrow:first-child{border-top:0}
+  .qrow .qi{width:34px; height:34px; border-radius:10px; flex:none; display:flex; align-items:center; justify-content:center; background:#26282E; color:#fff; font-size:12px; font-weight:700}
+  .qrow .qm{flex:1; min-width:0}
+  .qrow .qt{font-size:12.5px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .qrow .qbar{height:4px; border-radius:999px; background:var(--track); margin-top:7px; overflow:hidden}
+  .qrow .qbar i{display:block; height:100%; width:0; border-radius:999px; background:linear-gradient(90deg,#FF8A5B,#FF5A2A); transition:width .35s}
+  .qrow.done .qbar i{background:var(--green)}
+  .qrow .qp{width:42px; text-align:right; font-size:11.5px; font-variant-numeric:tabular-nums; color:var(--muted); flex:none}
+  .qrow.done .qp{color:var(--green); font-weight:700}
+  .qrow .qact{flex:none}
+  .queue-empty{padding:26px 16px; display:flex; flex-direction:column; align-items:center; gap:3px; color:var(--muted); font-size:12.5px}
+  .queue-empty .eic{width:34px; height:34px; border-radius:11px; background:#26282E; color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:15px; margin-bottom:5px}
+  .queue-empty b{font-size:13px; color:var(--ink); font-weight:650}
+
+  .dirbar{display:flex; align-items:center; gap:8px; margin-top:12px; padding:0 4px; font-size:11.5px; color:var(--ink-2); flex-wrap:wrap}
+  .dirbar span.p{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; color:var(--ink); background:var(--chip); padding:3px 8px; border-radius:7px; max-width:420px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .dirbar .btn{margin-left:auto}
+  .note{margin-top:22px; padding:12px 14px; border-radius:14px; background:var(--chip); font-size:11.5px; color:var(--ink-2); line-height:1.7}
+  .toast{position:fixed; left:50%; bottom:28px; transform:translateX(-50%); background:rgba(20,20,24,.92); color:#fff; font-size:12px; padding:9px 15px; border-radius:999px; z-index:99; box-shadow:0 12px 30px rgba(0,0,0,.28); opacity:0; pointer-events:none; transition:opacity .2s}
+  .toast.show{opacity:1}
+  @media (max-width:680px){
+    .row{flex-wrap:wrap}
+    .row .ops{width:100%; justify-content:flex-end}
+    .row .ops .qsel{flex:1}
+    .row .ops .qsel select{width:100%; max-width:none}
+    .pop{right:-8px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><span class="mark"></span><span>清影</span><em>LOCAL</em><span class="sep"></span><span class="where">批量下载</span></div>
+    <div class="top-right">
+      <span class="pill">仅本机运行 · 所有处理都在本机完成</span>
+      <a class="ghostbtn" href="#">← 单条解析</a>
+      <a class="ghostbtn" href="#">关于清影</a>
+    </div>
+  </header>
+
+  <div class="hero">
+    <h1>批量下载</h1>
+    <p>贴一批链接 → 逐条解析 → 每行选清晰度直接点「下载」，或一键全部下载（原型演示，数据为假）。</p>
+  </div>
+
+  <!-- 输入 -->
+  <div class="card inbox">
+    <textarea id="inp" rows="3" placeholder="每行一条链接，或直接粘一整段文案（自动抽出所有链接并去重）"></textarea>
+    <div class="inbar">
+      <span class="cnt" id="cnt"><i></i>已识别 6 条链接</span>
+      <button class="btn ghost" type="button">粘贴</button>
+      <button class="btn ghost" type="button">清空</button>
+      <button class="btn primary" type="button" id="parseBtn">开始解析</button>
+    </div>
+  </div>
+
+  <!-- 解析结果 -->
+  <div class="sechead">
+    <h3>解析结果 <span class="n" id="resN">6</span></h3>
+    <span class="sp"></span>
+    <div class="popwrap">
+      <button class="btn" type="button" id="setBtn">批量设置 ⚙</button>
+      <div class="pop" id="pop" hidden>
+        <h5>批量设置</h5>
+        <div class="f">
+          <div class="fl">清晰度</div>
+          <div class="seg" data-g="q"><button data-v="highest" class="on">最高可用</button><button data-v="1080">1080P</button><button data-v="720">720P</button></div>
+        </div>
+        <div class="f">
+          <div class="fl">类型</div>
+          <div class="seg" data-g="t"><button data-v="keep" class="on">保持各行</button><button data-v="video">全部视频</button><button data-v="audio">全部仅音频</button></div>
+        </div>
+        <div class="f">
+          <div class="fl">应用范围</div>
+          <div class="seg" data-g="s"><button data-v="all" class="on">全部条目</button><button data-v="undone">仅没下载的</button></div>
+        </div>
+        <div class="acts"><button class="btn ghost" type="button" id="popCancel">取消</button><button class="btn primary" type="button" id="popApply">应用</button></div>
+      </div>
+    </div>
+    <button class="btn primary" type="button" id="allBtn">全部下载</button>
+  </div>
+  <div class="card list" id="list"></div>
+
+  <!-- 下载队列 -->
+  <div class="sechead">
+    <h3>下载队列 <span class="n" id="qn">0</span></h3>
+  </div>
+  <div class="card queue" id="queue"></div>
+  <div class="dirbar">下载目录 <span class="p">/Users/rinto/Downloads</span><button class="btn sm" type="button">更改目录</button></div>
+
+  <div class="note">这一版的原型逻辑：去掉勾选框、全选/反选、统一清晰度那一行和底部固定条 —— 每行自己带「清晰度 + 类型 + 下载」；要批量改就点「批量设置」；要全下就点「全部下载」。真实解析、登录态、后台队列仍由本机服务负责，原型只演示交互与视觉。</div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(s){ return document.querySelector(s); };
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  var toastT = null;
+  function toast(t){ var el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(function(){ el.classList.remove('show'); }, 2000); }
+
+  var ITEMS = [
+    { id:'a1', title:'海边日落延时摄影 · 4K 原片', plat:'B 站', up:'拾光影像', dur:'02:14', tone:['#2f3b52','#ff8a5b'], note:'1920×1080 · H.264', qs:[['highest','最高 · 1080P 60fps'],['1080','1080P · H.264'],['720','720P · H.264']], type:'video', gal:false, state:'ok' },
+    { id:'a2', title:'城市夜景航拍合集（含 3 段）', plat:'抖音', up:'夜行灯', dur:'00:48', tone:['#3b2f52','#ff5a2a'], note:'无水印原片 · 1080P', qs:[['highest','无水印原片 · 1080P'],['720','高清 · 720P']], type:'video', gal:false, state:'ok' },
+    { id:'a3', title:'手冲咖啡 6 步图解', plat:'小红书', up:'豆子研究所', dur:'图集 9 张', tone:['#1f3d33','#7bd0a0'], note:'图集 · 9 张', qs:[['highest','原图 · 9 张']], type:'zip', gal:true, state:'ok' },
+    { id:'a4', title:'夜跑歌单｜节拍混剪', plat:'YouTube', up:'RunLoop', dur:'03:26', tone:['#3a2a2a','#ffb15b'], note:'2160×3840 · 竖屏', qs:[['highest','2160P · VP9'],['1080','1080P · H.264'],['720','720P · H.264']], type:'video', gal:false, state:'ok' },
+    { id:'a5', title:'这条链接需要登录后才有内容', plat:'X', up:'—', dur:'—', tone:['#2a2c33','#7b7f8a'], note:'', qs:[], type:'video', gal:false, state:'err', why:'平台返回「内容不可用」：先到 关于清影 → 登录态 配好 X 再试。' },
+    { id:'a6', title:'雨夜街头 35mm 胶片感 B-roll', plat:'快手', up:'阿穗', dur:'01:07', tone:['#263242','#ff9a78'], note:'1080×1920 · H.264', qs:[['highest','原画 · 1080P'],['720','流畅 · 720P']], type:'video', gal:false, state:'ok' }
+  ];
+  var DOWNLOADED = {};
+  var QUEUE = [];
+  var qSeq = 0;
+
+  function renderList(){
+    var ok = ITEMS.filter(function(it){ return it.state === 'ok'; }).length;
+    $('#resN').textContent = String(ITEMS.length);
+    $('#list').innerHTML = ITEMS.map(function(it){
+      if (it.state === 'err'){
+        return '<div class="row err dim" data-id="' + it.id + '">' +
+          '<div class="cover"><span class="ph" style="background:linear-gradient(135deg,' + it.tone[0] + ',' + it.tone[1] + ')">—</span></div>' +
+          '<div class="main"><div class="ttl">' + esc(it.title) + '</div>' +
+            '<div class="meta"><span class="tag warn">解析失败</span><span>' + esc(it.plat) + '</span></div>' +
+            '<div class="why">' + esc(it.why || '') + '</div></div>' +
+          '<div class="ops"><button class="btn sm" type="button" data-act="retry">重试</button></div>' +
+        '</div>';
+      }
+      var done = !!DOWNLOADED[it.id];
+      var qOpts = it.qs.map(function(q){ return '<option value="' + q[0] + '">' + esc(q[1]) + '</option>'; }).join('');
+      var seg = '<div class="seg" data-id="' + it.id + '">' +
+        '<button type="button" data-type="video"' + (it.type === 'video' ? ' class="on"' : '') + '>视频</button>' +
+        '<button type="button" data-type="audio"' + (it.type === 'audio' ? ' class="on"' : '') + '>仅音频</button>' +
+        (it.gal ? '<button type="button" data-type="zip"' + (it.type === 'zip' ? ' class="on"' : '') + '>图集 ZIP</button>' : '') +
+        '</div>';
+      return '<div class="row" data-id="' + it.id + '">' +
+        '<div class="cover"><span class="ph" style="background:linear-gradient(135deg,' + it.tone[0] + ',' + it.tone[1] + ')">' + esc(it.plat) + '</span><span class="dur">' + esc(it.dur) + '</span></div>' +
+        '<div class="main"><div class="ttl" title="' + esc(it.title) + '">' + esc(it.title) + '</div>' +
+          '<div class="meta"><span class="tag dot">已解析</span><span>' + esc(it.plat) + ' · ' + esc(it.up) + '</span><span>' + esc(it.note) + '</span></div></div>' +
+        '<div class="ops">' + (it.type === 'audio' ? '' : '<span class="qsel"><select data-id="' + it.id + '" title="清晰度">' + qOpts + '</select></span>') +
+          seg +
+          '<button class="dl' + (done ? ' queued' : '') + '" type="button" data-act="dl" data-id="' + it.id + '">' + (done ? '已入队' : '下载') + '</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  function renderQueue(){
+    $('#qn').textContent = String(QUEUE.length);
+    if (!QUEUE.length){
+      $('#queue').innerHTML = '<div class="queue-empty"><span class="eic">↓</span><b>还没有下载任务</b><span>在上面任意一行点「下载」，或点右上角「全部下载」。</span></div>';
+      return;
+    }
+    $('#queue').innerHTML = QUEUE.map(function(j){
+      var pct = Math.round(j.p || 0);
+      var cls = j.done ? ' done' : '';
+      return '<div class="qrow' + cls + '" data-qid="' + j.qid + '">' +
+        '<span class="qi">' + esc(j.kind === 'audio' ? '♪' : (j.kind === 'zip' ? '⊞' : '▶')) + '</span>' +
+        '<div class="qm"><div class="qt">' + esc(j.title) + ' <span style="color:var(--muted);font-weight:500">· ' + esc(j.q) + '</span></div><div class="qbar"><i style="width:' + pct + '%"></i></div></div>' +
+        '<span class="qp">' + (j.done ? '完成' : pct + '%') + '</span>' +
+        '<span class="qact">' + (j.done ? '<button class="btn sm" type="button" data-qact="open">打开位置</button>' : '<button class="btn sm ghost" type="button" data-qact="cancel">取消</button>') + '</span>' +
+      '</div>';
+    }).join('');
+  }
+
+  function enqueue(it){
+    if (DOWNLOADED[it.id]) return;
+    DOWNLOADED[it.id] = true;
+    var sel = document.querySelector('select[data-id="' + it.id + '"]');
+    var label = '自动';
+    if (sel) { var o = sel.options[sel.selectedIndex]; label = o ? o.textContent : label; }
+    if (it.type === 'audio') label = '仅音频 MP3 · 192k';
+    if (it.type === 'zip') label = '图集 ZIP · 原图';
+    var job = { qid: 'q' + (++qSeq), title: it.title, q: label, kind: it.type, p: 0, done: false, src: it.id };
+    QUEUE.unshift(job);
+    renderList(); renderQueue();
+    var row = document.querySelector('.row[data-id="' + it.id + '"]');
+    if (row){ row.classList.add('flash'); setTimeout(function(){ row.classList.remove('flash'); }, 760); }
+    var iv = setInterval(function(){
+      if (job.done) { clearInterval(iv); return; }
+      job.p = Math.min(100, job.p + (6 + Math.random() * 11));
+      if (job.p >= 100){ job.p = 100; job.done = true; clearInterval(iv); }
+      var el = document.querySelector('.qrow[data-qid="' + job.qid + '"]');
+      if (el){
+        var bar = el.querySelector('.qbar i'), p = el.querySelector('.qp');
+        if (bar) bar.style.width = job.p + '%';
+        if (p) p.textContent = job.done ? '完成' : Math.round(job.p) + '%';
+        if (job.done){ el.classList.add('done'); el.querySelector('.qact').innerHTML = '<button class="btn sm" type="button" data-qact="open">打开位置</button>'; }
+      }
+    }, 420);
+  }
+
+  function toastQueue(){ toast('已加入下载队列'); }
+
+  // 行内操作
+  $('#list').addEventListener('click', function(e){
+    var t = e.target;
+    var segBtn = t.closest && t.closest('.seg button');
+    if (segBtn){
+      var seg = segBtn.parentNode, id = seg.getAttribute('data-id');
+      var it = ITEMS.filter(function(x){ return x.id === id; })[0];
+      if (it && !segBtn.disabled){
+        it.type = segBtn.getAttribute('data-type');
+        seg.querySelectorAll('button').forEach(function(b){ b.classList.toggle('on', b === segBtn); });
+        // 仅音频 / 图集 ZIP 时不需要清晰度
+        var q = document.querySelector('.qsel[data-for="' + id + '"]');
+        renderList();
+      }
+      return;
+    }
+    var act = t.getAttribute && t.getAttribute('data-act');
+    if (act === 'dl'){
+      var id2 = t.getAttribute('data-id');
+      var it2 = ITEMS.filter(function(x){ return x.id === id2; })[0];
+      if (it2){ enqueue(it2); toastQueue(); }
+      return;
+    }
+    if (act === 'retry'){ toast('原型演示：重试会重新解析这一条'); }
+  });
+
+  // 队列操作
+  $('#queue').addEventListener('click', function(e){
+    var b = e.target.closest && e.target.closest('[data-qact]');
+    if (!b) return;
+    var row = b.closest('.qrow'); var qid = row.getAttribute('data-qid');
+    if (b.getAttribute('data-qact') === 'cancel'){
+      QUEUE = QUEUE.filter(function(j){ return j.qid !== qid; });
+      renderQueue();
+    } else { toast('原型演示：会打开文件所在位置'); }
+  });
+
+  // 全部下载
+  $('#allBtn').addEventListener('click', function(){
+    var todo = ITEMS.filter(function(it){ return it.state === 'ok' && !DOWNLOADED[it.id]; });
+    if (!todo.length){ toast('能下载的都已经在队列里了'); return; }
+    todo.forEach(function(it){ enqueue(it); });
+    toast('已把 ' + todo.length + ' 条加入下载队列');
+  });
+
+  // 批量设置浮层
+  var POP = { q:'highest', t:'keep', s:'all' };
+  var pop = $('#pop'), setBtn = $('#setBtn');
+  setBtn.addEventListener('click', function(e){ e.stopPropagation(); pop.hidden = !pop.hidden; });
+  pop.addEventListener('click', function(e){
+    e.stopPropagation();
+    var b = e.target.closest && e.target.closest('.seg button');
+    if (!b) return;
+    var g = b.parentNode.getAttribute('data-g');
+    POP[g] = b.getAttribute('data-v');
+    b.parentNode.querySelectorAll('button').forEach(function(x){ x.classList.toggle('on', x === b); });
+  });
+  document.addEventListener('click', function(){ pop.hidden = true; });
+  $('#popCancel').addEventListener('click', function(){ pop.hidden = true; });
+  $('#popApply').addEventListener('click', function(){
+    var n = 0;
+    ITEMS.forEach(function(it){
+      if (it.state !== 'ok') return;
+      if (POP.s === 'undone' && DOWNLOADED[it.id]) return;
+      if (POP.t === 'video' && (it.type === 'audio' || it.type === 'zip')) { it.type = 'video'; n++; }
+      if (POP.t === 'audio' && it.type !== 'audio'){ it.type = 'audio'; n++; }
+      if (POP.q !== 'highest'){
+        var want = POP.q;
+        var has = it.qs.some(function(q){ return q[0] === want; });
+        // 记到该行（真实实现会按档位名匹配）
+        it._prefQ = has ? want : 'highest';
+        n++;
+      }
+    });
+    renderList();
+    // 把上次选择写回 select
+    ITEMS.forEach(function(it){
+      if (it._prefQ){ var sel = document.querySelector('select[data-id="' + it.id + '"]'); if (sel) sel.value = it._prefQ; }
+    });
+    pop.hidden = true;
+    toast('批量设置已应用');
+  });
+
+  // 解析
+  $('#parseBtn').addEventListener('click', function(){ toast('原型演示：解析由本机服务完成'); });
+
+  renderList(); renderQueue();
+})();
+</script>
+</body>
+</html>

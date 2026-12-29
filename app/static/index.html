@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#F4F2ED" id="metaTheme">
-<title>清影 QYing Local · 本地去水印解析</title>
+<title>清影 LOCAL · 本地去水印解析</title>
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="alternate icon" href="/static/favicon-32.png" type="image/png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
@@ -75,6 +75,8 @@
   /* 顶栏 */
   .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:44px}
   .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:.01em}
+  a.brand{text-decoration:none;color:inherit;cursor:pointer}
+  a.brand:hover span{color:var(--accent)}
   .mark{width:26px;height:26px;border-radius:8px;flex:none;background:url("/static/logo.svg") center/100% 100% no-repeat}
   [data-theme="dark"] .mark{background-image:url("/static/logo-dark.svg")}
   .brand em{font-style:normal;font-weight:500;font-size:12px;color:var(--muted);margin-left:2px;letter-spacing:.06em}
@@ -262,7 +264,37 @@
   .h-row b{font-weight:650;color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
   .h-meta{font-size:11px;color:var(--muted);flex:none;white-space:nowrap}
   .h-meta.gone{color:var(--err-fg)}
-  .about-tip{font-size:11.5px;color:var(--muted);line-height:1.55;margin:0 0 10px}
+  .about-tip{font-size:11.5px;color:var(--muted);line-height:1.6;margin:0 0 10px;text-wrap:pretty}
+
+  /* v1.26.4：关于面板新增「常见问题」页 */
+  /* v1.27.4：登录态页三步上手条 */
+  .ck-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 12px}
+  .ck-step{display:grid;grid-template-columns:22px minmax(0,1fr);column-gap:8px;row-gap:2px;align-items:start;padding:10px 11px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+  .ck-step i{grid-row:1/3;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-style:normal;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+  .ck-step b{font-size:12px;font-weight:650;color:var(--ink);line-height:1.4;text-wrap:pretty}
+  .ck-step span{font-size:11px;color:var(--muted);line-height:1.5;text-wrap:pretty}
+  .ck-allbar .mini-btn.warm{background:linear-gradient(135deg,#EF5A22,#D43F0C);border-color:transparent;color:#fff}
+  .ck-allbar.in{margin-top:8px}
+  @media (max-width:520px){.ck-steps{grid-template-columns:1fr}}
+  details.ck-sub{margin:7px 0 2px}
+  details.ck-sub>summary{cursor:pointer;font-size:11.5px;font-weight:600;color:var(--accent-ink);outline:none}
+  details.ck-sub .ck-fmt{margin-top:7px}
+  .qa{display:flex;flex-direction:column;gap:6px}
+  .qa-group{font-size:11px;font-weight:700;color:var(--ink);letter-spacing:.02em;margin:8px 2px 2px}
+  .qa-group:first-child{margin-top:0}
+  .qa details{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 11px}
+  .qa details summary{list-style:none;cursor:pointer;display:flex;align-items:flex-start;gap:8px;padding:9px 0;font-size:12.5px;font-weight:600;color:var(--ink);line-height:1.5;outline:none}
+  .qa details summary::-webkit-details-marker{display:none}
+  .qa details summary::after{content:"+";margin-left:auto;flex:none;color:var(--muted);font-weight:400;font-size:14px;line-height:1.3}
+  .qa details[open] summary::after{content:"–"}
+  .qa details summary:hover{color:var(--accent)}
+  .qa-a{padding:0 0 11px;font-size:12px;line-height:1.74;color:var(--ink-2);text-wrap:pretty;line-break:strict}
+  .qa-a p{margin:0 0 6px}
+  .qa-a p:last-child{margin-bottom:0}
+  .qa-a b{color:var(--ink);font-weight:650}
+  .qa-a code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;background:var(--chip);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+  .qa-a ul{margin:4px 0 0;padding-left:17px;display:flex;flex-direction:column;gap:3px}
+  .qa-foot{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:11px;color:var(--muted);line-height:1.65}
 
   /* 自定义确认弹窗（不用浏览器默认 confirm） */
   .confirm-mask{z-index:70}
@@ -347,6 +379,14 @@
   .btn-ghost{background:transparent;color:var(--muted);border:1px dashed var(--line-2)}
   .btn-ghost:hover{color:var(--ink);border-color:var(--line-2);background:var(--glass)}
   .btn[disabled]{opacity:.55;cursor:default;transform:none}
+  /* 低频操作收进「⋯ 更多」浮层（复制代理直链 / 合集 分P） */
+  .morewrap{margin-left:auto;position:relative;display:inline-flex}
+  .more-btn{min-width:44px;justify-content:center;font-size:18px;line-height:1;padding:12px 14px;letter-spacing:.06em}
+  .moremenu{position:absolute;right:0;bottom:calc(100% + 8px);min-width:172px;display:flex;flex-direction:column;gap:2px;padding:6px;background:var(--sheet);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 44px -18px rgba(0,0,0,.42);z-index:30}
+  .moremenu[hidden]{display:none}
+  .more-item{border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;font-weight:600;text-align:left;padding:9px 11px;border-radius:9px;cursor:pointer;white-space:nowrap;transition:background .15s}
+  .more-item:hover{background:var(--hover)}
+  .qmeta.sizesum{margin-top:8px}
 
   /* 清晰度 + 合并进度 */
   .qual{margin-top:16px}
@@ -408,7 +448,7 @@
   .mlist{display:flex;flex-direction:column;gap:10px;margin-top:14px}
   .mitem{border:1px solid var(--line);border-radius:16px;padding:10px;background:var(--soft)}
   .mtop{display:flex;gap:12px}
-  .mthumb{position:relative;width:138px;height:92px;border-radius:10px;overflow:hidden;background:var(--track);flex:none}
+  .mthumb{position:relative;width:138px;height:92px;border-radius:10px;overflow:hidden;background:var(--track);flex:none;cursor:pointer}
   .mthumb img{width:100%;height:100%;object-fit:cover;display:block}
   .mtag{position:absolute;left:6px;top:6px;background:rgba(18,19,24,.78);color:#fff;font-size:10.5px;font-weight:650;border-radius:999px;padding:3px 7px;letter-spacing:.02em}
   .minfo{flex:1;min-width:0}
@@ -480,6 +520,13 @@
   .lbsz:hover{background:rgba(255,255,255,.2)}
   .lbsz.on{background:#fff;color:#16171B;border-color:#fff}
   .lb-hint{position:absolute;left:0;right:0;top:24px;z-index:2;text-align:center;color:rgba(255,255,255,.45);font-size:12px;letter-spacing:.04em;pointer-events:none}
+  /* 预览兜底：分离流 / 无法内联播放时显示海报 + 说明 + 下载按钮 */
+  .lb-fallback{display:flex;flex-direction:column;align-items:center;gap:12px;max-width:min(560px,92vw);padding:18px;border-radius:18px;background:rgba(24,25,30,.92);color:#fff;box-shadow:0 30px 90px rgba(0,0,0,.55);text-align:center}
+  .lb-fallback img{max-width:min(520px,86vw);max-height:46vh;border-radius:12px;object-fit:contain;background:#111;display:block}
+  .lb-fallback .lb-nophoto{width:min(520px,86vw);aspect-ratio:16/9;border-radius:12px;background:linear-gradient(135deg,#222,#333);display:grid;place-items:center;color:rgba(255,255,255,.55);font-size:13px;padding:12px}
+  .lb-fallback p{margin:4px 0 0;font-size:13.5px;line-height:1.65;color:rgba(255,255,255,.86)}
+  .lb-fallback .lb-go{border:0;cursor:pointer;font:inherit;font-size:13.5px;font-weight:650;border-radius:999px;padding:10px 20px;background:#fff;color:#16171B;display:inline-flex;align-items:center;gap:7px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  .lb-fallback .lb-go:hover{transform:translateY(-1px)}
 
   @media (max-width:640px){
     .wrap{padding:18px 16px 70px}
@@ -531,6 +578,208 @@
   .ext-sheet .confirm-actions{align-items:center;flex-wrap:wrap}
   .ext-sheet .confirm-actions .link-btn{font-size:12.5px}
 
+  /* v1.26：浏览器扩展并入「登录态」页 —— 折叠卡片 + 唤醒扩展 */
+  .ext-fold{margin:12px 0}
+  .ext-fold>summary{font-size:12.5px;font-weight:650;color:var(--ink);padding:10px 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer}
+  .ext-fold>summary::-webkit-details-marker{display:none}
+  .ext-fold>summary::before{content:"";width:6px;height:6px;border-right:1.6px solid var(--muted);border-bottom:1.6px solid var(--muted);transform:rotate(-45deg);transition:transform .15s;flex:none;margin-left:2px}
+  .ext-fold[open]>summary::before{transform:rotate(45deg)}
+  .ext-fold>summary .ext-fold-sub{margin-left:auto;font-size:11.5px;font-weight:500;color:var(--muted);text-align:right}
+  .ext-fold-body{padding:12px 0 0}
+  .ext-wake{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:13px 14px;margin:0 0 12px}
+  .ext-wake-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+  .ext-wake-h b{font-size:13px;font-weight:650;color:var(--ink)}
+  /* v1.26.2：旧的「用扩展一键获取」卡片隐藏，换成带浏览器还原与移动光标的安装指引 */
+  .ext-wake{display:none!important}
+  .xg{margin:2px 0 14px;border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden}
+  .xg-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 10px;padding:12px 16px 11px;border-bottom:1px solid var(--line)}
+  .xg-head b{font-size:13.5px;white-space:nowrap;letter-spacing:.01em}
+  .xg-head span{grid-column:1/-1;font-size:11.5px;color:var(--muted);line-height:1.5;text-wrap:pretty}
+  .xg-tabs{display:flex;gap:6px;margin-left:0}
+  .xg-tab{font:inherit;font-size:11.5px;padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer}
+  .xg-tab.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .xg-stage{position:relative;margin:12px 12px 6px;border-radius:11px;border:1px solid var(--line);overflow:hidden;background:linear-gradient(180deg,var(--card),var(--bg));height:250px;user-select:none}
+  .xg-bar{height:34px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line);background:var(--card);font-size:11px;color:var(--muted)}
+  .xg-pill{flex:1;height:20px;border-radius:999px;background:var(--chip);display:flex;align-items:center;padding:0 9px;font-size:10.5px;color:var(--muted)}
+  .xg-puz{width:20px;height:20px;border-radius:5px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted)}
+  .xg-body{position:relative;padding:12px 12px 10px;display:flex;flex-direction:column;gap:7px}
+  .xg-row{display:flex;align-items:center;gap:10px}
+  .xg-cardline{height:30px;border-radius:8px;border:1px solid var(--line);background:var(--card);display:flex;align-items:center;padding:0 10px;font-size:10.5px;color:var(--muted);gap:8px}
+  .xg-dot{width:16px;height:16px;border-radius:5px;background:var(--chip)}
+  .xg-tog{margin-left:auto;width:30px;height:16px;border-radius:999px;background:var(--line);position:relative;transition:background .25s}
+  .xg-tog::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:left .25s}
+  .xg-tog.on{background:var(--accent)}
+  .xg-tog.on::after{left:16px}
+  .xg-btn{border-radius:8px;border:1px solid var(--line);background:var(--card);font-size:10.5px;color:var(--ink-2);padding:5px 9px;display:inline-flex;width:max-content}
+  .xg-btn.hot,.xg-tog.hot,.xg-puz.hot,.xg-cardline.hot{outline:2px solid var(--accent);outline-offset:2px;box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 16%,transparent)}
+  .xg-cur{position:absolute;left:40%;top:40%;width:22px;height:22px;pointer-events:none;transition:left .85s cubic-bezier(.22,.8,.2,1),top .85s cubic-bezier(.22,.8,.2,1);z-index:5;filter:drop-shadow(0 2px 3px rgba(0,0,0,.28))}
+  .xg-cur svg{width:22px;height:22px;display:block}
+  .xg-rip{position:absolute;left:40%;top:40%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;border:2px solid var(--accent);opacity:0;pointer-events:none;z-index:4}
+  .xg-rip.go{animation:xgrip .55s ease-out}
+  @keyframes xgrip{0%{opacity:.9;transform:scale(.4)}100%{opacity:0;transform:scale(3.2)}}
+  .xg-cap{padding:8px 16px 10px;display:flex;gap:9px;align-items:flex-start}
+  .xg-n{flex:none;width:19px;height:19px;border-radius:50%;background:var(--accent);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:0;line-height:1}
+  .xg-cap p{margin:0;font-size:12px;line-height:1.66;color:var(--ink-2);text-wrap:pretty;line-break:strict;letter-spacing:.005em}
+  .xg-cap p b{font-weight:650}
+  .xg-cap .nw,.xg-foot .nw{white-space:nowrap}
+  .xg-cap p b{color:var(--ink)}
+  .xg-dots{display:flex;gap:5px;padding:0 14px 10px}
+  .xg-dots i{width:5px;height:5px;border-radius:50%;background:var(--line);transition:background .2s,width .2s}
+  .xg-dots i.on{width:16px;border-radius:3px;background:var(--accent)}
+  .xg-stage[data-br="edge"] .xg-row:first-child{flex-direction:row-reverse}
+  .xg-stage[data-br="edge"] #xgUrl{font-family:ui-monospace,Menlo,monospace}
+  /* 选择文件夹弹窗（还原 macOS / Chrome 的文件夹选择面板） */
+  .xg-dlg{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;background:rgba(20,20,24,.28);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
+  .xg-dlg[hidden]{display:none}
+  .xg-dlg-win{width:78%;max-width:330px;background:var(--card);border-radius:11px;box-shadow:0 16px 40px rgba(0,0,0,.28),0 0 0 1px rgba(0,0,0,.08);overflow:hidden;font-size:11px;color:var(--ink-2)}
+  .xg-dlg-bar{padding:9px 12px 6px;display:flex;flex-direction:column;gap:2px}
+  .xg-dlg-bar b{font-size:12px;color:var(--ink)}
+  .xg-dlg-bar span{font-size:10px;color:var(--muted)}
+  .xg-dlg-path{margin:2px 10px 8px;padding:5px 9px;border-radius:7px;border:1px solid var(--line);background:var(--bg);font-size:10px;font-family:ui-monospace,Menlo,monospace;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .xg-dlg-list{margin:0 6px;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+  .xg-dlg-row{display:flex;align-items:center;gap:6px;padding:5px 8px;font-size:10.5px;color:var(--muted);border-bottom:1px solid var(--line)}
+  .xg-dlg-row:last-child{border-bottom:0}
+  .xg-dlg-row.sel{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--ink);font-weight:600}
+  .xg-dlg-row em{margin-left:auto;font-style:normal;font-weight:400;font-size:9.5px;color:var(--muted)}
+  .xg-dlg-btns{display:flex;justify-content:flex-end;gap:7px;padding:9px 10px 10px}
+  .xg-btn.xg-primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .xg-btn.hot,.xg-dlg-row.hot{outline:2px solid var(--accent);outline-offset:2px;box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 16%,transparent)}
+  /* v1.26.3 真实界面还原：浏览器顶栏 / 扩展程序页 / 扩展弹出面板 / 文件夹选择窗 */
+  .xgb-top{height:34px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line);background:var(--card)}
+  .xgb-addr{flex:1;height:20px;border-radius:999px;background:var(--chip);display:flex;align-items:center;gap:6px;padding:0 9px;font-size:10.5px;color:var(--muted);overflow:hidden}
+  .xgb-url{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2);border-radius:6px;padding:1px 4px}
+  .xgb-icons{display:flex;align-items:center;gap:7px}
+  .xgb-puz{width:20px;height:20px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px}
+  .xgb-ext{width:20px;height:20px;border-radius:6px;background:linear-gradient(135deg,#16171b 20%,#ff5a2a 95%);position:relative}
+  .xgb-ext::after{content:"";position:absolute;right:1px;bottom:1px;width:8px;height:8px;border-radius:50%;background:#ff5a2a;border:1.5px solid #fff}
+  .xgb-page{padding:9px 12px 6px;position:relative}
+  .xgb-head{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink);margin-bottom:7px}
+  .xgb-logo{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+  .xgb-logo svg{width:16px;height:16px;display:block}
+  .xgb-logo .lg-edge{display:none}
+  .xg-stage[data-br="edge"] .xgb-logo .lg-chrome{display:none}
+  .xg-stage[data-br="edge"] .xgb-logo .lg-edge{display:block}
+  .xgb-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  .xgb-dev{font-size:10px;color:var(--muted);display:inline-flex;align-items:center;gap:5px;margin-left:auto;padding:2px 6px;border-radius:6px}
+  .xgb-dev[hidden],.xgb-ext[hidden],.xgb-puz[hidden]{display:none!important}
+  .xgb-ext{display:inline-block;cursor:pointer}
+  .xg-tog{display:inline-block;vertical-align:middle}
+  .xgb-dev .xg-tog{margin-left:2px}
+  .xgb-btn{font-size:10px;border:1px solid var(--line);border-radius:999px;padding:4px 10px;color:#1a73e8;background:var(--card);width:max-content}
+  .xgb-btn.ghost{color:var(--muted)}
+  .xgb-btn.sm{border-radius:999px;padding:3px 9px;font-size:9.5px;color:var(--muted)}
+  .xgb-main{display:flex;gap:10px}
+  .xgb-side{width:88px;flex:none;display:flex;flex-direction:column;gap:5px;font-size:10px;color:var(--muted)}
+  .xgb-side span{padding:4px 7px;border-radius:6px}
+  .xgb-side .on{background:color-mix(in srgb,#4285f4 14%,transparent);color:#1a73e8;font-weight:600}
+  .xgb-card{flex:1;border:1px solid var(--line);border-radius:9px;padding:8px 9px;background:var(--card);font-size:9.5px;color:var(--muted)}
+  .xgb-ct{display:flex;gap:7px;margin-bottom:5px}
+  .xgb-ic{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#16171b 20%,#ff5a2a 95%);flex:none}
+  .xgb-ct b{font-size:10.5px;color:var(--ink)}
+  .xgb-ct em{font-style:normal;font-weight:400;color:var(--muted);font-size:9px}
+  .xgb-ct p{margin:2px 0 0;line-height:1.45}
+  .xgb-meta{line-height:1.5;margin-bottom:6px}
+  .xgb-meta u{color:#1a73e8;text-decoration:underline}
+  .xgb-cb{display:flex;align-items:center;gap:6px}
+  .xgb-rr{margin-left:auto;display:flex;align-items:center;gap:5px;color:var(--muted)}
+  .xgd{position:absolute;right:14px;top:40px;width:196px;background:var(--card);border-radius:12px;box-shadow:0 14px 34px rgba(0,0,0,.22),0 0 0 1px rgba(0,0,0,.06);padding:8px 0;z-index:3;font-size:10.5px}
+  .xgd[hidden]{display:none}
+  .xgd-h{display:flex;justify-content:space-between;align-items:center;padding:2px 11px 6px}
+  .xgd-h b{font-size:12px;color:var(--ink)}
+  .xgd-sec{padding:0 11px 4px;font-size:9.5px;color:var(--muted)}
+  .xgd-row{display:flex;align-items:center;gap:7px;padding:5px 11px;color:var(--ink-2)}
+  .xgd-row.on{background:color-mix(in srgb,var(--accent) 10%,transparent);font-weight:600;color:var(--ink)}
+  .xgd-ic{width:16px;height:16px;border-radius:5px;flex:none}
+  .xgd-ic.a{background:#e8eaed}.xgd-ic.b{background:#ffe9c7}.xgd-ic.o{background:linear-gradient(135deg,#16171b 20%,#ff5a2a 95%)}
+  .xgd-pin{margin-left:auto;font-size:10px;opacity:.9;color:#8f939a;display:inline-flex;align-items:center;padding:2px;border-radius:5px}
+  .xgd-row.on .xgd-pin{color:var(--accent)}
+  .xgd-foot{border-top:1px solid var(--line);margin-top:5px;padding:6px 11px 0;color:var(--muted);font-size:10px}
+  .xgp{position:absolute;right:14px;top:40px;width:168px;background:var(--card);border-radius:12px;box-shadow:0 14px 34px rgba(0,0,0,.22),0 0 0 1px rgba(0,0,0,.06);padding:10px 11px;z-index:3;display:flex;flex-direction:column;gap:4px;font-size:10px;color:var(--muted)}
+  .xgp[hidden]{display:none}.xgp b{font-size:11px;color:var(--ink)}.xgp em{font-style:normal;color:#1a73e8;display:inline-block;width:max-content;cursor:pointer}
+  .xg-nav{display:flex;align-items:center;gap:8px;padding:4px 16px 0}
+  .xg-nbtn{font:inherit;font-size:11.5px;padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink-2);cursor:pointer}
+  .xg-nbtn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .xg-nbtn:disabled{opacity:.4;cursor:default}
+  .xg-nbtn.auto-on{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
+  .xg-step{font-size:11px;color:var(--muted);margin-left:2px}
+  .xg-dots{display:flex;gap:4px;margin-left:auto;align-items:center}
+  .xg-dots i{width:5px;height:5px;border-radius:50%;background:var(--line)}
+  .xg-dots i.on{width:14px;border-radius:3px;background:var(--accent)}
+  .xg-dlg-crumb{margin:2px 10px 5px;font-size:10px;color:var(--muted)}
+  .xg-dlg-crumb b{color:var(--ink)}
+  .xg-puz.hot,.xg-ext.hot,.xgb-puz.hot,.xgb-ext.hot,.xgb-btn.hot,.xgd-row.hot,.xgd-pin.hot,.xgb-dev.hot,.xge-dev.hot,.xgb-url.hot,.xgp.hot,.xgp em.hot{outline:2px solid var(--accent);outline-offset:2px;box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 16%,transparent);border-radius:6px}
+  .xg-stage[data-br="edge"] .xgb-dev{display:inline-flex;order:0;margin-left:10px;margin-right:auto}
+  .xg-stage[data-br="edge"] .xgb-url{font-family:ui-monospace,Menlo,monospace}
+  .xg-foot{padding:0 16px 18px 44px;font-size:11px;color:var(--muted);line-height:1.7;text-wrap:pretty}
+  /* v1.26.5：指引细节还原（窗口标签栏 / 工具条导航与头像 / Edge 独立版式） */
+  .xg-stage{height:290px}
+  .xgt-bar{height:26px;display:flex;align-items:flex-end;gap:6px;padding:0 10px;background:color-mix(in srgb,var(--chip) 82%,transparent);border-bottom:1px solid var(--line)}
+  .xgt-dots{display:flex;gap:5px;align-self:center;margin-right:3px;flex:none}
+  .xgt-dots i{width:8px;height:8px;border-radius:50%;background:#ff5f57}
+  .xgt-dots i:nth-child(2){background:#febc2e}
+  .xgt-dots i:nth-child(3){background:#28c840}
+  .xgt-tab{display:inline-flex;align-items:center;gap:6px;height:22px;max-width:62%;padding:0 8px;border-radius:8px 8px 0 0;background:var(--card);border:1px solid var(--line);border-bottom-color:var(--card);font-size:10px;color:var(--ink-2);transform:translateY(1px);white-space:nowrap}
+  .xgt-tab b{font-weight:400;color:var(--muted);font-size:9px}
+  .xgt-tab>span{overflow:hidden;text-overflow:ellipsis}
+  .xgt-fav{width:10px;height:10px;border-radius:50%;flex:none;background:conic-gradient(#ea4335 0 25%,#fbbc05 0 50%,#34a853 0 75%,#4285f4 0)}
+  .xg-stage[data-br="edge"] .xgt-fav{background:radial-gradient(circle at 35% 35%,#35c1f1,#0a84c8 62%,#0f6cbd)}
+  .xgt-plus{align-self:center;color:var(--muted);font-size:12px;margin-left:2px}
+  .xgb-nav{display:flex;gap:7px;color:var(--muted);font-size:11px;flex:none}
+  .xgb-nav i{font-style:normal}
+  .xgb-prof{width:17px;height:17px;border-radius:50%;background:radial-gradient(circle at 50% 36%,#c9ccd1 0 30%,#6b7078 31%);flex:none}
+  .xgb-dots{color:var(--muted);font-size:13px;flex:none;line-height:1}
+  .xgb-icons{gap:6px}
+  .xgb-col{flex:1;min-width:0}
+  .xgb-sec{font-size:10.5px;font-weight:700;color:var(--ink);margin:0 0 5px}
+  .xgd{top:62px}
+  .xgp{top:62px}
+  .xge-page{display:none;padding:9px 12px 8px;gap:12px}
+  .xg-stage[data-br="edge"] .xgb-page{display:none}
+  .xg-stage[data-br="edge"] .xge-page{display:flex}
+  .xge-left{width:112px;flex:none;display:flex;flex-direction:column;gap:5px}
+  .xge-left h4{margin:0 0 4px;font-size:17px;font-weight:700;color:var(--ink);letter-spacing:.02em}
+  .xge-search{height:21px;border-radius:999px;border:1px solid var(--line);background:var(--card);display:flex;align-items:center;gap:4px;padding:0 7px;font-size:9px;color:var(--muted)}
+  .xge-search i{font-style:normal}
+  .xge-item{font-size:9.5px;color:var(--ink-2);padding:4px 6px;border-radius:6px}
+  .xge-item.on{background:color-mix(in srgb,#0a84c8 14%,transparent);color:#0a6ebd;font-weight:600}
+  .xge-get{font-size:9.5px;color:var(--ink-2);padding:4px 6px}
+  .xge-right{flex:1;min-width:0}
+  .xge-h{font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:3px}
+  .xge-dev{display:inline-flex;align-items:center;gap:6px;font-size:10px;color:var(--ink-2);padding:2px 5px;border-radius:6px;margin-bottom:4px}
+  .xge-actions{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+  .xge-page .xgb-card{margin:0}
+  .xgd-note{display:none;font-size:9.5px;color:var(--muted);padding:0 11px 6px;border-bottom:1px solid var(--line);margin-bottom:4px}
+  .xg-stage[data-br="edge"] .xgd-note{display:block}
+  .xgd-more{display:none;color:var(--muted);font-size:11px;margin-left:3px}
+  .xg-stage[data-br="edge"] .xgd-more{display:inline-block}
+  .xgd-get{display:none;padding-top:5px;margin-top:2px;font-size:10px;color:var(--ink-2)}
+  .xg-stage[data-br="edge"] .xgd-get{display:block}
+  .ext-wake-sub{font-size:11.5px;line-height:1.62;color:var(--muted);margin:0 0 10px}
+  .ext-wake-sub b{color:var(--ink-2);font-weight:650}
+  .ext-wake-sub code,.ext-wake-guide code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;background:var(--chip);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+  .ext-wake-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .ext-id{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:9px;background:var(--chip);border:1px solid var(--line);font-size:11px;color:var(--muted)}
+  .ext-id code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--ink-2);user-select:all}
+  .ext-wake-msg{flex:1 1 100%;margin:9px 0 0;font-size:12px;line-height:1.6;color:var(--muted)}
+  .ext-wake-msg.ok{color:var(--green)}
+  .ext-wake-msg.bad{color:var(--err-fg)}
+  .ext-wake-guide{margin:11px 0 0;padding:11px 12px;border-radius:12px;background:var(--warn-bg);border:1px solid var(--line)}
+  .ext-wake-guide b{display:block;font-size:12.5px;color:var(--ink);margin-bottom:6px}
+  .ext-steps3{margin:0;padding-left:19px;display:flex;flex-direction:column;gap:5px}
+  .ext-steps3 li{font-size:12px;line-height:1.68;color:var(--ink-2)}
+  .ext-steps3 li b{color:var(--ink);font-weight:650}
+  .ext-card .ck-btns{flex-wrap:wrap;justify-content:flex-end}
+
+  /* v1.26：/api/ping 断线横幅（常驻，3 秒一探） */
+  .offline-bar{position:fixed;left:0;right:0;top:0;z-index:95;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:11px 18px;background:var(--sheet);color:var(--ink);border-bottom:1px solid var(--line-2);box-shadow:0 14px 34px -22px rgba(20,20,30,.55)}
+  .offline-bar .offline-ic{flex:none;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-size:13px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+  .offline-bar .offline-txt{flex:1 1 220px;min-width:0}
+  .offline-bar .offline-txt b{display:block;font-size:13px;font-weight:650;line-height:1.5}
+  .offline-bar .offline-txt span{display:block;font-size:11.5px;line-height:1.5;color:var(--muted);margin-top:1px}
+  .offline-bar .offline-btn{flex:none;border:0;cursor:pointer;font:inherit;font-size:12.5px;font-weight:650;color:#fff;background:var(--accent);padding:8px 14px;border-radius:11px;box-shadow:0 8px 20px -12px rgba(255,90,42,.9)}
+  .offline-bar .offline-btn:active{transform:translateY(1px)}
+  .embed-about .offline-bar{display:none !important}
+
   /* 选字颜色跟品牌走 */
   ::selection{background:rgba(255,90,42,.22)}
   /* 系统开启「减少动态效果」时关闭过渡与动画 */
@@ -541,19 +790,32 @@
   .embed-about .wrap{display:none !important}
   .embed-about .about-mask.show{display:block !important; position:static !important; padding:0 !important; background:transparent !important; backdrop-filter:none !important}
   .embed-about .about-sheet{width:100% !important; max-height:none !important; box-shadow:none !important; margin:0 auto}
+  /* v1.27.1：嵌在批量页 / 下载记录页的 iframe 里时，弹层本身要能滚动（之前 openAbout 会把 body 锁成 overflow:hidden） */
+  body.embed-about{overflow:auto !important; height:auto; scrollbar-width:none; -ms-overflow-style:none}
+  body.embed-about::-webkit-scrollbar{width:0; height:0; display:none}
+  html.embed-html{scrollbar-width:none; -ms-overflow-style:none}
+  html.embed-html::-webkit-scrollbar{width:0; height:0; display:none}
+  body.embed-about .about-sheet{padding-bottom:26px}
 </style>
 </head>
 <body>
+<!-- v1.26：服务断线横幅 —— /api/ping 每 3 秒一探，失败时固定在页面顶部，恢复后自动消失并刷新数据 -->
+<div class="offline-bar" id="offlineBar" role="alert" hidden>
+  <span class="offline-ic">!</span>
+  <div class="offline-txt"><b>清影服务未在运行 · 请重新打开启动器</b><span>若按钮无反应，请手动打开 QYingLocal / 启动器</span></div>
+  <button class="offline-btn" id="offlineRestart" type="button">重新启动清影</button>
+</div>
 <div class="wrap">
   <header class="top">
-    <div class="brand"><span class="mark"></span><span>清影</span><em>QYing Local</em></div>
+    <a class="brand" href="/" title="回到主页" aria-label="清影 LOCAL 主页"><span class="mark"></span><span>清影</span><em>LOCAL</em></a>
     <div class="top-right">
       <div class="pill">仅本机运行 · 无广告 · 不限次数</div>
       <button class="theme-btn" id="themeBtn" type="button" title="切换深浅色" aria-label="切换深浅色">
         <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z"/></svg>
         <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg>
       </button>
-      <a class="about-btn" id="batchBtn" href="/batch" target="_blank" rel="noopener" title="批量解析与批量下载（新标签打开）" style="text-decoration:none">批量解析 ↗</a>
+      <a class="about-btn" id="recordsBtn" href="/records" title="下载记录：重新下载 / 打开位置 / 删除" style="text-decoration:none">下载记录</a>
+      <a class="about-btn" id="batchBtn" href="/batch" title="批量解析与批量下载" style="text-decoration:none">批量解析</a>
       <button class="about-btn" id="aboutBtn" type="button" title="关于清影" aria-label="关于清影">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.2"/></svg>
         <span>关于清影</span>
@@ -610,7 +872,7 @@
 
   <footer>
     解析引擎：本机 <code>media-parser</code> · 所有请求只经过 127.0.0.1<br>
-    <button class="foot-link" type="button" data-about-tab="maint">更新与诊断</button> · <button class="foot-link" type="button" data-about-tab="legal">免责声明</button> · 下载内容版权归原作者所有，仅限个人使用
+    <button class="foot-link" type="button" data-about-tab="maint">更新与诊断</button> · <button class="foot-link" type="button" data-about-tab="legal">免责声明</button> · <button class="foot-link" type="button" data-about-tab="qa">Q&amp;A</button> · 下载内容版权归原作者所有，仅限个人使用
   </footer>
 </div>
 
@@ -618,8 +880,8 @@
 <div class="about-mask" id="aboutMask">
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
-    <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>QYing Local</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.26</span>本地去水印解析 · 2026-12-30</p>
+    <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.27</span>本地去水印解析 · 2026-12-30</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -633,8 +895,16 @@
       <button class="atab" type="button" role="tab" data-tab="ext">浏览器扩展</button>
       <button class="atab" type="button" role="tab" data-tab="maint">更新与诊断<i class="u-dot" id="maintDot" hidden></i></button>
       <button class="atab" type="button" role="tab" data-tab="legal">免责声明</button>
+      <button class="atab" type="button" role="tab" data-tab="qa">Q&amp;A</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.27</b><span>2026-12-30</span></div><ul>
+        <li>批量下载改版：解析结果改成逐条卡片（封面 / 标题 / 平台 / 时长），每行直接带清晰度下拉、类型分段（视频 / 仅音频；图集为逐张 / ZIP + 选图）和「下载」按钮；去掉勾选框、全选反选、统一清晰度那一行与底部固定条；「批量设置」浮层统一改清晰度 / 类型 / 范围；「全部下载」一键入队；下载队列改为细进度条样式</li>
+        <li>关于面板：新增 Q&amp;A 页（16 条折叠问答）；登录态页减负（三步上手条 + 「不想装扩展？」折叠）；「浏览器扩展」独立成页，安装指引按 Chrome / Edge 真实界面还原（窗口标签栏、工具条、Edge 版式、上一步 / 下一步、自动轮播 2.6s）</li>
+        <li>下载记录独立成页（/records）：主页右上角「下载记录」入口，本页跳转；更新与诊断里移除该卡片</li>
+        <li>三页视觉统一：页头与主页一致（清影 LOCAL / 仅本机运行胶囊 / 同款按钮）、内容宽度 780px、关于弹窗统一 560px 且各页可正常滚动（隐藏滚动条）；批量页空数据时隐藏解析结果与下载队列整块</li>
+        <li>macOS 启动器 v1.8.4：原生 AppKit 关于 / 日志窗、只驻菜单栏、生命周期与服务进程绑定、qying://start 重启、空闲时原地刷新；Windows 启动器保持 v1.12</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.26</b><span>2026-12-30</span></div><ul>
         <li>更新规则 v3（发版侧决定）：同主版本、runtime 一致、基线启动器 ≥ v1.8、落在最近 5 个正式版窗口内、补丁 ≤ 全量包的 20% 且 ≤ 5 MB、本次未标 require_full —— 全部满足才出增量补丁，否则只给完整包；跨大版本 / 落后太多时不再强行拼补丁</li>
         <li>启动器 v1.12 全量更新：没有可用补丁时，「一键更新」变成「下载完整包并更新（约 78 MB）」——下载、sha256 校验、停服务、备份、用完整包覆盖程序文件、保留登录态（vendor-media-parser/data）/ cookies.txt / .env / 下载记录 / 缓存、启动自检、失败回滚；有补丁时仍走几十 KB 的增量</li>
@@ -668,7 +938,7 @@
       </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.20</b><span>2026-12-30</span></div><ul>
         <li>解析队列：一次粘多条链接（≥2 条时输入框旁出现「批量加入队列（N 条）」），逐条串行解析，失败保留原因可单条重试，队列存在 localStorage 里关页也不丢；点「查看」直接载入结果卡</li>
-        <li>下载记录：视频 / GIF / 音频 / 图集 ZIP 下载完成后留档（文件名、平台、大小、时间），「更新与诊断 → 下载记录」可重新下载、打开所在文件夹、删除（同时删文件）；超 24 小时被缓存清理的会标灰「文件已清理」</li>
+        <li>下载记录：视频 / GIF / 音频 / 图集 ZIP 下载完成后留档（文件名、平台、大小、时间），主页右上角「下载记录」可重新下载、打开所在文件夹、删除（同时删文件）；超 24 小时被缓存清理的会标灰「文件已清理」</li>
         <li>合集 / 播放列表：结果卡「合集 / 分P」调 /api/yt/playlist（yt-dlp 只读列表不下载），显示标题与条数，可选前 10 / 20 / 50 条，逐条解析或全部加入队列</li>
         <li>图集「打包下载 ZIP」：本机把图集打成一个 zip 并留档；视频卡新增「复制直链」（指向本机代理的绝对地址，可直接贴给 IDM / aria2 / 迅雷）</li>
       </ul></div>
@@ -773,79 +1043,199 @@
       </ul></div>
     </div></div>
     <div class="apane" id="apane-cookie" role="tabpanel">
-      <p class="about-tip">需要登录态的平台，三种方式任选：如果日常浏览器里已经登录，到「<b>浏览器扩展</b>」页一键安装 <b>清影 Cookie 助手</b>（<code>app/extension</code>），点一下「一键获取并发送」，<b>不用再登录</b>；或者点卡片上的「<b>登录获取</b>」，在弹出的独立登录窗口里登录完成后点「读取并保存」；也可以把浏览器里复制的 Cookie 粘到对应平台点「保存并生效」。<b>不用改文件、不用重启</b>。Cookie 只保存在这台电脑上，只用于本机发出的解析请求，不会上传，也不会写进历史记录或日志。</p>
+      <p class="about-tip">要解析需要登录的平台（X、抖音、小红书、B 站 1080P+ 等），得先给清影一份登录态。<b>推荐用扩展，直接用浏览器里已有的登录</b>，不用重新输密码。</p>
+      <div class="ck-steps">
+        <div class="ck-step"><i>1</i><b>装一次扩展</b><span>点下面按钮，按提示在扩展页确认</span></div>
+        <div class="ck-step"><i>2</i><b>点扩展图标</b><span>选「一键获取并发送到清影」</span></div>
+        <div class="ck-step"><i>3</i><b>完成</b><span>下面平台状态会变成已登录</span></div>
+      </div>
       <div class="ck-allbar">
-        <button class="mini-btn warm" id="ckExtGoBtn" type="button" title="到「浏览器扩展」页安装扩展，装好后在已登录平台的页面点扩展图标，即可一键把 Cookie 发给清影">安装扩展一键获取</button>
-        <button class="mini-btn" id="ckImportBtn" type="button" title="选择 cookies.txt 或浏览器扩展导出的 JSON 文件，自动按域名分发到各平台">导入 cookies.txt / JSON</button>
+        <button class="mini-btn warm" id="ckExtGoBtn" type="button" title="到「浏览器扩展」页按指引装上，回来点扩展图标即可">装扩展，用一键获取</button>
+        <button class="mini-btn ck-refresh" id="ckRefreshBtn" type="button" title="重新读取各平台登录态">刷新状态</button>
+        <!-- 其他浏览器的 Cookie 数据入口（cookies.txt / JSON 文件导入）与清空，始终可见 -->
+        <button class="mini-btn" id="ckImportBtn" type="button" title="导入浏览器导出的 cookies.txt（Netscape 格式）或 Cookie-Editor 的 JSON，按域名自动分发到各平台">导入 cookies.txt / JSON</button>
         <input type="file" id="ckFile" accept=".txt,.json,text/plain,application/json" hidden>
-        <button class="mini-btn" id="ckResetBtn" type="button" title="一键清除：关闭登录窗口并删除独立登录浏览器数据 + 清除所有平台已保存的 Cookie（解析引擎与 cookies.txt 里的都清）">一键清除登录态</button>
-        <button class="mini-btn ck-refresh" id="ckRefreshBtn" type="button" title="重新读取各平台登录态，实时对齐状态">刷新</button>
+        <button class="mini-btn" id="ckResetBtn" type="button" title="清除所有平台已保存的 Cookie，并删除独立登录窗口数据">清除全部登录态</button>
         <span class="stat-msg" id="ckTopMsg"></span>
       </div>
       <div class="ck-list" id="ckList"></div>
       <details class="ck-more">
-        <summary>怎么取 Cookie？本地与隐私说明</summary>
+        <summary>已经登录了，但不想装扩展？手动方式 · 隐私</summary>
         <ul class="nlist">
-          <li><b>用扩展一键发送（推荐，免登录）：</b>到「<b>浏览器扩展</b>」页点「安装到 Edge / Chrome」，按提示在扩展页确认最后一步（清影会打开扩展页并把扩展目录复制到剪贴板，装好自动检测）；也可以手动：Edge 打开 <code>edge://extensions</code>（Chrome 打开 <code>chrome://extensions</code>）→ 打开「开发人员模式」→「加载解压缩的扩展」→ 选 <code>app/extension</code>（免安装包里是 <code>extension</code> 文件夹）→ 固定扩展后点图标 →「一键获取并发送到清影」。它只读取下面列出的平台、只发到 127.0.0.1:8070；未登录的平台会自动跳过，不会覆盖已保存的配置。</li>
-          <li><b>取 Cookie（30 秒）：</b>在浏览器里正常登录该平台 → 按 F12 打开开发者工具 → 切到 <b>Network</b> → 刷新或随便点一条请求 → 在 Request Headers 里找到 <b>Cookie</b>，整段复制（<code>name=value; name2=value2…</code>），粘到上面对应平台即可。也可以用 Cookie-Editor 等扩展导出 JSON / cookies.txt，用上面的「导入」一键分发。</li>
-          <li><b>导入文件的详细格式（cookies.txt / JSON）：</b>「导入 cookies.txt / JSON」一次可导入多个平台，<b>必须带域名</b>（按域名自动分发）；没有域名的整段内容会被拒绝，请直接粘到对应平台卡片的「设置」里。三种写法都认：
-            <div class="ck-fmt"><b>① cookies.txt（Netscape 格式，每行一条、共 7 列，<u>列之间必须是 Tab 制表符</u>）：</b>
-              <code>域名 · 子域标记(TRUE/FALSE) · 路径 · 仅HTTPS(TRUE/FALSE) · 过期时间(Unix秒) · 名称 · 值</code>
-              <pre class="ck-pre"># Netscape HTTP Cookie File
-.bilibili.com	TRUE	/	FALSE	1799999999	SESSDATA	xxxxxx
-.bilibili.com	TRUE	/	FALSE	1799999999	bili_jct	yyyyyy
-.youtube.com	TRUE	/	TRUE	1799999999	LOGIN_INFO	zzzzzz</pre>
-              <code>#HttpOnly_</code> 开头的行会正常读取（自动去掉前缀）；其它 <code>#</code> 开头是注释、空行忽略；列数不是 7 的行会被跳过。浏览器插件「Get cookies.txt LOCALLY」导出的就是这个格式。</div>
-            <div class="ck-fmt"><b>② JSON（Cookie-Editor / EditThisCookie 等扩展导出）：</b>数组，每项至少含 <code>name</code>、<code>value</code>，带 <code>domain</code> 才能自动分发：
-              <pre class="ck-pre">[{"name":"SESSDATA","value":"xxxxxx","domain":".bilibili.com","path":"/","secure":false,"expirationDate":1799999999},
- {"name":"bili_jct","value":"yyyyyy","domain":".bilibili.com","path":"/","secure":false,"expirationDate":1799999999}]</pre>
-              也接受外面包一层 <code>{"cookies":[…]}</code>；<code>{"SESSDATA":"xxxxxx","bili_jct":"yyyyyy"}</code> 这种纯键值对象没有域名，只适合在平台卡片里粘贴。</div>
-            <div class="ck-fmt"><b>③ Cookie 请求头整段（最省事）：</b><code>SESSDATA=xxxxxx; bili_jct=yyyyyy</code>（可带 <code>Cookie:</code> 前缀，分号分隔），只用于平台卡片，不支持多平台分发。</div>
-            <div><b>导入后去哪了：</b>带域名的 .bilibili.com / .xiaohongshu.com / .douyin.com 等写进解析引擎（保存即生效）；.youtube.com / .x.com / .tiktok.com 合并进 <code>cookies.txt</code>；不属于支持平台的条目会被忽略，并在提示里告诉你忽略了几项。</div>
+          <li><b>粘贴 Cookie（单平台，30 秒）：</b>在浏览器登录 → F12 → <b>Network</b> → 任点一条请求 → 请求头里的 <b>Cookie</b> 整段复制，粘到上面该平台卡片里保存即可。</li>
+          <li><b>导入文件（多平台）：</b>用「Get cookies.txt」或 Cookie-Editor 导出，点上面的「导入 cookies.txt / JSON」；文件里<b>必须带域名</b>才能自动分到各平台。
+
+            <details class="ck-sub"><summary>导入格式示例（cookies.txt / JSON / 整段请求头）</summary>
+              <div class="ck-fmt"><b>cookies.txt</b>（7 列用 Tab 分隔；<code>#HttpOnly_</code> 行也能读）
+                <pre class="ck-pre">.bilibili.com\tTRUE\t/\tFALSE\t1799999999\tSESSDATA\txxxxxx
+.youtube.com\tTRUE\t/\tTRUE\t1799999999\tLOGIN_INFO\tzzzzzz</pre></div>
+              <div class="ck-fmt"><b>JSON</b>（需带 <code>domain</code>）
+                <pre class="ck-pre">[{"name":"SESSDATA","value":"xxxxxx","domain":".bilibili.com","path":"/"}]</pre></div>
+              <div class="ck-fmt"><b>整段请求头</b>（只用于平台卡片）：<code>SESSDATA=xxxxxx; bili_jct=yyyyyy</code></div>
+            </details>
           </li>
-          <li><b>不填也能用：</b>大部分公开视频（抖音、B 站默认 720P/360P、YouTube 公开视频、X 公开推文）不需要 Cookie；解析失败并提示需要登录态时再补。</li>
-          <li><b>海外平台：</b>YouTube / X / TikTok 的 Cookie 会按平台合并进 <code>vendor-media-parser/cookies.txt</code>（yt-dlp 读取），多个平台可以同时存在、互不覆盖。</li>
-          <li><b>Cookie 等于登录凭证：</b>只填在本人电脑上，不要把 Cookie 或 cookies.txt 发给别人或截图外传；过期后在浏览器重新复制保存一次即可，不用时点卡片上的「清除」。</li>
-          <li><b>代理：</b>访问 YouTube 需要可用的网络出口，在 <code>.env</code> 写 <code>QINGYING_PROXY=http://127.0.0.1:7890</code>（或系统环境变量 <code>HTTPS_PROXY</code>）；代理只影响联网，解析、合并、转 GIF 仍在本地完成。</li>
-          <li><b>所有请求只走 127.0.0.1：</b>清影（8070）和解析引擎（8051）都只监听本机回环地址，局域网/外网访问不到；链接与文件不上传服务器。</li>
-          <li><b>临时文件：</b>原视频/音频分轨、合并后的 MP4、生成的 GIF 都在 <code>cache/</code> 下，默认保留 24 小时后自动清理；关掉清影后也可以直接删除 <code>cache/</code> 释放空间。</li>
-          <li><b>性能：</b>下载走本机带宽（10 分钟 4K 约 2 GB）；MP4 合并是 <code>ffmpeg -c copy</code>，通常 1–2 秒，几乎不占 CPU；转 GIF 最吃 CPU（几秒到几十秒，4K/高帧率更慢），建议一次转一条；平台短时间高频解析可能触发限流，等几十秒再试。</li>
-          <li><b>分享：</b>「分享 GIF」优先调系统分享面板（Windows Chrome/Edge、macOS Safari）；浏览器不支持时会打开文件夹并复制地址，直接拖进聊天窗口即可。</li>
+          <li><b>隐私：</b>登录态只存在这台电脑，只发给本机 127.0.0.1，不上传、不写进历史或日志；它等于你的登录凭证，别截图或发给别人，过期就重新取一次。</li>
+          <li><b>不填也能用：</b>公开视频大多不用登录（B 站未登录最高 720P、YouTube 公开视频、X 公开推文都能解析）；提示要登录时再补即可。</li>
         </ul>
       </details>
-      <div class="note-warn">提示：单条任务在后台线程里执行，下载/合并/转 GIF 时可以继续浏览页面，但不要关闭黑窗口（服务）或重复点击同一任务。</div>
     </div>
+    <!-- v1.26.5：浏览器扩展重新独立成页（与登录态分开） -->
     <div class="apane" id="apane-ext" role="tabpanel">
-      <p class="about-tip">装一次「<b>清影 Cookie 助手</b>」：日常浏览器里已经登录的平台（小红书、快手、B 站、抖音、YouTube…），点一下扩展图标就能把 Cookie 发给本机清影，<b>不用再登录</b>。为了安全，清影不会偷偷改装你的浏览器 —— 点「安装到 Edge」只会帮你打开扩展管理页、把扩展目录复制到剪贴板，最后一步「加载解压缩的扩展」由你在浏览器里亲自确认。</p>
-      <div class="ext-list" id="extList"><div class="stat-msg">正在检测本机浏览器…</div></div>
-      <div class="ext-actions">
-        <button class="mini-btn" id="extRefresh" type="button">重新检测</button>
-        <button class="mini-btn" id="extFolder" type="button">打开扩展文件夹</button>
-        <span class="stat-msg" id="extMsg"></span>
-      </div>
-      <details class="ck-more">
-        <summary>手动安装 / 卸载步骤 · 扩展会读什么</summary>
-        <ul class="nlist">
-          <li><b>手动安装：</b>Edge 打开 <code>edge://extensions</code>（Chrome 打开 <code>chrome://extensions</code>）→ 打开「开发人员模式」→ 点「加载解压缩的扩展」→ 选 <code>app/extension</code>（免安装包里是同级的 <code>extension</code> 文件夹）→ 把扩展固定到工具栏，点图标 →「一键获取并发送到清影」。</li>
-          <li><b>手动卸载：</b>在扩展管理页找到「清影 Cookie 助手」→ 点「删除 / 移除」。卸载只是去掉浏览器里的扩展，不会动已经保存在清影里的登录态。</li>
-          <li><b>它会读什么：</b>只读支持平台域名（YouTube、X、TikTok、小红书、快手、B 站、抖音、微博、视频号、拼多多、知乎、豆包、即梦）在当前浏览器里的 Cookie，只发送到本机 <code>127.0.0.1:8070</code>；不改网页、不连外网、不上传。未登录的平台自动跳过，不会覆盖已保存的配置。</li>
-          <li><b>为什么不做全自动安装：</b>Chrome 137 起已移除 <code>--load-extension</code>，Windows 上也不允许用本地 CRX 做外部静默安装，所以任何工具都只能「引导 + 检测」，由你在扩展页确认最后一步。</li>
-          <li><b>其他浏览器怎么办：</b>Chrome 和 Edge 走同一套流程——本页检测到 Chrome 会照常显示它的卡片（安装 / 卸载 / 检测一致），只是这台电脑没装 Chrome 时不会列出。Firefox 版需要单独打包（<code>browser_specific_settings.gecko.id</code>），目前只能到 <code>about:debugging</code> →「此 Firefox」里临时加载、重启失效，正式安装要去 addons.mozilla.org 签名。Safari 只能用 macOS 的 Xcode 把扩展转成 Safari App Extension 再启用，Windows 上装不了、也读不到 Safari 的 Cookie 库。</li>
-        </ul>
-      </details>
-      <div class="note-warn">装好后切回「登录态」页就能看到各平台状态。卸载请在浏览器的扩展页操作，清影这边只负责打开页面、复制路径和自动检测。</div>
+<div class="ext-fold-body" id="extFold">
+          <div class="ext-wake">
+            <div class="ext-wake-h"><b>用扩展一键获取</b><span class="stat-badge off" id="extWakeBadge">未检测</span></div>
+            <p class="ext-wake-sub">点一下，扩展会弹出小窗，自动把已登录平台的登录态发给清影（只保存在本机）。扩展装好后这里会自动显示“已连接”。</p>
+            <div class="ext-wake-row">
+              <button class="mini-btn warm" id="extWakeBtn" type="button" title="叫醒扩展：扩展自己开弹窗并自动发送登录态">用扩展一键获取</button>
+              <button class="mini-btn" id="extOpenBtn" type="button" title="直接在浏览器里打开 chrome-extension://&lt;ID&gt;/popup.html；扩展没装会被浏览器拦下">打开扩展</button>
+              <button class="mini-btn" id="extCopyIdBtn" type="button" title="复制扩展 ID（固定，由 manifest 的 key 算出）">复制扩展 ID</button>
+              <span class="ext-id">扩展 ID <code id="extIdTxt">hfafbgpmiekmcbiedfneedlmlfhnofep</code></span>
+            </div>
+            <p class="ext-wake-msg" id="extWakeMsg">装好扩展后点「用扩展一键获取」；也可以在已登录平台的页面点工具栏上的扩展图标。</p>
+            <div class="ext-wake-guide" id="extWakeGuide" hidden>
+              <b>3 步装好扩展（只需一次）</b>
+              <ol class="ext-steps3">
+                <li>点下面卡片里的<b>「安装到 Chrome / Edge」</b>：清影会打开浏览器的扩展管理页，并把扩展目录复制到剪贴板；在扩展页打开「开发人员模式」→「加载解压缩的扩展」，粘贴目录（<code>app/extension</code>，免安装包是同级 <code>extension</code> 文件夹）确认。</li>
+                <li>把「清影 Cookie 助手」固定到工具栏（拼图图标 → 图钉），扩展管理页里显示已启用。</li>
+                <li>回到本页再点一次<b>「用扩展一键获取」</b>：弹出的小窗会自动发送；也可以直接打开 <code id="extWakeUrl">chrome-extension://hfafbgpmiekmcbiedfneedlmlfhnofep/popup.html</code> 自检。旧版扩展（≤ 1.2.1）没有本机通道，到扩展管理页点一次「重新加载」升级到 1.3 即可。</li>
+              </ol>
+            </div>
+          </div>
+          <!-- v1.26.3：按真实界面还原的安装指引（Chrome/Edge 各自位置 + 上一步/下一步） -->
+          <div class="xg" id="extGuide">
+            <div class="xg-head">
+              <b>怎么装扩展 · 只需一次</b>
+              <div class="xg-tabs">
+                <button class="xg-tab on" type="button" data-xg-tab="chrome">Google Chrome</button>
+                <button class="xg-tab" type="button" data-xg-tab="edge">Microsoft Edge</button>
+              </div>
+              <span>自动循环演示，也可以点「上一步 / 下一步」自己翻</span>
+            </div>
+            <div class="xg-stage" id="xgStage" data-br="chrome">
+              <!-- 浏览器窗口标签栏（v1.26.5 细节还原） -->
+              <div class="xgt-bar">
+                <span class="xgt-dots"><i></i><i></i><i></i></span>
+                <span class="xgt-tab"><span class="xgt-fav"></span><span id="xgTabTitle">扩展程序</span><b>✕</b></span>
+                <span class="xgt-plus">＋</span>
+              </div>
+              <!-- 地址栏工具条：左导航箭头，中间地址栏（含 ⓘ 与 ☆），右边依次是固定后的扩展图标、拼图、头像、⋮ -->
+              <div class="xgb-top">
+                <span class="xgb-nav"><i>←</i><i>→</i><i>↻</i></span>
+                <span class="xgb-addr"><i>ⓘ</i><span class="xgb-url" id="xgUrl" data-xg-hot="1" title="地址栏">chrome://extensions/</span><i>☆</i></span>
+                <span class="xgb-icons">
+                  <span class="xgb-ext" id="xgPinned" data-xg-hot="6" hidden title="清影 Cookie 助手"></span>
+                  <span class="xgb-puz" id="xgPuz" data-xg-hot="4" title="扩展程序（拼图）"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="#5f6368" d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5a1.5 1.5 0 0 0-3 0V5H6c-1.1 0-2 .9-2 2v3.8h1.5a1.7 1.7 0 0 1 0 3.4H4V19c0 1.1.9 2 2 2h4.8v-1.5a1.7 1.7 0 0 1 3.4 0V21H19c1.1 0 2-.9 2-2v-4h-1.5a1.5 1.5 0 0 1 0-3z"/></svg></span>
+                  <span class="xgb-prof" title="个人资料"></span>
+                  <span class="xgb-dots">⋮</span>
+                </span>
+              </div>
+              <!-- Chrome：扩展程序页 -->
+              <div class="xgb-page" id="xgChromePage">
+                <div class="xgb-head"><span class="xgb-logo"><span class="lg-chrome"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" height="48" width="48"><defs><linearGradient id="chG1" x1="3.2173" y1="15" x2="44.7812" y2="15" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#d93025"/><stop offset="1" stop-color="#ea4335"/></linearGradient><linearGradient id="chG2" x1="20.7219" y1="47.6791" x2="41.5039" y2="11.6837" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fcc934"/><stop offset="1" stop-color="#fbbc04"/></linearGradient><linearGradient id="chG3" x1="26.5981" y1="46.5015" x2="5.8161" y2="10.506" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1e8e3e"/><stop offset="1" stop-color="#34a853"/></linearGradient></defs><circle cx="24" cy="23.9947" r="12" style="fill:#fff"/><path d="M3.2154,36A24,24,0,1,0,12,3.2154,24,24,0,0,0,3.2154,36ZM34.3923,18A12,12,0,1,1,18,13.6077,12,12,0,0,1,34.3923,18Z" style="fill:none"/><path d="M24,12H44.7812a23.9939,23.9939,0,0,0-41.5639.0029L13.6079,30l.0093-.0024A11.9852,11.9852,0,0,1,24,12Z" style="fill:url(#chG1)"/><circle cx="24" cy="24" r="9.5" style="fill:#1a73e8"/><path d="M34.3913,30.0029,24.0007,48A23.994,23.994,0,0,0,44.78,12.0031H23.9989l-.0025.0093A11.985,11.985,0,0,1,34.3913,30.0029Z" style="fill:url(#chG2)"/><path d="M13.6086,30.0031,3.218,12.006A23.994,23.994,0,0,0,24.0025,48L34.3931,30.0029l-.0067-.0068a11.9852,11.9852,0,0,1-20.7778.007Z" style="fill:url(#chG3)"/></svg></span><span class="lg-edge"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs><radialGradient id="edG2" cx="161.8" cy="68.9" r="95.4" gradientTransform="matrix(1 0 0 -.95 0 248.8)" gradientUnits="userSpaceOnUse"><stop offset=".7" stop-opacity="0"/><stop offset=".9" stop-opacity=".5"/><stop offset="1"/></radialGradient><radialGradient id="edG4" cx="-340.3" cy="63" r="143.2" gradientTransform="matrix(.15 -.99 -.8 -.12 176.6 -125.4)" gradientUnits="userSpaceOnUse"><stop offset=".8" stop-opacity="0"/><stop offset=".9" stop-opacity=".5"/><stop offset="1"/></radialGradient><radialGradient id="edG5" cx="113.4" cy="570.2" r="202.4" gradientTransform="matrix(-.04 1 2.13 .08 -1179.5 -106.7)" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#35c1f1"/><stop offset=".1" stop-color="#34c1ed"/><stop offset=".2" stop-color="#2fc2df"/><stop offset=".3" stop-color="#2bc3d2"/><stop offset=".7" stop-color="#36c752"/></radialGradient><radialGradient id="edG6" cx="376.5" cy="568" r="97.3" gradientTransform="matrix(.28 .96 .78 -.23 -303.8 -148.5)" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#66eb6e"/><stop offset="1" stop-color="#66eb6e" stop-opacity="0"/></radialGradient><linearGradient id="edG1" x1="63.3" y1="84" x2="241.7" y2="84" gradientTransform="matrix(1 0 0 -1 0 266)" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0c59a4"/><stop offset="1" stop-color="#114a8b"/></linearGradient><linearGradient id="edG3" x1="157.3" y1="161.4" x2="46" y2="40.1" gradientTransform="matrix(1 0 0 -1 0 266)" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1b9de2"/><stop offset=".2" stop-color="#1595df"/><stop offset=".7" stop-color="#0680d7"/><stop offset="1" stop-color="#0078d4"/></linearGradient></defs><path d="M235.7 195.5a93.7 93.7 0 0 1-10.6 4.7 101.9 101.9 0 0 1-35.9 6.4c-47.3 0-88.5-32.5-88.5-74.3a31.5 31.5 0 0 1 16.4-27.3c-42.8 1.8-53.8 46.4-53.8 72.5 0 74 68.1 81.4 82.8 81.4 7.9 0 19.8-2.3 27-4.6l1.3-.4a128.3 128.3 0 0 0 66.6-52.8 4 4 0 0 0-5.3-5.6Z" transform="translate(-4.6 -5)" style="fill:url(#edG1)"/><path d="M235.7 195.5a93.7 93.7 0 0 1-10.6 4.7 101.9 101.9 0 0 1-35.9 6.4c-47.3 0-88.5-32.5-88.5-74.3a31.5 31.5 0 0 1 16.4-27.3c-42.8 1.8-53.8 46.4-53.8 72.5 0 74 68.1 81.4 82.8 81.4 7.9 0 19.8-2.3 27-4.6l1.3-.4a128.3 128.3 0 0 0 66.6-52.8 4 4 0 0 0-5.3-5.6Z" transform="translate(-4.6 -5)" style="isolation:isolate;opacity:.35;fill:url(#edG2)"/><path d="M110.3 246.3A79.2 79.2 0 0 1 87.6 225a80.7 80.7 0 0 1 29.5-120c3.2-1.5 8.5-4.1 15.6-4a32.4 32.4 0 0 1 25.7 13 31.9 31.9 0 0 1 6.3 18.7c0-.2 24.5-79.6-80-79.6-43.9 0-80 41.6-80 78.2a130.2 130.2 0 0 0 12.1 56 128 128 0 0 0 156.4 67 75.5 75.5 0 0 1-62.8-8Z" transform="translate(-4.6 -5)" style="fill:url(#edG3)"/><path d="M110.3 246.3A79.2 79.2 0 0 1 87.6 225a80.7 80.7 0 0 1 29.5-120c3.2-1.5 8.5-4.1 15.6-4a32.4 32.4 0 0 1 25.7 13 31.9 31.9 0 0 1 6.3 18.7c0-.2 24.5-79.6-80-79.6-43.9 0-80 41.6-80 78.2a130.2 130.2 0 0 0 12.1 56 128 128 0 0 0 156.4 67 75.5 75.5 0 0 1-62.8-8Z" transform="translate(-4.6 -5)" style="opacity:.41;fill:url(#edG4);isolation:isolate"/><path d="M157 153.8c-.9 1-3.4 2.5-3.4 5.6 0 2.6 1.7 5.2 4.8 7.3 14.3 10 41.4 8.6 41.5 8.6a59.6 59.6 0 0 0 30.3-8.3 61.4 61.4 0 0 0 30.4-52.9c.3-22.4-8-37.3-11.3-43.9C228 28.8 182.3 5 132.6 5a128 128 0 0 0-128 126.2c.5-36.5 36.8-66 80-66 3.5 0 23.5.3 42 10a72.6 72.6 0 0 1 30.9 29.3c6.1 10.6 7.2 24.1 7.2 29.5s-2.7 13.3-7.8 19.9Z" transform="translate(-4.6 -5)" style="fill:url(#edG5)"/><path d="M157 153.8c-.9 1-3.4 2.5-3.4 5.6 0 2.6 1.7 5.2 4.8 7.3 14.3 10 41.4 8.6 41.5 8.6a59.6 59.6 0 0 0 30.3-8.3 61.4 61.4 0 0 0 30.4-52.9c.3-22.4-8-37.3-11.3-43.9C228 28.8 182.3 5 132.6 5a128 128 0 0 0-128 126.2c.5-36.5 36.8-66 80-66 3.5 0 23.5.3 42 10a72.6 72.6 0 0 1 30.9 29.3c6.1 10.6 7.2 24.1 7.2 29.5s-2.7 13.3-7.8 19.9Z" transform="translate(-4.6 -5)" style="fill:url(#edG6)"/></svg></span></span><b id="xgPageTitle">扩展程序</b><span class="xgb-dev" id="xgDev" data-xg-hot="2" title="开发人员模式">开发人员模式 <i class="xg-tog xg-dev-tog"></i></span></div>
+                <div class="xgb-actions">
+                  <span class="xgb-btn" id="xgLoad" data-xg-hot="3">加载未打包的扩展程序</span>
+                  <span class="xgb-btn ghost">打包扩展程序</span>
+                  <span class="xgb-btn ghost">更新</span>
+                </div>
+                <div class="xgb-main">
+                  <div class="xgb-side"><span class="on">▣ 我的扩展程序</span><span>⌨ 键盘快捷键</span></div>
+                  <div class="xgb-col">
+                    <div class="xgb-sec">所有扩展程序</div>
+                    <div class="xgb-card">
+                      <div class="xgb-ct"><span class="xgb-ic"></span><div><b>清影 Cookie 助手 <em>1.3.0</em></b><p>读取当前浏览器里已登录平台的 Cookie，一键发送给本机清影（127.0.0.1:8070）</p></div></div>
+                      <div class="xgb-meta">ID：hfafbgpmiekmcbiedfneedlmlfhnofep<br>检查视图：<u>Service Worker</u></div>
+                      <div class="xgb-cb"><span class="xgb-btn sm">详情</span><span class="xgb-btn sm">移除</span><span class="xgb-rr">↻ <i class="xg-tog on"></i></span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <!-- Edge：扩展页（左侧大标题 + 搜索 + 侧栏；右侧「已安装的扩展」+ 开发人员选项 + 卡片） -->
+              <div class="xge-page" id="xgEdgePage">
+                <div class="xge-left">
+                  <h4>扩展</h4>
+                  <div class="xge-search"><i>⌕</i>搜索已安装的扩展</div>
+                  <div class="xge-item on">▣ 我的扩展</div>
+                  <div class="xge-item">⌨ 键盘快捷方式</div>
+                  <div class="xge-get">获取 Microsoft Edge 扩展 ↗</div>
+                </div>
+                <div class="xge-right">
+                  <div class="xge-h">已安装的扩展</div>
+                  <div class="xge-dev" id="xgDevE" data-xg-hot="2" title="开发人员选项"><span>开发人员选项</span><i class="xg-tog xg-dev-tog"></i></div>
+                  <div class="xge-actions">
+                    <span class="xgb-btn" id="xgLoadE" data-xg-hot="3">加载解压缩的扩展</span>
+                    <span class="xgb-btn ghost">打包扩展</span>
+                    <span class="xgb-btn ghost">更新</span>
+                  </div>
+                  <div class="xgb-card">
+                    <div class="xgb-ct"><span class="xgb-ic"></span><div><b>清影 Cookie 助手 <em>1.3.0</em></b><p>读取当前浏览器里已登录平台的 Cookie，一键发送给本机清影（127.0.0.1:8070）</p></div></div>
+                    <div class="xgb-meta">ID：hfafbgpmiekmcbiedfneedlmlfhnofep<br>检查视图：<u>服务工作进程</u></div>
+                    <div class="xgb-cb"><span class="xgb-btn sm">详细信息</span><span class="xgb-btn sm">删除</span><span class="xgb-rr">↻ <i class="xg-tog on"></i></span></div>
+                  </div>
+                </div>
+              </div>
+              <!-- 拼图下拉菜单 -->
+              <div class="xgd" id="xgMenu" hidden>
+                <div class="xgd-h"><b id="xgMenuTitle">扩展程序</b><span>✕</span></div>
+                <div class="xgd-note">不允许在 edge://extensions 上使用扩展</div>
+                <div class="xgd-sec">完全访问权限</div>
+                <div class="xgd-row"><i class="xgd-ic a"></i>其它扩展<span class="xgd-pin"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg></span><span class="xgd-more">⋯</span></div>
+                <div class="xgd-row"><i class="xgd-ic b"></i>其它扩展<span class="xgd-pin"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg></span><span class="xgd-more">⋯</span></div>
+                <div class="xgd-row on"><i class="xgd-ic o"></i>清影 Cookie 助手<span class="xgd-pin" id="xgPin" data-xg-hot="5" title="固定到工具栏"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg></span><span class="xgd-more">⋯</span></div>
+                <div class="xgd-foot"><span id="xgMenuFoot">⚙ 管理扩展程序</span><span class="xgd-get">获取 Microsoft Edge 扩展</span></div>
+              </div>
+              <div class="xgp" id="xgPopup" hidden><b>清影 Cookie 助手</b><span>读取当前浏览器里已登录平台的登录态，只保存在本机</span><em data-xg-hot="8" title="一键获取并发送到清影">一键获取并发送到清影</em></div>
+              <div class="xg-dlg" id="xgDlg" hidden>
+                <div class="xg-dlg-win">
+                  <div class="xg-dlg-bar"><b>选择文件夹</b><span>把「清影 Cookie 助手」文件夹加载进浏览器</span></div>
+                  <div class="xg-dlg-crumb" id="xgCrumb">清影 › app › <b>extension</b></div>
+                  <div class="xg-dlg-path" id="xgPath" title="">…/清影/app/extension</div>
+                  <div class="xg-dlg-list">
+                    <div class="xg-dlg-row"><span>📁</span> Downloads</div>
+                    <div class="xg-dlg-row sel" title=""><span>📁</span> extension <em>清影 Cookie 助手</em></div>
+                  </div>
+                  <div class="xg-dlg-btns"><span class="xg-btn">取消</span><span class="xg-btn xg-primary" id="xgPick" data-xg-hot="7">选择</span></div>
+                </div>
+              </div>
+              <svg class="xg-cur" id="xgCur" viewBox="0 0 24 24"><path d="M5 3l14 8.2-6.3 1.1L10.4 19z" fill="#fff" stroke="#1b1c20" stroke-width="1.4" stroke-linejoin="round"/></svg>
+              <span class="xg-rip" id="xgRip"></span>
+            </div>
+            <div class="xg-nav" id="xgNav">
+              <button class="xg-nbtn auto-on" type="button" id="xgPlay" title="自动轮播：每 2.6 秒切到下一步，点「上一步 / 下一步」会停下来">暂停轮播</button>
+              <button class="xg-nbtn" type="button" id="xgPrev">‹ 上一步</button>
+              <span class="xg-step" id="xgStep">1 / 7</span>
+              <span class="xg-dots" id="xgDots"></span>
+              <button class="xg-nbtn primary" type="button" id="xgNext">下一步 ›</button>
+            </div>
+            <div class="xg-cap"><span class="xg-n" id="xgN">1</span><p id="xgCap"></p></div>
+            <div class="xg-foot">装好后回到本页，上面会自动显示「已连接扩展」；以后点扩展图标或「用扩展一键获取」即可把登录态发给清影（只存在本机）。</div>
+          </div>
+
+          <p class="about-tip">装一次「<b>清影 Cookie 助手</b>」：日常浏览器里已经登录的平台（小红书、快手、B 站、抖音、YouTube…），点一下扩展图标（或本页的「用扩展一键获取」）就能把 Cookie 发给本机清影，<b>不用再登录</b>。为了安全，清影不会偷偷改装你的浏览器 —— 点「安装到 Chrome / Edge」只会帮你打开扩展管理页、把扩展目录复制到剪贴板，最后一步「加载解压缩的扩展」由你在浏览器里亲自确认。</p>
+          <div class="ext-list" id="extList"><div class="stat-msg">正在检测本机浏览器…</div></div>
+          <div class="ext-actions">
+            <button class="mini-btn" id="extRefresh" type="button">重新检测</button>
+            <button class="mini-btn" id="extFolder" type="button">打开扩展文件夹</button>
+            <span class="stat-msg" id="extMsg"></span>
+          </div>
+          <details class="ck-more">
+            <summary>手动安装 / 卸载步骤 · 扩展会读什么</summary>
+            <ul class="nlist">
+              <li><b>手动安装：</b>Chrome 打开 <code>chrome://extensions</code>（Edge 打开 <code>edge://extensions</code>）→ 打开「开发人员模式」→ 点「加载解压缩的扩展」→ 选 <code>app/extension</code>（免安装包里是同级的 <code>extension</code> 文件夹）→ 把扩展固定到工具栏，点图标 →「一键获取并发送到清影」。</li>
+              <li><b>手动卸载：</b>在扩展管理页找到「清影 Cookie 助手」→ 点「删除 / 移除」。卸载只是去掉浏览器里的扩展，不会动已经保存在清影里的登录态。</li>
+              <li><b>它会读什么：</b>只读支持平台域名（YouTube、X、TikTok、小红书、快手、B 站、抖音、微博、视频号、拼多多、知乎、豆包、即梦）在当前浏览器里的 Cookie，只发送到本机 <code>127.0.0.1:8070</code>；不改网页、不连外网、不上传。未登录的平台自动跳过，不会覆盖已保存的配置。</li>
+              <li><b>扩展 ID 是固定的：</b>manifest 里带 <code>key</code>，ID 由它算出（sha256 前 16 字节映射 a–p）＝ <code>hfafbgpmiekmcbiedfneedlmlfhnofep</code>；所以「打开扩展」的地址 <code>chrome-extension://hfafbgpmiekmcbiedfneedlmlfhnofep/popup.html</code> 每次都一样，加载解压缩目录和以后重新加载都不会变。</li>
+              <li><b>为什么不做全自动安装：</b>Chrome 137 起已移除 <code>--load-extension</code>，Windows 上也不允许用本地 CRX 做外部静默安装，所以任何工具都只能「引导 + 检测」，由你在扩展页确认最后一步。</li>
+              <li><b>其他浏览器怎么办：</b>Chrome 和 Edge 走同一套流程——本页检测到 Chrome 会照常显示它的卡片（安装 / 卸载 / 检测一致），只是这台电脑没装 Chrome 时不会列出。Firefox 版需要单独打包（<code>browser_specific_settings.gecko.id</code>），目前只能到 <code>about:debugging</code> →「此 Firefox」里临时加载、重启失效，正式安装要去 addons.mozilla.org 签名。Safari 只能用 macOS 的 Xcode 把扩展转成 Safari App Extension 再启用，Windows 上装不了、也读不到 Safari 的 Cookie 库。</li>
+            </ul>
+          </details>
+          <div class="note-warn">装好后各平台状态就在上面的列表里。卸载请在浏览器的扩展页操作，清影这边只负责打开页面、复制路径和自动检测。</div>
+        </div>
     </div>
     <div class="apane" id="apane-maint" role="tabpanel">
       <div class="maint-card">
         <div class="maint-title">缓存占用</div>
         <div class="maint-sub" id="cacheSub">正在读取…</div>
         <div class="stat-act"><button class="mini-btn" id="cacheClear" type="button">清空缓存</button><span class="stat-msg" id="cacheMsg"></span></div>
-      </div>
-      <div class="maint-card">
-        <div class="maint-title">下载记录</div>
-        <div class="maint-sub" id="histSub">下载完成的视频 / 图集 ZIP 会留档在这里，可重新下载、打开所在文件夹或删除（缓存文件超过 24 小时会被清掉，记录保留）</div>
-        <div class="stat-act"><button class="mini-btn" id="histRefresh" type="button">刷新记录</button><span class="stat-msg" id="histMsg"></span></div>
-        <div class="hist-list" id="histList"></div>
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新<i class="u-dot" id="verDot" hidden></i></div>
@@ -869,7 +1259,33 @@
         <li><b>按“现状”提供：</b>本工具不附带任何明示或暗示的担保，因使用或无法使用本工具造成的任何直接或间接损失，作者不承担责任。</li>
       </ul>
     </div>
-    <div class="about-foot">© 2026 清影 QYing Local · 所有解析与合并都在本机完成，文件不上传</div>
+    <div class="apane" id="apane-qa" role="tabpanel">
+      <p class="about-tip">下面这些是用户最常问到的。点问题展开，没写到的可以到 <a href="https://github.com/RintoTan/QYing-Local/issues" target="_blank" rel="noopener">GitHub Issues</a> 提。</p>
+      <div class="qa">
+      <div class="qa-group">使用</div>
+        <details><summary>清影是什么？需要联网吗？</summary><div class="qa-a">清影是一个跑在你自己电脑上的解析与下载工具：把视频、图集、音频、封面链接粘进来，它在<b>本机</b>完成解析、转换和合并，并保存到本地。界面只监听 <code>127.0.0.1:8070</code>，局域网里的其它设备访问不到。它本身不托管任何内容，所以<b>解析和下载时需要联网</b>去原平台取数据。</div></details>
+        <details><summary>为什么一定要开着启动器？我只想留个网页。</summary><div class="qa-a">网页只是「遥控器」，真正干活的是启动器拉起的本机服务。启动器退出后服务跟着停，网页就会显示「清影服务未在运行」。<br>建议：<b>启动器最小化/关掉窗口都没关系，但别退出它</b>（Windows 是右下角托盘图标，macOS 是菜单栏顶部那个小图标）。想让网页单独活着，可以在「关于启动器」里打开开机自启，或在 Windows 上直接用 <code>start.bat</code> 启动服务。</div></details>
+        <details><summary>关掉网页，正在解析或下载的任务会中断吗？</summary><div class="qa-a">不会。解析和下载由本机服务在后台完成，关掉标签页不影响已经在跑的任务，重新打开页面仍能在历史与下载记录里找到结果。只有<b>退出启动器</b>才会让任务中止。</div></details>
+        <details><summary>第一次用，最少要几步？</summary><div class="qa-a">三步：① 打开启动器（Windows 双击 <code>QYingLocal.exe</code>，macOS 打开 <code>QYingLocal.app</code>）；② 浏览器会自动打开清影页面；③ 粘贴链接点「解析」，选清晰度点下载。需要登录态的平台（如 X、抖音、小红书）再去「关于清影 → 浏览器扩展」里补登录，按页面里的 8 步指引装一次扩展即可。</div></details>
+      <div class="qa-group">隐私与登录态</div>
+        <details><summary>我的 Cookie、登录态会被上传吗？</summary><div class="qa-a">不会。登录态只保存在这台电脑上（<code>app/extension/</code> 旁边的 <code>cookies.txt</code>、<code>.env</code> 以及独立登录窗口的浏览器数据），只用于从本机发出的解析请求；不会上传、不会写进历史记录或日志，更新包也不会覆盖它们。想清掉可以用「登录态」页的「一键清除登录态」。</div></details>
+        <details><summary>为什么有些链接解析不了，非要登录？</summary><div class="qa-a">有些平台对未登录访客直接不给内容。例如 X（Twitter）现在会对未登录请求返回「内容不可用」，本机拿不到视频地址，这不是清影故意限制，而是平台策略。补上登录态后一般就能解析。其它常见原因还有：链接是私密/已删除内容、地区限制、平台改版导致解析引擎还没来得及适配（更新到最新版通常能解决）。</div></details>
+        <details><summary>扩展会读我哪些东西？安全吗？</summary><div class="qa-a">「清影 Cookie 助手」只做两件事：读<b>支持列表里那些平台域名</b>在你浏览器里的 Cookie，然后 POST 到 <code>127.0.0.1:8070</code>。它不改网页、不连外网、不上报任何数据；没登录的平台会自动跳过，也不会覆盖已经保存的登录态。代码就在仓库 <code>app/extension/</code> 里，可以自行审阅。</div></details>
+        <details><summary>为什么不能「一键静默安装」扩展？</summary><div class="qa-a">Chrome 从 137 起移除了 <code>--load-extension</code> 这类命令行加载方式，Windows 上也不允许本地 CRX 做静默安装，所以任何工具都只能「引导 + 检测」，最后一步「加载未打包的扩展程序 / 加载解压缩的扩展」必须由你本人在扩展管理页确认——清影不会去改你的浏览器配置。页面里的动效指引就是照着真实的 Chrome / Edge 界面做的。</div></details>
+      <div class="qa-group">下载与文件</div>
+        <details><summary>下载的文件存在哪里？怎么改目录？</summary><div class="qa-a">默认存到系统的「下载」文件夹（Windows 读注册表里的下载路径，macOS 是 <code>~/Downloads</code>）。在批量页顶栏点「更改下载目录」会用系统原生的选择文件夹对话框改到别处，改完立即生效。</div></details>
+        <details><summary>为什么有的平台看不到文件大小，或只能选到一种画质？</summary><div class="qa-a">文件大小和清晰度档位都来自平台返回的元数据：平台给了才显示，没给就标「未知」，但不影响下载。同理，只有平台确实提供了多个码率时才会出现多个清晰度选项；YouTube 这类本身分档位多的平台选项最全，部分平台只有一个原始档。</div></details>
+        <details><summary>可以只要音频，或者只下图集里的某几张吗？</summary><div class="qa-a">可以。批量页每行有「类型」下拉：视频 / 仅音频 / 图集（逐张或打包 ZIP），选「仅音频」时会自动隐藏清晰度选择；图集可以点「选图」挑出想要的那几张再下载。</div></details>
+      <div class="qa-group">故障与更新</div>
+        <details><summary>解析失败了怎么办？</summary><div class="qa-a">按这个顺序排查：<ul><li>看网页顶部有没有「清影服务未在运行」——有就是启动器退出了，重新打开启动器再点页面上的重启按钮即可。</li><li>打开「关于清影 → 更新与诊断」，点「查看诊断情况」再复制诊断信息，里面会写清是哪一步失败（网络、登录态、解析引擎返回的原因）。</li><li>需要登录的平台，确认「浏览器扩展」页显示已连接并且对应平台是已登录。</li><li>平台刚改版导致失败时，先在「更新与诊断」里检查更新。</li></ul>启动器右键菜单里还有「查看日志」，能看到更详细的日志。</div></details>
+        <details><summary>更新会丢掉登录态、下载记录和设置吗？</summary><div class="qa-a">不会。增量补丁或完整包更新都只覆盖程序文件，会保留登录态（<code>vendor-media-parser/data</code>）、<code>cookies.txt</code> / <code>.env</code>、下载目录设置、下载记录与缓存；更新过程有 sha256 校验，装完会自检，失败自动回滚并保留旧版本。</div></details>
+        <details><summary>Windows 和 macOS 都能用吗？手机上能用吗？</summary><div class="qa-a">Windows 有免安装版（<code>QYingLocal.exe</code>，内置 Python，不需要自己装环境）；macOS 有源码包和 Apple Silicon 启动器 <code>QYingLocal.app</code>（macOS 12 及以上，只驻菜单栏）。<b>手机端目前没有原生 App</b>：解析依赖本机服务与桌面浏览器的扩展，手机上装不了扩展；后续如果做，会是「局域网里用手机浏览器打开桌面端页面」的方式，而不是单独做一个 App。</div></details>
+        <details><summary>会收集我的使用数据吗？</summary><div class="qa-a">不会。清影没有统计、埋点和账号系统，不上报解析记录或下载记录。会联网的地方只有三处：解析/下载时访问原平台、检查更新时读 GitHub 上的 <code>version.json</code>、以及你主动点「GitHub 仓库」链接。</div></details>
+        <details><summary>在哪里反馈问题或提建议？</summary><div class="qa-a">到 <a href="https://github.com/RintoTan/QYing-Local/issues" target="_blank" rel="noopener">GitHub 仓库 Issues</a> 提。带上系统版本、清影版本号，以及「更新与诊断」里复制出来的诊断信息，定位会快很多。</div></details>
+      </div>
+      <div class="qa-foot">Q&amp;A 会随版本补充；如果某个问题反复出现，会直接改进界面里的提示或指引。</div>
+    </div>
+    <div class="about-foot">© 2026 清影 LOCAL · 所有解析与合并都在本机完成，文件不上传</div>
   </div>
 </div>
 
@@ -994,6 +1410,8 @@
 
     if (d.kind === 'video' && d.videos.length){
       const v = d.videos[0];
+      const copyTarget = ((d.qualities && d.qualities.length > 1 ? d.qualities[0] : v).download || '');
+      const canList = /哔哩|bilibili|youtube|播放列表|playlist/i.test(String(d.platform || ''));
       html += `
       <div class="card">
         <div class="media" data-pv="0" role="button" tabindex="0" aria-label="预览视频">
@@ -1029,8 +1447,15 @@
                 + `<button class="btn btn-sub" id="audioGo" type="button">${svg.music} <span id="audioGoTxt">提取音频 MP3</span></button>`}
             ${d.cover_dl ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
             ${d.music ? `<button class="btn btn-sub" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
+            ${(copyTarget || canList) ? `<span class="morewrap">
+              <button class="btn btn-sub more-btn" id="moreBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="更多操作" aria-label="更多操作">⋯</button>
+              <div class="moremenu" id="moreMenu" role="menu" hidden>
+                ${copyTarget ? `<button class="more-item" type="button" role="menuitem" data-copy-dl="${esc(copyTarget)}">复制代理直链</button>` : ''}
+                ${canList ? `<button class="more-item" type="button" role="menuitem" id="listBtn">合集 / 分P</button>` : ''}
+              </div>
+            </span>` : ''}
           </div>
-          <div class="actions"><button class="btn btn-sub" type="button" data-copy-dl="${esc((d.qualities && d.qualities.length > 1 ? d.qualities[0] : v).download)}">复制直链</button><button class="btn btn-sub" id="listBtn" type="button">合集 / 分P</button></div>
+          ${!d.yt ? `<div class="qmeta sizesum" id="sizeSum"></div>` : ''}
           ${d.videos.length > 1 ? `<div class="sec-label">更多视频</div><div class="actions">` + d.videos.slice(1).map(vv => `<button class="btn btn-sub" data-dl="${esc(vv.download)}">${svg.dl} ${esc(vv.label)}</button>`).join('') + `</div>` : ''}
         </div>
       </div>`;
@@ -1083,7 +1508,16 @@
       setTimeout(() => { zb.textContent = old; zb.disabled = false; }, 2000);
     });
     const lb = resultEl.querySelector('#listBtn');
-    if (lb) lb.addEventListener('click', () => listOpen(((input && input.value) || '').trim()));
+    if (lb) lb.addEventListener('click', () => { closeMoreMenus(); listOpen(((input && input.value) || '').trim()); });
+    const moreBtn = resultEl.querySelector('#moreBtn'), moreMenu = resultEl.querySelector('#moreMenu');
+    if (moreBtn && moreMenu) {
+      moreBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        const willOpen = moreMenu.hidden;
+        closeMoreMenus();
+        if (willOpen) { moreMenu.hidden = false; moreBtn.setAttribute('aria-expanded', 'true'); }
+      });
+    }
     const dlAll = $('#dlAll');
     if (dlAll) dlAll.addEventListener('click', () => {
       d.images.forEach((im, i) => setTimeout(() => trigger(im.download), i * 380));
@@ -1093,8 +1527,8 @@
     // 预览入口：点封面看视频，点缩略图看大图
     const pv = resultEl.querySelector('[data-pv]');
     if (pv) {
-      pv.addEventListener('click', () => openVideo(d.videos[0]));
-      pv.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openVideo(d.videos[0]); } });
+      pv.addEventListener('click', () => openVideo(d.videos[0], d));
+      pv.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openVideo(d.videos[0], d); } });
     }
     resultEl.querySelectorAll('[data-img]').forEach(el => {
       el.addEventListener('click', () => openImages(d.images, Number(el.dataset.img)));
@@ -1114,6 +1548,16 @@
     if (d.yt) { (d.yt.items && d.yt.items.length > 1) ? wireMulti(d) : wireYt(d); }
     if (!d.yt && d.qualities && d.qualities.length > 1) wireQual(d);
     if (!d.yt) wireAudioN(d);
+    if (!d.yt) updateSizeSum(d, 0);
+  }
+
+  /* 当前所选档位的大小（vendor 平台，探测不到时显示「大小未知」） */
+  function updateSizeSum(d, idx){
+    const el = resultEl.querySelector('#sizeSum');
+    if (!el) return;
+    const q = (d.qualities && d.qualities.length > 1) ? d.qualities[idx || 0] : (d.videos && d.videos[0]);
+    const t = q ? (q.size_text || (q.size > 0 ? fmtSize(q.size) : '')) : '';
+    el.textContent = t ? ('当前档位大小：' + t) : '大小未知';
   }
 
   /* 音频提取区块：MP3（192 kbps）/ M4A（AAC，体积更小）两个选项 + 进度条 */
@@ -1135,7 +1579,7 @@
     return `<div class="qual">
       <div class="qlabel">清晰度<span>${d.qualities.length} 档可选 · 选好再点下载</span></div>
       <div class="qchips" id="dlChips">
-        ${d.qualities.map((q, i) => `<button type="button" class="qchip ${i === 0 ? 'on' : ''}" data-i="${i}">${esc(q.label)} <em>${esc(q.codec || 'MP4')}${q.size ? ' · ' + fmtSize(q.size) : ''}</em></button>`).join('')}
+        ${d.qualities.map((q, i) => `<button type="button" class="qchip ${i === 0 ? 'on' : ''}" data-i="${i}">${esc(q.label)} <em>${esc(q.codec || 'MP4')}${(q.size_text || (q.size > 0 ? fmtSize(q.size) : '')) ? ' · ' + esc(q.size_text || fmtSize(q.size)) : ''}</em></button>`).join('')}
       </div>
     </div>`;
   }
@@ -1147,6 +1591,7 @@
       chips.forEach((x, k) => x.classList.toggle('on', k === i));
       if (main) main.dataset.dl = d.qualities[i].download;
       if (txt) txt.textContent = '下载 ' + d.qualities[i].label;
+      updateSizeSum(d, i);
     }));
   }
 
@@ -1294,7 +1739,7 @@
         </div>` : '';
       return `<div class="mitem" data-mi="${i}">
         <div class="mtop">
-          <div class="mthumb"><img src="${esc(it.cover || '')}" alt="" loading="lazy"><span class="mtag">${it.xgif ? 'GIF' : '视频'} ${i + 1}</span></div>
+          <div class="mthumb" role="button" tabindex="0" title="预览视频" aria-label="预览视频"><img src="${esc(it.cover || '')}" alt="" loading="lazy"><span class="mtag">${it.xgif ? 'GIF' : '视频'} ${i + 1}</span></div>
           <div class="minfo"><b class="mtitle">${esc(it.title || ('媒体 ' + (i + 1)))}</b>${it.duration ? `<em>时长 ${fmtDur(it.duration)}</em>` : ''}</div>
         </div>
         ${gifRow}${mp4Row}
@@ -1325,6 +1770,12 @@
       let gsel = 'orig', vsel = it.default, running = false, mode = null, taskId = null, timer = null, doneGif = null, doneVid = null, doneAudio = null;
       if (shareBtn) shareBtn.disabled = true;
       if (revealBtn) revealBtn.disabled = true;
+      const mthumb = root.querySelector('.mthumb');
+      if (mthumb) {
+        const openIt = () => openVideo({preview: it.preview || '', download: '', cover: it.cover || ''}, d, root);
+        mthumb.addEventListener('click', openIt);
+        mthumb.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openIt(); } });
+      }
 
       function lock(on){
         running = on;
@@ -1646,17 +2097,53 @@
 
   function setScrollLock(on){ document.documentElement.style.overflow = on ? 'hidden' : ''; }
 
-  function openVideo(v){
-    if (!v || !v.preview) return;
+  function openVideo(v, d, hostEl){
+    if (!v) return;
+    const isYt = !!(d && d.yt);
+    const cover = (v && v.cover) || (d && d.cover) || '';
+    const downloadFlow = () => {
+      closeLightbox();
+      if (hostEl && hostEl.querySelector) {
+        const b = hostEl.querySelector('[data-act="video"]');
+        if (b) { b.click(); return; }
+      }
+      if (isYt) {
+        const b = $('#ytGo') || $('#gifGo');
+        if (b) b.click();
+      } else if (v.download) {
+        trigger(v.download);
+      }
+    };
+    const showFallback = (msg) => {
+      viewer = {type:'video', images: [], index: 0};
+      lbStage.innerHTML = `<div class="lb-fallback">
+          ${cover ? `<img src="${esc(cover)}" alt="">` : `<div class="lb-nophoto">当前档位没有可直接预览的画面</div>`}
+          <p>${esc(msg)}</p>
+          <button class="lb-go" type="button" id="lbGo">${svg.dl} 下载这段视频</button>
+        </div>`;
+      const go = $('#lbGo'); if (go) go.addEventListener('click', downloadFlow);
+      lb.classList.remove('multi');
+      lbDl.innerHTML = `${svg.dl} 下载视频`;
+      lbDl.onclick = downloadFlow;
+      lb.classList.add('show');
+      setScrollLock(true);
+    };
+    if (!v.preview) {
+      showFallback('这个清晰度是分离流，需要下载时在本机合并后才能播放');
+      return;
+    }
     viewer = {type:'video', images: [], index: 0};
     lbStage.innerHTML = `<video src="${esc(v.preview)}" controls autoplay playsinline></video>`;
     lb.classList.remove('multi');
     lbDl.innerHTML = `${svg.dl} 下载视频`;
-    lbDl.onclick = () => trigger(v.download);
+    lbDl.onclick = downloadFlow;
     lb.classList.add('show');
     setScrollLock(true);
     const vid = lbStage.querySelector('video');
-    if (vid) vid.play().catch(() => {});
+    if (vid) {
+      vid.addEventListener('error', () => showFallback('这个清晰度是分离流，需要下载时在本机合并后才能播放'));
+      vid.play().catch(() => {});
+    }
   }
 
   function renderImage(){
@@ -1853,23 +2340,34 @@
 
   /* ---- 关于清影 ---- */
   const aboutMask = $('#aboutMask');
+  const extFoldEl = $('#extFold');
+  /* v1.26：浏览器扩展并入登录态页 —— 展开扩展卡片并滚到它 */
+  function extFoldOpen(){
+    if (!extFoldEl) return;
+    extFoldEl.open = true;
+    setTimeout(() => { try { extFoldEl.scrollIntoView({block: 'start', behavior: 'smooth'}); } catch (e) {} }, 60);
+  }
   function setAboutTab(name){
     if (!aboutMask) return;
+    if (name === 'extension') name = 'ext';
     aboutMask.querySelectorAll('.atab').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
     aboutMask.querySelectorAll('.apane').forEach(p => p.classList.toggle('on', p.id === 'apane-' + name));
     if (name === 'maint'){ maintRefresh(); setDots(false); }
-    if (name === 'ext') extLoad(true);
+    if (name === 'cookie') cookieLoad(true);
+    if (name === 'ext'){ extLoad(true); setTimeout(function(){ if (typeof window.__xgShow === 'function') window.__xgShow(); }, 60); }
   }
   function openAbout(tab, cookieKey){
     if (!aboutMask) return;
-    setAboutTab(tab || 'log');
+    const t0 = tab || 'log';
+    setAboutTab(t0);
     if (!aboutMask.classList.contains('show')){
       /* 锁滚动前补上滚动条宽度，避免背景页面横向跳一下 */
       const sbw = window.innerWidth - document.documentElement.clientWidth;
       document.body.style.paddingRight = sbw > 0 ? sbw + 'px' : '';
     }
     aboutMask.classList.add('show'); document.body.style.overflow = 'hidden';
-    if ((tab || 'log') === 'cookie') cookieLoad(true).then(() => { if (cookieKey) cookieFocus(cookieKey); });
+    if (t0 === 'ext' || t0 === 'extension') setTimeout(function(){ if (typeof window.__xgShow === 'function') window.__xgShow(); }, 80);
+    if (t0 === 'cookie' || t0 === 'ext' || t0 === 'extension') cookieLoad(true).then(() => { if (cookieKey) cookieFocus(cookieKey); });
   }
   function closeAbout(){
     if (!aboutMask) return;
@@ -1895,7 +2393,6 @@
     });
     aboutMask.querySelectorAll('.atab').forEach(b => b.addEventListener('click', () => {
       setAboutTab(b.dataset.tab);
-      if (b.dataset.tab === 'cookie') cookieLoad(true);
     }));
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape' || !aboutMask.classList.contains('show')) return;
@@ -2166,13 +2663,9 @@
     } catch (err) { ckSay('刷新失败：连不上本机服务', 'bad'); }
     ckRefreshBtn.disabled = false;
   });
-  /* 橙色按钮「安装扩展一键获取」：跳到「浏览器扩展」页去安装 / 看安装状态 */
+  /* 橙色按钮「安装扩展一键获取」：切到「浏览器扩展」页 */
   const ckExtGoBtn = $('#ckExtGoBtn');
-  if (ckExtGoBtn) ckExtGoBtn.addEventListener('click', () => {
-    setAboutTab('ext');
-    const sheet = document.querySelector('.about-sheet');
-    if (sheet) sheet.scrollTop = 0;
-  });
+  if (ckExtGoBtn) ckExtGoBtn.addEventListener('click', () => { openAbout('ext'); });
 
   /* ---- 浏览器扩展（问询式安装 / 卸载，v1.9） ---- */
   const extMask = $('#extMask');
@@ -2187,6 +2680,7 @@
     m.textContent = text || '';
     m.className = 'stat-msg' + (cls ? ' ' + cls : '');
   }
+  const EXT_MAC = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
   function extShort(b){ return b.key === 'edge' ? 'Edge' : (b.key === 'chrome' ? 'Chrome' : b.name); }
   function extBrowser(key){
     return ((extState && extState.browsers) || []).find(b => b.key === key) || null;
@@ -2216,17 +2710,24 @@
     if (!extState.exists) html += '<div class="stat-msg bad">扩展文件不完整：没找到 extension/manifest.json，请重新解压免安装包。</div>';
     html += browsers.map(b => {
       const short = extShort(b);
-      const badge = b.installed
-        ? `<span class="stat-badge on">已安装${b.count > 1 ? ' · ' + b.count + ' 个配置' : ''}</span>`
+      const curKey = /Edg\//.test(navigator.userAgent) ? 'edge' : (/Chrome\//.test(navigator.userAgent) ? 'chrome' : '');
+      const liveOK = !!window.__qyExtOk && b.key === curKey;   // 本页能通过 chrome.runtime 通道直达扩展 = 当前浏览器确实装了
+      const installed = b.installed || liveOK;
+      const badge = installed
+        ? `<span class="stat-badge on">${liveOK && !b.installed ? '已连接扩展' + (window.__qyExtVer ? ' v' + esc(window.__qyExtVer) : '') : '已安装' + (b.count > 1 ? ' · ' + b.count + ' 个配置' : '')}</span>`
         : '<span class="stat-badge off">未安装</span>';
-      const hint = b.installed
-        ? '扩展装在：' + esc(extProfileText(b) || '当前配置') + '。把它固定到工具栏，点图标 →「一键获取并发送到清影」。'
-        : (b.available
-            ? `检测到 ${b.profile_count} 个浏览器配置，还没装扩展。点「安装到 ${esc(short)}」，按提示在扩展页确认最后一步。`
-            : `这台电脑没有找到 ${esc(b.name)} 的程序文件，无法自动打开它的扩展页。`);
+      const hint = installed
+        ? (liveOK && !b.installed
+            ? '已通过浏览器本机通道检测到扩展（不需要读配置目录）。点「用扩展一键获取」，扩展会弹出小窗并自动发送登录态。'
+            : '已检测到扩展。点「用扩展一键获取」，扩展会弹出小窗并自动发送登录态；也可以点工具栏的扩展图标。')
+        : (b.cant_read
+            ? `没能读取 ${esc(short)} 的配置目录（macOS 权限限制）。如果扩展已经装了，点上面的「用扩展一键获取」或稍等几秒会自动检测到；没装就点「打开扩展页」按引导加载。`
+            : (b.available
+                ? `还没装扩展。点「安装到 ${esc(short)}」，按提示在扩展页确认最后一步。`
+                : `这台电脑没有找到 ${esc(b.name)} 的程序文件。`));
       const canInstall = b.available && extState.exists;
-      const btns = b.installed
-        ? `<button class="mini-btn" type="button" data-ext-uninstall="${esc(b.key)}">卸载…</button>`
+      const btns = installed
+        ? `<button class="mini-btn warm" type="button" data-ext-wake="${esc(b.key)}" title="叫醒扩展：扩展自己弹出小窗并自动发送登录态">用扩展一键获取</button>` + (b.installed ? `<button class="mini-btn" type="button" data-ext-uninstall="${esc(b.key)}">卸载…</button>` : '')
         : `<button class="mini-btn warm" type="button" data-ext-install="${esc(b.key)}"${canInstall ? '' : ' disabled'}>安装到 ${esc(short)}</button>`;
       return `<div class="stat-row ck-card ext-card" data-ext-browser="${esc(b.key)}">
         <div class="stat-top">
@@ -2253,6 +2754,158 @@
       if (!extState) list.innerHTML = `<div class="stat-msg bad">读取失败：${esc(e.message || '本机服务没响应')}</div>`;
     }
   }
+
+  /* ---- v1.26：唤醒扩展（页面 → 扩展，本机通道 externally_connectable，扩展 1.3 起支持） ----
+     实测 Chrome 159：扩展已安装时，页面里 window.open('chrome-extension://<ID>/popup.html')
+     会被 Chrome 以 ERR_BLOCKED_BY_CLIENT 拦掉（扩展页没声明 web_accessible_resources 时），
+     iframe 直接变成 chrome-extension://invalid/；没装扩展时 window.open 直接返回 null。
+     所以主路径是 chrome.runtime.sendMessage(EXT_ID, {type:'qy-open'})：由扩展自己开 popup 窗口，
+     扩展页面里再自动点「一键获取并发送」；1.3 起 popup.html 也列进了 web_accessible_resources，
+     「打开扩展」直链才可用。 */
+  const EXT_ID = 'hfafbgpmiekmcbiedfneedlmlfhnofep';
+  function extPopupUrl(){ return 'chrome-extension://' + EXT_ID + '/popup.html'; }
+  function extWakeSay(text, cls){
+    const m = $('#extWakeMsg'); if (!m) return;
+    m.textContent = text || ''; m.className = 'ext-wake-msg' + (cls ? ' ' + cls : '');
+  }
+  function extWakeBadge(on, ver){
+    const b = $('#extWakeBadge'); if (!b) return;
+    b.textContent = on ? ('已连接' + (ver ? ' · 扩展 v' + ver : '')) : '未检测';
+    b.className = 'stat-badge ' + (on ? 'on' : 'off');
+  }
+  function extWakeGuide(show){ const g = $('#extWakeGuide'); if (g) g.hidden = !show; }
+  /* 自动探活：页面一打开就试着通过本机通道跟扩展握手（不用手动点、不用读浏览器配置目录），
+     成功就把当前浏览器标成「已连接扩展」并刷新列表；没装则保持未安装 + 给引导。 */
+  let extProbeBusy = false;
+  async function extAutoProbe(force){
+    if (extProbeBusy) return;
+    if (window.__qyExtOk && !force) return;
+    extProbeBusy = true;
+    try {
+      const hello = await extTell({type: 'qy-hello'}, 1200);
+      const ok = !!hello.ok;
+      const was = !!window.__qyExtOk;
+      window.__qyExtOk = ok; window.__qyExtVer = hello.version || '';
+      extWakeBadge(ok, hello.version || '');
+      if (ok !== was || force) { try { renderExt(); } catch (e) {} }
+    } finally { extProbeBusy = false; }
+  }
+  setTimeout(function(){ extAutoProbe(); }, 700);
+  setInterval(function(){ extAutoProbe(); }, 6000);
+  function extChannel(){
+    try { return (window.chrome && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') ? chrome.runtime : null; }
+    catch (e) { return null; }
+  }
+  function extTell(msg, timeout){
+    return new Promise(resolve => {
+      const rt = extChannel();
+      if (!rt){ resolve({ ok: false, reason: 'no-channel' }); return; }
+      let done = false;
+      const fin = v => { if (!done){ done = true; resolve(v); } };
+      const tm = setTimeout(() => fin({ ok: false, reason: 'timeout' }), timeout || 1500);
+      try {
+        rt.sendMessage(EXT_ID, msg, resp => {
+          const err = rt.lastError;
+          clearTimeout(tm);
+          if (err) fin({ ok: false, reason: 'no-receiver', error: err.message || '' });
+          else fin(Object.assign({ ok: true }, resp || {}));
+        });
+      } catch (e) { clearTimeout(tm); fin({ ok: false, reason: 'throw', error: String(e) }); }
+    });
+  }
+  async function extWatchSend(){
+    const count = st => ((st && st.platforms) || []).filter(p => p.configured).length;
+    const before = count(ckState);
+    for (let i = 0; i < 10; i++){
+      await new Promise(r => setTimeout(r, 900));
+      try {
+        const r = await (await fetch('/api/cookie/status', {cache: 'no-store'})).json();
+        if (r && r.ok){
+          const after = count(r);
+          if (after !== before){
+            extWakeSay(`已收到扩展发来的登录态：${after} / ${(r.platforms || []).length} 个平台已配置`, 'ok');
+            cookieLoad(true);
+            return;
+          }
+        }
+      } catch (e) {}
+    }
+    extWakeSay('扩展小窗已打开并已自动发送：如果小窗里提示「没有读到这些平台的 Cookie」，说明当前浏览器还没登录对应网站；已在清影里保存过的平台数量不会变。');
+    cookieLoad(true);
+  }
+  let extWaking = false;
+  async function extWake(){
+    if (extWaking) return;
+    extWaking = true;
+    const btn = $('#extWakeBtn'); if (btn) btn.disabled = true;
+    extWakeGuide(false);
+    extWakeSay('正在叫醒扩展…');
+    try {
+      const hello = await extTell({type: 'qy-hello'}, 1500);
+      if (!hello.ok){
+        extWakeBadge(false); window.__qyExtOk = false;
+        /* 说明：chrome.runtime 只有在「页面来源匹配到已安装扩展的 externally_connectable」时才会注入；
+           所以 127.0.0.1:8070 的页面拿不到通道，基本就等于「没装扩展（或装的还是 ≤1.2.1 旧版）」。 */
+        const here = location.protocol + '//' + location.hostname + (location.port ? ':' + location.port : '');
+        const atHome = /^http:\/\/(127\.0\.0\.1|localhost):8070$/.test(here);
+        if (hello.reason === 'no-channel' && !atHome){
+          extWakeSay('这个页面（' + here + '）拿不到本机扩展通道：请用 http://127.0.0.1:8070 打开清影再点。', 'bad');
+        } else {
+          extWakeSay('没检测到扩展，请先安装（照下面 3 步）；已经装过的话，到扩展管理页点一次「重新加载」把扩展升到 1.3。', 'bad');
+          extWakeGuide(true);
+        }
+        return;
+      }
+      extWakeBadge(true, hello.version || '');
+      window.__qyExtOk = true; window.__qyExtVer = hello.version || ''; try { renderExt(); } catch (e) {}
+      const open = await extTell({type: 'qy-open'}, 4000);
+      if (!open.ok){
+        extWakeSay('扩展在，但没能自己打开弹窗（' + (open.error || open.reason || '未知原因') + '）：请到工具栏点一下扩展图标，再点「一键获取并发送到清影」。', 'bad');
+        return;
+      }
+      extWakeSay('已叫醒扩展 v' + (hello.version || '') + '：小窗已弹出并自动发送，正在等清影收到登录态…', 'ok');
+      extWatchSend();
+    } finally {
+      extWaking = false;
+      if (btn) btn.disabled = false;
+    }
+  }
+  const extWakeBtn = $('#extWakeBtn');
+  if (extWakeBtn) extWakeBtn.addEventListener('click', extWake);
+  const extCopyIdBtn = $('#extCopyIdBtn');
+  if (extCopyIdBtn) extCopyIdBtn.addEventListener('click', async () => {
+    const ok = await copyText(EXT_ID);
+    extWakeSay(ok ? '扩展 ID 已复制：' + EXT_ID : '复制失败：请手动选中上面的扩展 ID 复制', ok ? 'ok' : 'bad');
+  });
+  /* 一次性「打开扩展」：直接在浏览器里导航到 chrome-extension://<ID>/popup.html（必须同步 window.open，保留用户手势） */
+  const extOpenBtn = $('#extOpenBtn');
+  if (extOpenBtn) extOpenBtn.addEventListener('click', () => {
+    let w = null, why = '';
+    try { w = window.open(extPopupUrl() + '?auto=1', 'qyext', 'width=400,height=700'); } catch (e) { why = String(e); }
+    if (!w){
+      extWakeBadge(false);
+      extWakeSay('没检测到扩展，请先安装：浏览器拒绝打开 ' + extPopupUrl() + (why ? '（' + why + '）' : '') + '。', 'bad');
+      extWakeGuide(true);
+      return;
+    }
+    const has = !!extChannel();
+    extWakeSay('已在新窗口打开 ' + extPopupUrl() + '（' + (has ? '会自动发送' : '地址直开') + '）…');
+    extTell({type: 'qy-hello'}, 1200).then(hello => {
+      if (hello.ok){
+        extWakeBadge(true, hello.version || '');
+      window.__qyExtOk = true; window.__qyExtVer = hello.version || ''; try { renderExt(); } catch (e) {}
+        extWakeGuide(false);
+        extWakeSay('已打开扩展弹窗（扩展 v' + (hello.version || '') + '）：会自动把已登录平台的 Cookie 发给清影。', 'ok');
+      } else {
+        /* 实测：扩展没装（或 ≤1.2.1 旧版）时 window.open 照样会开出一个窗口，里面是
+           「此页面已被 Chrome 屏蔽 · ERR_BLOCKED_BY_CLIENT」。所以这里关掉它并给安装引导。 */
+        extWakeBadge(false);
+        extWakeGuide(true);
+        try { if (w && !w.closed) w.close(); } catch (e) {}
+        extWakeSay('没检测到扩展，请先安装（照下面 3 步）：刚才那个窗口里是浏览器报错页（ERR_BLOCKED_BY_CLIENT），已尝试关掉；旧版扩展请到扩展管理页点一次「重新加载」升到 1.3。', 'bad');
+      }
+    });
+  });
 
   function extPollStop(){ if (extPollTimer){ clearTimeout(extPollTimer); extPollTimer = null; } }
   function extPollStart(){
@@ -2311,10 +2964,10 @@
     const where = b.key === 'edge' ? '扩展页左侧栏底部' : '扩展页右上角';
     return `<div class="confirm-ic"><span class="mark"></span></div>
       <h4>在 ${esc(extShort(b))} 里完成最后两步</h4>
-      <p class="ext-lead">已打开扩展页，并把扩展文件夹复制到剪贴板。</p>
+      <p class="ext-lead">${r && r.copied ? '已打开扩展页，并把扩展文件夹复制到剪贴板。' : '已打开扩展页；扩展文件夹路径在下面，点右侧「复制路径」后粘贴到选择框。'}</p>
       <div class="ext-steps">
         <div class="ext-step"><span class="ext-n">1</span><div class="ext-st"><b>打开「开发人员模式」</b><span>${where}</span></div></div>
-        <div class="ext-step"><span class="ext-n">2</span><div class="ext-st"><b>点「加载解压缩的扩展」</b><span>在弹窗地址栏按 <kbd>Ctrl</kbd><kbd>V</kbd> 粘贴路径，回车选中文件夹</span></div></div>
+        <div class="ext-step"><span class="ext-n">2</span><div class="ext-st"><b>点「加载解压缩的扩展」</b><span>在弹窗里按 ${EXT_MAC ? '<kbd>⌘</kbd><kbd>V</kbd>' : '<kbd>Ctrl</kbd><kbd>V</kbd>'} 粘贴路径，回车选中文件夹</span></div></div>
       </div>
       <div class="ext-path"><code>${esc(r.path || '')}</code><button class="mini-btn" type="button" data-ext-copy>复制路径</button></div>
       <p class="ext-steps-hint">装好后这里会自动提示，不用刷新。</p>
@@ -2371,7 +3024,7 @@
     try {
       const r = await (await fetch(mode === 'uninstall' ? '/api/extension/uninstall' : '/api/extension/install', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({browser: key})})).json();
       if (!r.ok){ extSay(r.error || '打开扩展页失败', 'bad'); return; }
-      extSay(mode === 'uninstall' ? `已打开 ${r.name} 的扩展详情页` : `已打开 ${r.name} 的扩展管理页，并把扩展目录复制到剪贴板`, 'ok');
+      extSay(mode === 'uninstall' ? `已打开 ${r.name} 的扩展详情页` : (r.copied ? `已打开 ${r.name} 的扩展管理页，并把扩展目录复制到剪贴板` : `已打开 ${r.name} 的扩展管理页（扩展路径见下方，可点「复制路径」）`), 'ok');
     } catch (err) { extSay('连不上本机服务', 'bad'); }
   }
   if (extMask){
@@ -2422,6 +3075,7 @@
   const extListEl = $('#extList');
   if (extListEl) extListEl.addEventListener('click', e => {
     const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.extWake){ extWake(); return; }
     const key = t.dataset.extInstall || t.dataset.extUninstall || t.dataset.extOpen;
     const b = key ? extBrowser(key) : null;
     if (!b) return;
@@ -2555,7 +3209,8 @@
       if (r.has_update) {
         m.className = 'stat-msg ok';
         m.innerHTML = `发现新版本 v${esc(r.latest)}（当前 v${esc(r.current)}）` + (r.notes ? '：' + esc(r.notes) : '')
-          + (r.url ? ` <a class="stat-link" href="${esc(r.url)}" target="_blank" rel="noopener">前往下载 →</a>` : '');
+          + (r.url ? ` <a class="stat-link" href="${esc(r.url)}" target="_blank" rel="noopener">前往下载 →</a>` : '')
+          + (r.alt_url ? ` <a class="stat-link" href="${esc(r.alt_url)}" target="_blank" rel="noopener" title="GitHub 打不开时用 Gitee 镜像">Gitee 镜像 →</a>` : '');
       } else if (r.configured) { m.textContent = `已是最新版本 v${r.current}`; m.className = 'stat-msg ok'; }
       else { m.textContent = `当前 v${r.current}，本机没有配置在线更新源（QINGYING_UPDATE_URL）；换新版时用新安装包覆盖即可`; }
       updRender(r);
@@ -2621,7 +3276,7 @@
     if (updBar) { updBar.hidden = false; updBarFill.style.width = '35%'; }
     try {
       const res = await (await fetch('/api/update/patch/download', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({url: r.patch.url, sha256: r.patch.sha256, version: r.latest})})).json();
+        body: JSON.stringify({url: r.patch.url, url_alt: r.patch.url_gitee || '', sha256: r.patch.sha256, version: r.latest})})).json();
       if (updBar) updBarFill.style.width = res.ok ? '100%' : '0';
       if (!res.ok) {
         m.textContent = res.error || '下载失败'; m.className = 'stat-msg bad';
@@ -2809,6 +3464,22 @@
     setTimeout(() => { c.textContent = old; }, 1200);
   });
 
+  /* 「更多」浮层：点外部或 Esc 关闭 */
+  function closeMoreMenus(){
+    document.querySelectorAll('.moremenu').forEach(m => {
+      if (!m.hidden) {
+        m.hidden = true;
+        const b = m.parentElement && m.parentElement.querySelector('.more-btn');
+        if (b) b.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+  document.addEventListener('click', e => {
+    const t = e.target;
+    if (!t || !t.closest || !t.closest('.morewrap')) closeMoreMenus();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMoreMenus(); });
+
   /* ---- 解析队列 ---- */
   const queueBox = $('#queueBox'), queueList = $('#queueList'), queueSum = $('#queueSum');
   const queueBtn = $('#queueBtn'), queueRun = $('#queueRun'), queueClear = $('#queueClear');
@@ -2945,13 +3616,172 @@
   histLoad();
 
 
+  /* ---- v1.26：/api/ping 常驻心跳（每 3 秒）—— 断线时页面顶部横幅，恢复后自动消失并刷新数据 ----
+     加载时就连探，连不上立刻出横幅（不只是 toast）；横幅按钮走自定义协议 qying://start，由启动器接管，
+     页面本身不依赖 8070（服务已经停了，也没法靠它自己重启）。 */
+  const offlineBar = $('#offlineBar');
+  const offlineRestart = $('#offlineRestart');
+  if (offlineRestart) offlineRestart.addEventListener('click', () => {
+    try { location.href = 'qying://start'; } catch (e) {}
+  });
+  let qyOffline = null;      // null=还没探过 / true=离线（横幅已显示）/ false=在线
+  let qyPinging = false;
+  function qyRefreshData(){
+    try { cookieLoad(true); } catch (e) {}
+    try { extLoad(true); } catch (e) {}
+    try { histLoad(); } catch (e) {}
+    try { if (aboutMask && aboutMask.classList.contains('show')) {
+      const on = document.querySelector('.atab.on');
+      if (on && on.dataset.tab === 'maint') maintRefresh();
+    } } catch (e) {}
+  }
+  function qyIsIdle(){
+    try {
+      const r = document.querySelector('#result');
+      if (r && r.childElementCount > 0) return false;           // 已展示解析结果 / 进度卡
+      const inp = document.querySelector('#input');
+      if (inp && inp.value && inp.value.trim()) return false;   // 输入框里有未提交的内容
+      if (document.querySelector('.lightbox.show, #lightbox.show, .about-mask.show, #aboutMask.show, dialog[open]')) return false;
+      return true;
+    } catch (e) { return false; }
+  }
+  async function qyPingOnce(){
+    if (qyPinging) return;
+    qyPinging = true;
+    let ok = false;
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 2500);
+      const r = await fetch('/api/ping', {cache: 'no-store', signal: ctl.signal});
+      clearTimeout(timer);
+      const j = await r.json();
+      ok = !!(j && j.ok);
+    } catch (e) { ok = false; }
+    qyPinging = false;
+    if (!ok){
+      if (qyOffline !== true){
+        qyOffline = true;
+        if (offlineBar) offlineBar.hidden = false;
+      }
+      return;
+    }
+    if (qyOffline === true){
+      qyOffline = false;
+      if (offlineBar) offlineBar.hidden = true;
+      // 服务回来了：页面空闲（没解析请求、没在跑的任务、没展示结果）就直接刷新当前页，不开新标签；
+      // 页面已有内容/任务则只刷新数据，不打断。
+      if (qyIsIdle()) { location.reload(); return; }
+      qyRefreshData();
+    } else {
+      qyOffline = false;
+    }
+  }
+  qyPingOnce();
+  setInterval(qyPingOnce, 3000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) qyPingOnce(); });
+
   /* v1.25：批量页 iframe 嵌入关于面板（/ ?embed=about） */
   if (/[?&]embed=about\b/.test(location.search)) {
-    try { document.body.classList.add('embed-about'); } catch (e) {}
+    try { document.body.classList.add('embed-about'); document.documentElement.classList.add('embed-html'); } catch (e) {}
     setTimeout(function(){ try { openAbout('log'); } catch (e) {} }, 30);
     document.addEventListener('click', function(e){ if (e.target.closest && e.target.closest('.about-close')) { try { parent.postMessage({ type: 'qy-about-close' }, '*'); } catch (e2) {} } }, true);
   }
 
+})();
+</script>
+
+<script>
+/* v1.26.5：扩展安装指引 —— 真实界面细节还原（窗口标签栏 / 工具条 / Chrome 与 Edge 各自版式）+ 上一步/下一步 */
+(function(){
+  var stage=document.getElementById('xgStage'); if(!stage) return;
+  var cur=document.getElementById('xgCur'), rip=document.getElementById('xgRip');
+  var cap=document.getElementById('xgCap'), nEl=document.getElementById('xgN'), dots=document.getElementById('xgDots');
+  var stepEl=document.getElementById('xgStep'), prevB=document.getElementById('xgPrev'), nextB=document.getElementById('xgNext');
+  var url=document.getElementById('xgUrl'), dlg=document.getElementById('xgDlg'), menu=document.getElementById('xgMenu');
+  var popup=document.getElementById('xgPopup'), pinned=document.getElementById('xgPinned');
+  var pathEl=document.getElementById('xgPath'), pathTitle=document.querySelector('.xg-dlg-row.sel');
+  var playB=document.getElementById('xgPlay');
+  var PATHHTML='… / 清影 / app / extension';
+  fetch('/api/extension/status').then(function(r){return r.json();}).then(function(d){
+    if(!d||!d.path) return;
+    var parts=d.path.split('/').filter(Boolean), shown=parts.slice(-3).join(' / ');
+    if(parts.length>3) shown='… / '+shown;
+    PATHHTML=shown; if(pathEl){ pathEl.textContent=shown; pathEl.title=d.path; }
+    if(pathTitle) pathTitle.title=d.path;
+    var cr=document.getElementById('xgCrumb'); if(cr&&parts.length>=3) cr.innerHTML=parts.slice(-3,-1).join(' › ')+' › <b>'+parts[parts.length-1]+'</b>';
+  }).catch(function(){});
+  var STEPS={
+    chrome:[
+      {hot:'1',act:'url',cap:'在地址栏输入 <b>chrome://extensions</b> 回车；也可点右上角拼图选「管理扩展程序」'},
+      {hot:'2',pt:'.xg-dev-tog',act:'tog',cap:'打开右上角的 <b>开发人员模式</b> 开关，下面才会出现加载按钮'},
+      {hot:'3',act:'load',cap:'点左上角的 <b>加载未打包的扩展程序</b>'},
+      {hot:'7',act:'dialog',cap:'在「选择文件夹」窗口里选中 <b>{path}</b>，再点右下角的 <b>选择</b>'},
+      {hot:'4',act:'menu',cap:'装好后点地址栏右边的 <b>拼图</b> 图标，扩展按钮通常在右边'},
+      {hot:'5',act:'pin',cap:'在列表里找到 <b>清影 Cookie 助手</b>，点它右侧的 <b>图钉</b> 固定到工具栏'},
+      {hot:'6',act:'pinned',cap:'地址栏右边（拼图左侧）多出清影图标，就是固定好了'},
+      {hot:'8',act:'popup',cap:'点这个图标，在弹出的小窗里点 <b>一键获取并发送到清影</b> 就完成了'}
+    ],
+    edge:[
+      {hot:'1',act:'url',cap:'在地址栏输入 <b>edge://extensions</b> 回车；也可点右上角扩展图标选「管理扩展」'},
+      {hot:'2',pt:'.xg-dev-tog',act:'tog',cap:'在右侧「已安装的扩展」上方，打开 <b>开发人员选项</b> 开关'},
+      {hot:'3',act:'load',cap:'打开后点 <b>加载解压缩的扩展</b>'},
+      {hot:'7',act:'dialog',cap:'在弹出的「选择文件夹」窗口里选中 <b>{path}</b>，再点右下角 <b>选择</b>'},
+      {hot:'4',act:'menu',cap:'点地址栏右边的 <b>扩展（拼图）</b> 图标，扩展按钮通常在右边'},
+      {hot:'5',act:'pin',cap:'在列表里找到 <b>清影 Cookie 助手</b>，点它右边的 <b>图钉</b> 固定到工具栏'},
+      {hot:'6',act:'pinned',cap:'地址栏右边（拼图左侧）多出清影图标，就是固定好了'},
+      {hot:'8',act:'popup',cap:'点这个图标，在弹出的小窗里点 <b>一键获取并发送到清影</b>，登录态就发过来了'}
+    ]
+  };
+  var br='chrome', idx=0;
+  function buildDots(){ var arr=STEPS[br]; dots.innerHTML=arr.map(function(_,i){ return '<i'+(i===idx?' class="on"':'')+'></i>'; }).join(''); stepEl.textContent=(idx+1)+' / '+arr.length; prevB.disabled=idx===0; nextB.disabled=idx>=arr.length-1; }
+  var CUR_DX=4.2, CUR_DY=2.6;   /* 光标 SVG 的箭头尖在 (5,3)，换算成 22px 画布约偏 (4.2, 2.6)，这里扣掉让尖端正好落在目标上 */
+  function center(el,fx,fy){ var sr=stage.getBoundingClientRect(), r=el.getBoundingClientRect(); if(fx==null){ fx=0.62; fy=0.55; } return {x:r.left-sr.left+r.width*fx, y:r.top-sr.top+r.height*fy}; }
+  function visEl(sel){ var l=stage.querySelectorAll(sel); for(var i=0;i<l.length;i++){ var r=l[i].getBoundingClientRect(); if(r.width>0&&r.height>0) return l[i]; } return null; }
+  function hotEl(n){ return visEl('[data-xg-hot="'+n+'"]'); }
+  function show(){
+    var arr=STEPS[br]; if(idx<0) idx=0; if(idx>=arr.length) idx=arr.length-1; var st=arr[idx]; buildDots();
+    nEl.textContent=String(idx+1); cap.innerHTML=st.cap.replace('{path}', PATHHTML);
+    url.textContent=(br==='edge'?'edge://extensions/':'chrome://extensions/');
+    var tt=document.getElementById('xgTabTitle'); if(tt) tt.textContent=(br==='edge'?'扩展':'扩展程序');
+    var mt=document.getElementById('xgMenuTitle'), mf=document.getElementById('xgMenuFoot');
+    if(mt) mt.textContent=(br==='edge'?'扩展':'扩展程序'); if(mf) mf.textContent=(br==='edge'?'⚙ 管理扩展':'⚙ 管理扩展程序');
+    stage.querySelectorAll('.xg-dev-tog').forEach(function(t){ t.classList.toggle('on', idx>=1); });
+    if(dlg) dlg.hidden = st.act!=='dialog';
+    if(menu) menu.hidden = !(st.act==='menu'||st.act==='pin');
+    if(popup) popup.hidden = st.act!=='popup';
+    if(pinned) pinned.hidden = !(st.act==='pinned'||st.act==='popup');
+    stage.querySelectorAll('.hot').forEach(function(e){ e.classList.remove('hot'); });
+    var el=hotEl(st.hot);
+    var ptEl=st.pt?visEl(st.pt):el;
+    if(ptEl){
+      var c=st.pt?center(ptEl,0.5,0.5):center(el,0.62,0.55);
+      var p={x:c.x-CUR_DX, y:c.y-CUR_DY};
+      cur.style.left=p.x+'px'; cur.style.top=p.y+'px';
+      setTimeout(function(){ if(el) el.classList.add('hot'); rip.style.left=c.x+'px'; rip.style.top=c.y+'px'; rip.classList.remove('go'); void rip.offsetWidth; rip.classList.add('go'); }, 620);
+    }
+  }
+  function go(d){ idx+=d; show(); }
+  prevB.addEventListener('click', function(){ manualStop(); go(-1); });
+  nextB.addEventListener('click', function(){ manualStop(); go(1); });
+  document.querySelectorAll('.xg-tab').forEach(function(b){ b.addEventListener('click', function(){
+    manualStop(); br=b.getAttribute('data-xg-tab'); idx=0; stage.dataset.br=br;
+    document.querySelectorAll('.xg-tab').forEach(function(x){ x.classList.toggle('on', x===b); });
+    show();
+  }); });
+  /* v1.26.6：自动轮播 —— 每 2.6 秒进到下一步并循环；用户点「上一步 / 下一步」或切换 Chrome/Edge 后停止，点「自动播放」可再开 */
+  var AUTOPLAY=2600, auto=true, autoTimer=null;
+  function playUI(){ if(!playB) return; playB.textContent=auto?'暂停轮播':'自动播放'; playB.classList.toggle('auto-on', auto); }
+  function stopAuto(){ if(autoTimer){ clearInterval(autoTimer); autoTimer=null; } }
+  function tick(){
+    if(!auto) return;
+    if(stage.getBoundingClientRect().width===0) return;          // 页签没显示时不空转
+    var arr=STEPS[br]; idx = (idx>=arr.length-1) ? 0 : idx+1; show();
+  }
+  function startAuto(){ stopAuto(); if(auto) autoTimer=setInterval(tick, AUTOPLAY); }
+  function manualStop(){ if(!auto) return; auto=false; stopAuto(); playUI(); }
+  window.__xgShow=show;
+  show(); playUI(); startAuto();
+  if(playB) playB.addEventListener('click', function(){ auto=!auto; playUI(); if(auto) startAuto(); else stopAuto(); });
 })();
 </script>
 </body>

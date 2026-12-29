@@ -6,7 +6,7 @@
 
 抖音 / 小红书 / 快手 / B 站 / 视频号 / 微博 / 知乎 等 50+ 平台，以及 YouTube / X（Twitter）/ TikTok —— 无水印视频、图集、实况、封面、音频一次拿全。
 
-![version](https://img.shields.io/badge/version-v1.26-FF6A2B?style=flat-square)
+![version](https://img.shields.io/badge/version-v1.27-FF6A2B?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![license](https://img.shields.io/badge/license-MIT-2EA043?style=flat-square)
@@ -108,18 +108,19 @@
 
 ## macOS
 
-仓库里的 `app/` 就是全套跨平台源码（后端与前端没有 Windows 依赖），在 Mac 上：
+仓库里的 `app/` 就是全套跨平台源码（后端与前端没有 Windows 依赖）。macOS 现在也有和 Windows 对等的**启动器** `app/QYingLocal.app`（Swift / AppKit，v1.8.4，Apple Silicon，macOS 12+；只驻菜单栏（不占 Dock）；与 Python 服务**生命周期互相绑定**；菜单各控件（打开/日志/关于/扩展/更新/批量/重启/退出）均已闭合可执行）：
 
-```bash
-cd app
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python qingying_run.py        # 或双击 app/start.command
-```
+1. 首次：在 `app/QYingLocal.app` 上右键（或双击）。启动器会自己检查 `app/.venv`，没有就自动 `python3 -m venv .venv` + `pip install -r requirements.txt`（第一次需要网络），然后拉起 8051 + 8070 并在就绪后打开 <http://127.0.0.1:8070>。
+2. 菜单栏（Finder 顶栏）出现清影品牌字形（日落半轮 + 地平线，模板字形随深浅自动反白）；启动器只驻菜单栏、不占 Dock（点 Dock 图标会打开清影；启动器自身有标准 macOS 应用菜单）。菜单：状态行 / **打开清影** / 查看日志 / 关于启动器 / **浏览器扩展…**（直达 `/#ext`）/ **检查更新…** / **批量解析…**（`/batch`）/ 重启清影 / 停止并退出 —— 与 Windows `QYingLocal.exe` 同一套顺序与文案。「查看日志」在启动器里直接打开日志窗口（可切 启动器 / 页面 web.log / 解析 parser.log，1.5 秒自动刷新，只读末尾 200 KB），不再跳 Finder；Windows 启动器 v1.13 同步改为内置日志窗口（不再开记事本）。
+3. 「检查更新…」读仓库 `version.json`，有新版本时可**一键安装**：下载 `QYing-Local-vX.Y-macos-source.zip` → 停服务 → 备份当前 `app/` → 覆盖源码（保留 `.venv`、`vendor-media-parser/data`、`.env`、`cookies.txt`、`cache`、日志、启动器自身）→ 补装依赖 → 启动并核对 `/api/ping` 版本 → 失败自动回滚到备份。没有新版时提示已是最新。
+4. 不想用启动器：`app/start.command`（或 `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python qingying_run.py`）仍然可用；`qingying_run.py --stop` 停服务。
+5. 想自己编译启动器：`bash launcher/macos/build.sh` → 生成 `app/QYingLocal.app`（ad-hoc 签名；`launcher/macos/QYingLocal.swift` 单文件源码 + `Info.plist`）。改了 `QYingLocal.swift` 顶部 `kLauncherVersion` 后重编即可。
 
-打开 <http://127.0.0.1:8070>（批量页是 `/batch`）。Releases 里的 `QYing-Local-vX.Y-macos-source.zip` 就是同一份源码打包，方便不想 clone 的人。
-
-与 Windows 版的差异只有一个：`QYingLocal.exe` 是 Windows 专用的托盘启动器（C# WinForms，用系统自带的 `csc.exe` 编译），macOS 上不运行它，因此没有「启动器一键更新 / 全量替换」这条链路——检查更新会显示新版本、更新说明与仓库链接，更新方式是拉最新源码覆盖（保留 `vendor-media-parser/data` 与 `cookies.txt` 即可保留登录态）。在 Mac 上可以直接基于这个仓库继续迭代 macOS 版本，功能代码（`app/`）是共用的。
+> macOS 上的「浏览器扩展」页：Chrome/Edge 会忽略命令行里的 chrome:// / edge:// 地址（Windows 与 macOS 都是），所以清影统一改用 AppleScript 在现有窗口新建标签并激活（Windows 端仍用「新窗口 + 模拟输入地址栏」）；扩展目录会同时写入 macOS 剪贴板（`pbcopy`），在「加载解压缩的扩展」选择框里 ⌘V 即可。
+>
+> 自动检测已装扩展要读浏览器的配置目录（`~/Library/Application Support/Google/Chrome`、`Microsoft Edge`）：macOS 的隐私保护默认不允许别的程序读，可在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」里给终端 / QYingLocal 授权；没授权时扩展页会显示提示（不影响走引导安装）。
+>
+> 说明：`QYingLocal.exe` 与 `QYingLocal.app` 是两个平台各自的启动器实现，界面代码（`app/`）共用；Windows 端的一键补丁（`scripts/build_patch.py`、`update\apply_update.cmd`）仍只服务 Windows；macOS 走上面的源码包整包更新。Releases 里的 `QYing-Local-vX.Y-macos-source.zip` 是同一份源码打包，方便不想 clone 的人。
 
 ## 浏览器扩展「清影 Cookie 助手」（可选）
 
@@ -144,7 +145,7 @@ python -m venv .venv
 .venv\Scripts\python.exe qingying_run.py --stop     # 停止
 ```
 
-启动器源码在 [`launcher/`](launcher)，用 Windows 自带的 .NET Framework `csc.exe` 编译：`pwsh -File launcher\build.ps1`。
+启动器源码在 [`launcher/`](launcher)：Windows 版 `launcher/QYingLocal.cs` 用系统自带的 .NET Framework `csc.exe` 编译（`pwsh -File launcher\build.ps1`）；macOS 版 `launcher/macos/QYingLocal.swift` 用 `bash launcher/macos/build.sh` 编译成 `app/QYingLocal.app`。
 
 ## 仓库结构
 
@@ -160,8 +161,11 @@ app/
   tools/qjs/                 quickjs-ng，给 yt-dlp 解 YouTube 的 JS 挑战
   requirements.txt            Python 依赖
   start.command / start.bat  macOS / Windows 兜底启动脚本
+  QYingLocal.exe             Windows 托盘启动器 v1.12
+  QYingLocal.app             macOS 菜单栏启动器 v1.0（Swift，可由 launcher/macos/build.sh 重编）
   使用说明.txt                面向用户的功能与排障说明
 launcher/                    QYingLocal.exe 启动器源码（C# WinForms + DPI 清单 + 构建脚本）
+  macos/                     QYingLocal.app 源码（QYingLocal.swift + Info.plist + build.sh）
 docs/screenshots/            界面截图（README 用）
 清影-开发文档.md              架构、API、打包、发布与历史记录（开发向）
 version.json                 更新检查源 / 更新清单（见上文「更新机制」）
@@ -173,7 +177,7 @@ LICENSE                      MIT
 ## 发版流程（维护者）
 
 1. 改 `app/qingying_web.py` 顶部 `VERSION` / `VERSION_DATE`，更新 `index.html` 关于面板的版本徽标与更新日志、`使用说明.txt`、README。
-2. 需要改启动器时改 `launcher/QYingLocal.cs` 的 `LauncherVersion` 并重新编译 `app/QYingLocal.exe`。
+2. 需要改启动器时改 `launcher/QYingLocal.cs` 的 `LauncherVersion` 并重新编译 `app/QYingLocal.exe`；macOS 改 `launcher/macos/QYingLocal.swift` 的 `kLauncherVersion` 并跑 `bash launcher/macos/build.sh`。
 3. 重打包 `release/清影-Windows-免安装.zip`；`python scripts/build_patch.py snapshot <版本>` 记录基线；`python scripts/build_patch.py make <版本> --recent 5` 按规则 A–F 生成补丁与 `index-<版本>.json`。
 4. 用 `index-<版本>.json` 写 `version.json`（`zip` 放最后，含 `size` / `sha256`）。
 5. 新建 tag 与 Release，上传完整包 `QYing-Local-vX.Y-windows-portable.zip`、各补丁 `QYing-Local-vX.Y-from-A.B-patch.zip`、macOS 源码包 `QYing-Local-vX.Y-macos-source.zip`；旧 Release 说明顶部标注「已被 vX.Y 取代」。
@@ -189,3 +193,20 @@ LICENSE                      MIT
 ## 许可与第三方组件
 
 本项目代码以 [MIT License](LICENSE) 开源。内嵌的解析引擎 [media-parser](app/vendor-media-parser) 同样为 MIT；`yt-dlp`（Unlicense）、`ffmpeg`、`quickjs-ng`（MIT）等组件版权归各自作者，本项目仅做本机集成，不代表它们认可本工具的使用方式。
+
+
+## 最近一次改动要点（2026-12-29，未发版，版本号仍 1.26）
+
+- **浏览器扩展独立成页（v1.26.5）**：「关于清影」里「登录态」与「浏览器扩展」拆回两个页签（`#ext` 直达扩展页）；扩展安装指引还原了窗口标签栏、工具条（导航箭头 / 地址栏 / 固定图标在拼图左侧 / 头像 / ⋮）、Edge 独立版式（大标题「扩展」、搜索框、我的扩展、开发人员选项、已安装的扩展、Edge 菜单提示与「获取 Microsoft Edge 扩展」）。
+
+- **关于面板新增「Q&A」页（v1.26.4）**：16 条折叠问答，分使用 / 隐私与登录态 / 下载与文件 / 故障与更新四组；页脚与标签栏都有入口，批量页「关于清影」同步可见。安装指引里的 Chrome / Edge 图标换成官方 SVG（Edge 文案同步为「扩展 / 我的扩展 / 管理扩展」）。
+
+- **扩展安装指引 v1.26.3**：按真实界面重排（拼图/固定图标在地址栏右侧、Chrome 开发者模式在右上、Edge 在左上、Edge 加载按钮文案、拼图下拉与扩展卡片、选择文件夹弹窗），改为 8 步并新增「上一步 / 下一步 ›」与进度点手动翻看；文件夹路径仍实时读 `/api/extension/status.path`。
+
+- 登录态与浏览器扩展合并为一个「登录态 · 扩展」页：扩展安装收进页内折叠卡片；页内可按扩展 ID `hfafbgpmiekmcbiedfneedlmlfhnofep` 一键唤醒（`externally_connectable` + 扩展 1.3.0 自开 popup `?auto=1` 自动发送）；没装扩展时给 3 步引导。`#ext` 直达该页并展开。
+- 页面/批量页新增离线横幅：每 3 秒 ping，断线显示「清影服务未在运行 · 请重新打开启动器」，按钮「重新启动清影」走 `qying://start`（mac 启动器已注册该协议并会拉起服务；Windows 端待接入注册表注册）。
+- 启动器：退出前确认「退出会停止清影服务…保持运行（默认）」；首次就绪提示（Windows 托盘气泡「清影已在托盘运行，关掉网页不影响，别退出这个图标」，macOS 弹窗「清影已就绪，菜单栏小图标就是它的后台」），只出现一次；菜单项改名「退出（会停止服务）」；`start.bat` 增加「运行期间请不要关闭这个窗口」提示；开机自启保持默认关闭（可在关于里打开）。
+
+- **生命周期绑定（macOS launcher v1.8 / qingying_run.py）**：启动器以 `qingying_run.py --parent-pid <launcher pid>` 启动服务，`qingying_run.py` 每 0.6 秒检查父进程（`getppid` 变成 1 或 pid 不存在）→ 立即停掉解析/页面两个子服务并退出；反过来启动器监听服务进程退出（非自身主动停止时）→ 启动器也退出。实测：`kill -9` 启动器 4 秒内 8070/8051 释放、无残留进程；`pkill qingying_run.py` 后启动器自动退出。
+
+- **服务恢复后的刷新策略（v1.8.3）**：网页点「重新启动清影」→ 启动器只拉起服务、**不再新开标签页**；页面自己 ping 到恢复后：若页面空闲（`#result` 无内容、输入框空、无弹层 / 批量页无解析行 / 无下载队列）则 `location.reload()` 原地刷新；若已有结果或任务在跑，则只隐藏横幅并刷新登录态/历史/队列数据，不打断当前页。

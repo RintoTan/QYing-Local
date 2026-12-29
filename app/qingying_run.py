@@ -99,6 +99,34 @@ def main() -> int:
     except Exception:
         pass
     os.chdir(BASE)
+
+    # v1.26.1：生命周期绑定 —— --parent-pid <pid> 传入启动器（或终端 shell）的 PID；
+    # 父进程一旦消失（被强杀/被关终端），本进程立即停掉两个子服务并退出，避免留下孤儿端口。
+    parent_pid = 0
+    _argv = sys.argv[1:]
+    if "--parent-pid" in _argv:
+        try:
+            parent_pid = int(_argv[_argv.index("--parent-pid") + 1])
+        except Exception:
+            parent_pid = 0
+    _ppid0 = os.getppid()
+
+    def _parent_gone() -> bool:
+        if not parent_pid:
+            return False
+        try:
+            if os.getppid() == 1 or os.getppid() != _ppid0:
+                return True
+        except Exception:
+            pass
+        if os.getppid() != parent_pid:
+            return True
+        try:
+            os.kill(parent_pid, 0)
+            return False
+        except OSError:
+            return True
+
     print("清影 · 本地去水印解析")
     print("-" * 44)
 
@@ -171,6 +199,10 @@ def main() -> int:
             if p_parser.poll() is not None:
                 print("解析服务退出了（看 parser.log）。")
                 rc = p_parser.returncode or 1
+                break
+            if _parent_gone():
+                print("启动器 / 终端已退出，清影服务随之停止。")
+                rc = 0
                 break
     except KeyboardInterrupt:
         print("\n收到停止，正在关闭...")

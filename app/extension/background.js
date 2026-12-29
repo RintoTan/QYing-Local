@@ -146,3 +146,35 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'qy-open-batch') { openPage('/batch'); sendResponse({ ok: true }); return false; }
   return false;
 });
+
+/* v1.3：清影页面（http://127.0.0.1:8070）经 externally_connectable 直接叫醒扩展。
+   qy-hello → 探活（页面据此判断「装没装」）；qy-open → 由扩展自己开 popup 窗口（?auto=1 会自动发送），
+   比网页 window.open('chrome-extension://…') 可靠（后者会被 Chrome 以 ERR_BLOCKED_BY_CLIENT 拦掉）。 */
+function openWakePopup() {
+  return new Promise((resolve) => {
+    try {
+      chrome.windows.create({
+        url: chrome.runtime.getURL('popup.html?auto=1'),
+        type: 'popup', width: 400, height: 700, focused: true,
+      }, (w) => {
+        const err = chrome.runtime.lastError;
+        resolve({ ok: !!w && !err, error: err ? err.message : '' });
+      });
+    } catch (e) { resolve({ ok: false, error: String(e) }); }
+  });
+}
+
+chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
+  const t = msg && msg.type;
+  if (t === 'qy-hello') {
+    let version = '';
+    try { version = chrome.runtime.getManifest().version; } catch (e) {}
+    sendResponse({ ok: true, version: version });
+    return false;
+  }
+  if (t === 'qy-open') {
+    openWakePopup().then((r) => sendResponse(r));
+    return true;
+  }
+  return false;
+});
