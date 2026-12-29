@@ -52,7 +52,7 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.27"
+VERSION = "1.28"
 VERSION_DATE = "2026-12-30"
 # v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
 # 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
@@ -404,6 +404,105 @@ def _bili_headers(url: str):
     if not ck:
         return {}
     return {"Cookie": ck, "Referer": "https://www.bilibili.com/"}
+
+
+# ---------- v1.28：B 站分P 列表（标题 / 时长 / 当前 P / 每 P 直链） ----------
+
+BILI_VIEW_API = "https://api.bilibili.com/x/web-interface/view"
+
+
+def _bili_bvid(url: str) -> str:
+    m = re.search(r"(BV[0-9A-Za-z]{10})", url or "")
+    return m.group(1) if m else ""
+
+
+def _bili_page_no(url: str) -> int:
+    """链接里的 ?p=N（没写就是 1）。"""
+    try:
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url or "").query)
+        n = int((q.get("p") or ["1"])[0])
+        return n if n > 0 else 1
+    except Exception:
+        return 1
+
+
+def _bili_meta(url: str):
+    """B 站 view 接口：视频主标题 + 每个 P 的标题/时长。用 okhttp UA（浏览器 UA 在部分网络会 412）。"""
+    bv = _bili_bvid(url)
+    if not bv:
+        return {}
+    try:
+        r = requests.get(BILI_VIEW_API, params={"bvid": bv}, timeout=6, headers={
+            "User-Agent": "okhttp/4.9.3", "Referer": "https://www.bilibili.com/"})
+        d = r.json() or {}
+        if d.get("code") != 0 or not isinstance(d.get("data"), dict):
+            return {}
+        data = d["data"]
+        pages = []
+        for it in data.get("pages") or []:
+            try:
+                pages.append({"page": int(it.get("page") or 0),
+                              "part": str(it.get("part") or "").strip(),
+                              "duration": int(it.get("duration") or 0)})
+            except Exception:
+                continue
+        pages.sort(key=lambda x: x["page"])
+        return {"title": str(data.get("title") or "").strip(), "pages": pages}
+    except Exception:
+        return {}
+
+
+def _vendor_parse_data(url: str):
+    """直接问本机解析引擎（vendor）要一份 data（B 站多 P 时只为拿每 P 的单文件直链）。失败返回 {}。"""
+    try:
+        r = requests.get(f"{PARSER_BASE}/api/v1/parse", params={"url": url}, timeout=90)
+        d = r.json() or {}
+        if d.get("succ") and isinstance(d.get("data"), dict):
+            return d["data"]
+    except Exception:
+        pass
+    return {}
+
+
+def _bili_attach_parts(payload, url: str, dd: dict = None):
+    """多 P 视频：给结果挂 parts（按 P1..Pn 排序，带每一 P 的标题、时长、直链，标出当前 P）。
+
+    直链来自 vendor 的 video_url + video_list（按页顺序一一对应）；数量对不上就不给直链，前端改成「解析」。
+    """
+    meta = _bili_meta(url)
+    pages = (meta or {}).get("pages") or []
+    if len(pages) < 2:
+        return payload
+    cur = _bili_page_no(url)
+    main_title = str(payload.get("title") or "").strip()
+    if meta.get("title"):
+        # yt 通道（带 Cookie 走 yt-dlp）的多 P 标题会带 "p01 分P名" 前缀，统一换成视频主标题
+        main_title = meta["title"]
+        payload["title"] = main_title
+    base = safe_name(main_title)
+    urls = []
+    if isinstance(dd, dict) and dd:
+        first = dd.get("video_url") or ""
+        urls = [first] + [u for u in (dd.get("video_list") or []) if u and u != first]
+    ok_map = len(urls) == len(pages)
+    parts = []
+    for i, pg in enumerate(pages):
+        n = pg["page"] or (i + 1)
+        item = {
+            "i": n,
+            "label": "P%d" % n,
+            "title": pg.get("part") or ("P%d" % n),
+            "duration": pg.get("duration") or 0,
+            "current": n == cur,
+            "url": "https://www.bilibili.com/video/%s?p=%d" % (_bili_bvid(url), n),
+            "download": "",
+        }
+        if ok_map and urls[i]:
+            item["download"] = proxied(urls[i]) + "&name=" + urllib.parse.quote("%s P%d.mp4" % (base, n))
+        parts.append(item)
+    payload["parts"] = parts
+    payload["parts_kind"] = "bili"
+    return payload
 
 
 def _load_proxy_from_dotenv():
@@ -845,6 +944,10 @@ def yt_parse(url: str):
             "default": def_idx,
             "preview": _yt_preview_url(e, fmts, def_idx),
             "cover_raw": e.get("thumbnail") or "",
+            # v1.28：合集/播放列表里每条的原始链接（点「解析这条」用）
+            "url": str(e.get("webpage_url") or "").strip() or (
+                ("https://www.youtube.com/watch?v=" + str(e.get("id")))
+                if platform == "YouTube" and e.get("id") else ""),
         })
     if not items:
         return {"ok": False, "error": "这个链接没有可下载的视频画面，换一条试试。"}
@@ -878,7 +981,7 @@ def yt_parse(url: str):
 
     preview = _yt_preview_url(primary_info, formats, default)
 
-    return {
+    res = {
         "ok": True,
         "platform": platform,
         "title": title,
@@ -906,6 +1009,19 @@ def yt_parse(url: str):
             "hint": "点清晰度，再点下载：视频轨和音频轨在本机下载后用内置 ffmpeg 合并成 MP4，进度实时显示。",
         },
     }
+    # v1.28：YouTube 播放列表（一条链接多个条目）→ 与 B 站分P 共用的「列表」模型（按顺序编号，带时长/链接/默认档）
+    if multi and platform == "YouTube":
+        parts = []
+        for k, it in enumerate(items):
+            fmt = (it.get("formats") or [{}])[it.get("default") or 0] or {}
+            parts.append({
+                "i": k + 1, "label": str(k + 1), "title": it["title"], "duration": it["duration"],
+                "current": k == 0, "url": it.get("url") or "", "download": "",
+                "yt_item": k, "fmt": it["default"], "hint": fmt.get("label") or "",
+            })
+        res["parts"] = parts
+        res["parts_kind"] = "yt"
+    return res
 
 
 def _yt_hook(tid, d):
@@ -1355,6 +1471,12 @@ def api_parse():
         try:
             r_yt = yt_parse(url)
             if r_yt.get("ok"):
+                try:
+                    # v1.28：多 P 时补上「分P 列表」——直链再问一次 vendor（yt 通道只认识当前 P）
+                    if len((_bili_meta(url) or {}).get("pages") or []) > 1:
+                        r_yt = _bili_attach_parts(r_yt, url, _vendor_parse_data(url))
+                except Exception:
+                    pass
                 return jsonify(r_yt)
         except Exception:
             pass
@@ -1467,7 +1589,7 @@ def api_parse():
             top_h = max(top_h, int(m.group(1)))
         elif re.search(r"4K|2160", s, re.I):
             top_h = max(top_h, 2160)
-    return jsonify(
+    payload = dict(
         ok=True,
         platform=platform,
         cookie_tip=_cookie_tip(platform, top_h),
@@ -1488,6 +1610,18 @@ def api_parse():
         kind="video" if videos else ("images" if images else "empty"),
         elapsed=round(time.time() - t0, 2),
     )
+    # v1.28：图集的「封面」往往就是第一张图 —— 标记出来，前端不再多放一个重复的「下载封面」按钮
+    try:
+        payload["cover_same"] = bool(cover_raw) and any((im.get("raw") or "") == cover_raw for im in images)
+    except Exception:
+        payload["cover_same"] = False
+    # v1.28：B 站多 P → 挂上「分P 列表」（按 P1..Pn 排序，带标题/时长/直链/当前 P）
+    if _is_bili(url):
+        try:
+            payload = _bili_attach_parts(payload, url, dd)
+        except Exception:
+            pass
+    return jsonify(payload)
 
 
 # ---------- 代理下载 / 图片中转 ----------
