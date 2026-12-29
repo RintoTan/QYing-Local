@@ -3841,6 +3841,7 @@ def _ver_tuple(v):
 GITHUB_API_VERSION_URL = "https://api.github.com/repos/RintoTan/QYing-Local/contents/version.json"
 # v1.27.1：备用更新源（Gitee 镜像仓库，与 GitHub 同一份 version.json）；GitHub 不通时自动切换
 MIRROR_VERSION_URLS = ("https://gitee.com/rinto-tan/qying-local/raw/main/version.json",)
+GITEE_API_VERSION_URL = "https://gitee.com/api/v5/repos/rinto-tan/qying-local/contents/version.json?ref=main"
 MIRROR_ASSET_HOSTS = ("gitee.com", "gitee.io")
 
 
@@ -3875,9 +3876,24 @@ def _update_fetch(url, cur):
     if (not best) or vbest <= _ver_tuple(cur):
         for mu in MIRROR_VERSION_URLS:
             mm, me = _get_json_quiet(mu, {"Cache-Control": "no-cache", "User-Agent": "QYingLocal"})
-            if mm and _ver_tuple(str(mm.get("version") or "")) > vbest:
-                best, e1 = mm, None
-                vbest = _ver_tuple(str(mm.get("version") or ""))
+            if (not mm) or not (isinstance(mm, dict) and (mm.get("url_gitee") or (mm.get("zip") or {}).get("url_gitee"))):
+                # raw 还没刷新鲜（CDN 缓存）：Gitee API contents 不走 raw 缓存，拿最新的一份
+                # Gitee raw 有 CDN 缓存时，再走 Gitee API（contents 接口不走 raw 缓存）
+                try:
+                    r = requests.get(GITEE_API_VERSION_URL, timeout=6, headers={"User-Agent": "QYingLocal", "Cache-Control": "no-cache"})
+                    if r.status_code == 200:
+                        import base64 as _b64
+                        c = (r.json() or {}).get("content") or ""
+                        mm = json.loads(_b64.b64decode(c).decode("utf-8"))
+                except Exception:
+                    mm = None
+            if mm:
+                vm = _ver_tuple(str(mm.get("version") or ""))
+                fresher = vm > vbest
+                richer = (vm == vbest) and bool(mm.get("url_gitee")) and not (best or {}).get("url_gitee")
+                if fresher or richer:
+                    best, e1 = mm, None
+                    vbest = vm
     if not best:
         return None, (e1 or "未知错误")
     return best, None
