@@ -3839,6 +3839,9 @@ def _ver_tuple(v):
 
 
 GITHUB_API_VERSION_URL = "https://api.github.com/repos/RintoTan/QYing-Local/contents/version.json"
+# v1.27.1：备用更新源（Gitee 镜像仓库，与 GitHub 同一份 version.json）；GitHub 不通时自动切换
+MIRROR_VERSION_URLS = ("https://gitee.com/rinto-tan/qying-local/raw/main/version.json",)
+MIRROR_ASSET_HOSTS = ("gitee.com", "gitee.io")
 
 
 def _get_json_quiet(u, headers=None, timeout=6):
@@ -3867,6 +3870,14 @@ def _update_fetch(url, cur):
                                       "Cache-Control": "no-cache"})
             if m2 and (not best or _ver_tuple(str(m2.get("version") or "")) > _ver_tuple(str((best or {}).get("version") or ""))):
                 best = m2
+    # v1.27.1：GitHub（raw / API）都拿不到或版本不比当前新时，自动切 Gitee 镜像再试一次
+    vbest = _ver_tuple(str((best or {}).get("version") or "")) if best else (0,)
+    if (not best) or vbest <= _ver_tuple(cur):
+        for mu in MIRROR_VERSION_URLS:
+            mm, me = _get_json_quiet(mu, {"Cache-Control": "no-cache", "User-Agent": "QYingLocal"})
+            if mm and _ver_tuple(str(mm.get("version") or "")) > vbest:
+                best, e1 = mm, None
+                vbest = _ver_tuple(str(mm.get("version") or ""))
     if not best:
         return None, (e1 or "未知错误")
     return best, None
@@ -3912,6 +3923,7 @@ def update_check():
                    notes=str(m.get("notes") or "")[:300], url=str(m.get("url") or ""),
                    can_patch=can_patch, can_full=can_full, native_update=native_update, packaged=_is_packaged(),
                    patch=(pinfo if can_patch else None), zip=zinfo,
+                   alt_url=str(m.get("url_gitee") or ""), mirror=str(m.get("mirror") or ""),
                    patch_count=len(plist), require_full=bool(m.get("require_full")))
 
 
@@ -3996,9 +4008,17 @@ def update_patch_download():
         return jsonify(ok=False, error="缺少补丁校验值（sha256）"), 400
     p = urllib.parse.urlparse(url)
     host = (p.hostname or "").lower()
-    if p.scheme != "https" or not any(host == h or host.endswith("." + h)
-                                      for h in ("github.com", "githubusercontent.com")):
-        return jsonify(ok=False, error="补丁地址不受信任（只接受 GitHub 的 https 地址）"), 400
+    _extra = (body.get("url_alt") or body.get("url_gitee") or "").strip()
+    candidates = [url]
+    if _extra and _extra != url:
+        candidates.append(_extra)
+    ok_hosts = ("github.com", "githubusercontent.com") + MIRROR_ASSET_HOSTS
+    def _host_ok(u):
+        pu = urllib.parse.urlparse(u)
+        h = (pu.hostname or "").lower()
+        return pu.scheme == "https" and any(h == x or h.endswith("." + x) for x in ok_hosts)
+    if not _host_ok(url) or any(not _host_ok(u) for u in candidates):
+        return jsonify(ok=False, error="补丁地址不受信任（只接受 GitHub / Gitee 的 https 地址）"), 400
     if not _is_packaged():
         return jsonify(ok=False, error="当前不是免安装包运行方式，请用完整包更新"), 400
     try:
@@ -4010,27 +4030,37 @@ def update_patch_download():
     t0 = time.time()
     h = hashlib.sha256()
     n = 0
-    try:
-        with requests.get(url, timeout=30, stream=True, headers={"Cache-Control": "no-cache"}) as r:
-            if r.status_code != 200:
-                return jsonify(ok=False, error="补丁下载失败：HTTP %s" % r.status_code)
-            with open(tmpzip, "wb") as f:
-                for chunk in r.iter_content(64 * 1024):
-                    if not chunk:
-                        continue
-                    n += len(chunk)
-                    if n > 64 * 1024 * 1024:
-                        return jsonify(ok=False, error="补丁包超过 64 MB，已放弃")
-                    h.update(chunk)
-                    f.write(chunk)
-    except Exception as e:
-        return jsonify(ok=False, error="补丁下载失败：%s" % str(e)[:80])
-    if h.hexdigest() != sha:
+    last_err = None
+    for _u in candidates:                     # v1.27.1：主地址（GitHub）失败或校验不过时，自动换 Gitee 镜像重试
+        h = hashlib.sha256(); n = 0
+        try:
+            with requests.get(_u, timeout=30, stream=True, headers={"Cache-Control": "no-cache", "User-Agent": "QYingLocal"}) as r:
+                if r.status_code != 200:
+                    last_err = "HTTP %s" % r.status_code
+                    continue
+                with open(tmpzip, "wb") as f:
+                    for chunk in r.iter_content(64 * 1024):
+                        if not chunk:
+                            continue
+                        n += len(chunk)
+                        if n > 64 * 1024 * 1024:
+                            return jsonify(ok=False, error="补丁包超过 64 MB，已放弃")
+                        h.update(chunk)
+                        f.write(chunk)
+        except Exception as e:
+            last_err = str(e)[:80]
+            continue
+        if h.hexdigest() == sha and n > 0:
+            break
+        last_err = "sha256 不一致"
+    else:
         try:
             os.remove(tmpzip)
         except OSError:
             pass
-        return jsonify(ok=False, error="补丁校验不通过（sha256 不一致），已丢弃")
+        return jsonify(ok=False, error="补丁下载失败（GitHub 与 Gitee 都试过）：%s" % (last_err or "未知")), 400
+    if n == 0:
+        return jsonify(ok=False, error="补丁是空文件")
     if n == 0:
         return jsonify(ok=False, error="补丁是空文件")
     try:

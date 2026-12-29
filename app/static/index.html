@@ -3209,7 +3209,8 @@
       if (r.has_update) {
         m.className = 'stat-msg ok';
         m.innerHTML = `发现新版本 v${esc(r.latest)}（当前 v${esc(r.current)}）` + (r.notes ? '：' + esc(r.notes) : '')
-          + (r.url ? ` <a class="stat-link" href="${esc(r.url)}" target="_blank" rel="noopener">前往下载 →</a>` : '');
+          + (r.url ? ` <a class="stat-link" href="${esc(r.url)}" target="_blank" rel="noopener">前往下载 →</a>` : '')
+          + (r.alt_url ? ` <a class="stat-link" href="${esc(r.alt_url)}" target="_blank" rel="noopener" title="GitHub 打不开时用 Gitee 镜像">Gitee 镜像 →</a>` : '');
       } else if (r.configured) { m.textContent = `已是最新版本 v${r.current}`; m.className = 'stat-msg ok'; }
       else { m.textContent = `当前 v${r.current}，本机没有配置在线更新源（QINGYING_UPDATE_URL）；换新版时用新安装包覆盖即可`; }
       updRender(r);
@@ -3275,7 +3276,7 @@
     if (updBar) { updBar.hidden = false; updBarFill.style.width = '35%'; }
     try {
       const res = await (await fetch('/api/update/patch/download', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({url: r.patch.url, sha256: r.patch.sha256, version: r.latest})})).json();
+        body: JSON.stringify({url: r.patch.url, url_alt: r.patch.url_gitee || '', sha256: r.patch.sha256, version: r.latest})})).json();
       if (updBar) updBarFill.style.width = res.ok ? '100%' : '0';
       if (!res.ok) {
         m.textContent = res.error || '下载失败'; m.className = 'stat-msg bad';
