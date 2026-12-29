@@ -481,16 +481,27 @@
   .pchk input:checked + .box::after,.pall input:checked + .box::after,.gchk input:checked + .box::after{content:'';width:5px;height:9px;border:2px solid #fff;border-top:0;border-left:0;transform:rotate(45deg) translate(-1px,-1px)}
   .pall input:indeterminate + .box{background:var(--accent);border-color:var(--accent)}
   .pall input:indeterminate + .box::after{content:'';width:8px;height:2px;background:#fff;border-radius:1px}
-  /* 图集选择条 */
-  .selbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:2px 0 4px}
-  .seln{font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
-  .selbar .btn{height:38px;padding:0 14px;font-size:13px;border-radius:12px}
-  .selbar .btn[disabled]{opacity:.45;cursor:default;box-shadow:none}
-  .thumb-chk{position:absolute;top:7px;right:7px;width:22px;height:22px;border-radius:50%;border:1.5px solid rgba(255,255,255,.92);background:rgba(0,0,0,.32);display:flex;align-items:center;justify-content:center;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);transition:background .12s,border-color .12s;z-index:2}
-  .thumb-chk::after{content:'';width:5px;height:9px;border:2px solid #fff;border-top:0;border-left:0;transform:rotate(45deg) translate(-1px,-1px);opacity:0}
-  .thumb-chk.on{background:var(--accent);border-color:var(--accent)}
+  /* v1.28：图集工具条（默认视图 / 选择模式同一块工具条切换） */
+  .gtools{margin:2px 0 4px}
+  .gtools-row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+  .gtools .gbtn{height:40px;padding:0 15px;font-size:13.5px;border-radius:12px}
+  .gtools .gbtn[disabled]{opacity:.42;cursor:default;box-shadow:none}
+  .gtools .grow{flex:1}
+  .gtools .seln{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .gtools .seln b{color:var(--ink);font-weight:700}
+  .btn-ghost{background:transparent;color:var(--muted);border:1px dashed var(--line-2);box-shadow:none}
+  .btn-ghost:hover{color:var(--ink);border-color:var(--muted);background:var(--soft)}
+  .pickbar{display:flex;align-items:center;gap:12px;padding:7px 8px 7px 14px;border:1px solid var(--line);border-radius:14px;background:var(--soft)}
+  .pickbar .gbtn{height:34px;padding:0 13px;font-size:13px}
+  .thumb-chk{position:absolute;top:7px;right:7px;width:22px;height:22px;border-radius:50%;border:1.5px solid rgba(255,255,255,.92);background:rgba(0,0,0,.32);display:flex;align-items:center;justify-content:center;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);transition:background .12s,border-color .12s,transform .12s;z-index:2}
+  .thumb-chk::after{content:'';width:5px;height:9px;border:2px solid #fff;border-top:0;border-left:0;transform:rotate(45deg) translate(-1px,-1px);opacity:0;transition:opacity .1s}
+  .thumb-chk.on{background:var(--accent);border-color:var(--accent);transform:scale(1.06)}
   .thumb-chk.on::after{opacity:1}
-  .thumb.unsel img{opacity:.42}
+  .thumbs:not(.selmode) .thumb-chk{display:none}
+  .thumbs.selmode .thumb{cursor:pointer}
+  .thumbs.selmode .thumb .dl{display:none}
+  .thumbs.selmode .thumb.unsel img{opacity:.4}
+  .thumbs.selmode .thumb:not(.unsel){box-shadow:0 0 0 2px var(--accent) inset}
   /* 实况预览（灯箱内）—— 按住查看，像 Apple 相册一样静帧与动态无缝淡入淡出 */
   .lb-media{position:relative;display:inline-flex;align-items:center;justify-content:center}
   .lb-livevid{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .18s ease;pointer-events:none}
@@ -1445,7 +1456,9 @@
     live: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="2.9" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="6" stroke-width="1.7"/><circle cx="12" cy="12" r="9.4" stroke-width="1.7" stroke-dasharray="10.2 4.5" stroke-linecap="round"/></svg>',
     gif: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="3.2"/><path d="M9.4 10.6H7.3a1.7 1.7 0 0 0 0 3.4h1.2v-1.3"/><path d="M12.5 10.5v4"/><path d="M15.4 14.5v-4h2.5M15.4 12.5h2"/></svg>',
     share: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4"/><path d="m8 7.5 4-3.5 4 3.5"/><path d="M5 12.5V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5.5"/></svg>',
-    folder: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2 2 0 0 1 5 5.5h3.6l2 2H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>'
+    folder: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2 2 0 0 1 5 5.5h3.6l2 2H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>',
+    zip: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3.2"/><path d="M12 4.5v2.2M12 8.4v1.8M12 11.9v1.8M12 15.4v1.6M10.4 7.3h3.2M10.4 10.8h3.2"/></svg>',
+    pick: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4.2"/><path d="m8.2 12.3 2.5 2.5 5.1-5.3"/></svg>'
   };
 
   function showError(msg, action){
@@ -1512,7 +1525,7 @@
           </div>
           ${d.desc && d.desc !== d.title ? `<p class="desc">${esc(d.desc)}</p>` : ''}
           ${d.cookie_tip ? ckTipBlock(d.cookie_tip) : ''}
-          ${d.yt ? ((d.yt.items && d.yt.items.length > 1) ? (d.parts ? '' : multiBlock(d)) : ytBlock(d)) : ''}
+          ${d.yt ? (d.parts ? '' : ((d.yt.items && d.yt.items.length > 1) ? multiBlock(d) : ytBlock(d))) : ''}
           ${!d.yt && !d.parts && d.qualities && d.qualities.length > 1 ? qualBlock(d) : ''}
           ${!d.yt && !d.parts ? audioBlock('下载源视频后在本机抽出音轨') : ''}
           <div class="actions">
@@ -1553,25 +1566,34 @@
           ${d.desc && d.desc !== d.title ? `<p class="desc">${esc(d.desc)}</p>` : ''}
           ${d.cookie_tip ? ckTipBlock(d.cookie_tip) : ''}
           ${d.images.length > 1
-            ? `<div class="selbar" id="selBar">
-                 <label class="gchk"><input type="checkbox" id="imgAll" checked><span class="box"></span><span>全选</span></label>
-                 <span class="seln">已选 <b id="imgSelN">${d.images.length}</b> / ${d.images.length} 张</span>
-                 <button class="btn btn-main" id="dlSel" type="button">${svg.dl} 下载所选</button>
-                 <button class="btn btn-sub" id="zipSel" type="button">打包所选 ZIP</button>
-                 ${d.cover_dl && !d.cover_same ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
-                 ${d.music ? `<button class="btn btn-sub" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
+            ? `<div class="gtools">
+                 <div class="gtools-row" id="gtView">
+                   <button class="btn btn-main gbtn" id="dlAllBtn" type="button">${svg.dl} 下载全部 ${d.images.length} 张</button>
+                   <button class="btn btn-sub gbtn" id="zipAllBtn" type="button">${svg.zip} 打包 ZIP</button>
+                   <button class="btn btn-ghost gbtn" id="pickBtn" type="button">${svg.pick} 选择下载</button>
+                   ${d.cover_dl && !d.cover_same ? `<button class="btn btn-sub gbtn" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
+                   ${d.music ? `<button class="btn btn-sub gbtn" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
+                 </div>
+                 <div class="pickbar" id="gtPick" hidden>
+                   <label class="gchk"><input type="checkbox" id="imgAll"><span class="box"></span><span>全选</span></label>
+                   <span class="seln">已选 <b id="imgSelN">0</b> / ${d.images.length} 张</span>
+                   <span class="grow"></span>
+                   <button class="btn btn-ghost gbtn" id="pickCancel" type="button">取消</button>
+                   <button class="btn btn-sub gbtn" id="zipSel" type="button" disabled>${svg.zip} 打包所选</button>
+                   <button class="btn btn-main gbtn" id="dlSel" type="button" disabled>${svg.dl} 下载所选</button>
+                 </div>
                </div>`
             : `<div class="actions">
                  <button class="btn btn-main" data-dl="${esc(d.images[0].download)}">${svg.dl} 下载这张</button>
                  ${d.cover_dl && !d.cover_same ? `<button class="btn btn-sub" data-dl="${esc(d.cover_dl)}">${svg.img} 下载封面</button>` : ''}
                  ${d.music ? `<button class="btn btn-sub" data-dl="${esc(d.music)}">${svg.music} 下载音频</button>` : ''}
                </div>`}
-          <div class="thumbs${d.images.length <= 2 ? ' cap' : ''}" style="--cols:${thumbCols(d.images.length)}">
+          <div class="thumbs${d.images.length <= 2 ? ' cap' : ''}" id="imgThumbs" style="--cols:${thumbCols(d.images.length)}">
             ${d.images.map((im, i) => `
               <button class="thumb" type="button" data-img="${i}" aria-label="预览图 ${i+1}">
                 <img loading="lazy" src="${esc(im.src)}" alt="图 ${i+1}">
                 ${im.gif ? `<span class="live">GIF</span>` : (im.live ? `<span class="live">${svg.live} 实况</span>` : '')}
-                ${d.images.length > 1 ? `<span class="thumb-chk on" data-chk="${i}" role="checkbox" aria-checked="true" aria-label="选择图 ${i + 1}"></span>` : ''}
+                ${d.images.length > 1 ? `<span class="thumb-chk" data-chk="${i}" role="checkbox" aria-checked="false" aria-label="选择图 ${i + 1}"></span>` : ''}
                 <span class="dl">${svg.img} ${im.live ? '点击预览实况' : '点击预览'}</span>
               </button>`).join('')}
           </div>
@@ -1586,37 +1608,58 @@
 
     resultEl.querySelectorAll('[data-dl]').forEach(b => b.addEventListener('click', () => trigger(b.dataset.dl)));
     resultEl.querySelectorAll('[data-ck-tip]').forEach(b => b.addEventListener('click', () => openAbout('cookie', b.dataset.ckTip)));
-    /* v1.28：图集选择条 —— 全选 / 单张勾选 / 下载所选 / 打包所选 ZIP */
+    /* v1.28：图集工具条 —— 默认只有「下载全部 / 打包 ZIP / 选择下载」；
+       点「选择下载」才进入多选（勾选缩略图 / 全选 / 下载所选 / 打包所选 / 取消） */
     if (d.kind === 'images' && d.images && d.images.length > 1) {
-      d._imsel = new Set(d.images.map((_, i) => i));
-    }
-    const selbar = resultEl.querySelector('#selBar');
-    if (selbar) {
-      const all = selbar.querySelector('#imgAll');
+      d._imsel = new Set();
+      d._pickmode = false;
+      const thumbsEl = resultEl.querySelector('#imgThumbs');
+      const gtView = resultEl.querySelector('#gtView');
+      const gtPick = resultEl.querySelector('#gtPick');
+      const setPick = on => {
+        d._pickmode = !!on;
+        if (gtView) gtView.hidden = d._pickmode;
+        if (gtPick) gtPick.hidden = !d._pickmode;
+        if (thumbsEl) thumbsEl.classList.toggle('selmode', d._pickmode);
+        if (!d._pickmode) d._imsel.clear();
+        imgSelSync(d);
+      };
+      const pickBtn = resultEl.querySelector('#pickBtn');
+      if (pickBtn) pickBtn.addEventListener('click', () => setPick(true));
+      const pickCancel = resultEl.querySelector('#pickCancel');
+      if (pickCancel) pickCancel.addEventListener('click', () => setPick(false));
+      const all = resultEl.querySelector('#imgAll');
       if (all) all.addEventListener('change', () => {
         if (all.checked) d.images.forEach((_, i) => d._imsel.add(i)); else d._imsel.clear();
         imgSelSync(d);
       });
-      const dlSel = selbar.querySelector('#dlSel');
-      if (dlSel) dlSel.addEventListener('click', () => {
-        const idxs = [...d._imsel].sort((a, b) => a - b);
+      const dlIds = idxs => {
         let k = 0;
         idxs.forEach(i => { const im = d.images[i]; if (im) setTimeout(() => trigger(im.download), k++ * 380); });
         idxs.forEach(i => { const im = d.images[i]; if (im && im.live) setTimeout(() => trigger(im.live), k++ * 380); });
-      });
-      const zs = selbar.querySelector('#zipSel');
-      if (zs) zs.addEventListener('click', async () => {
-        const idxs = [...d._imsel].sort((a, b) => a - b);
-        if (!idxs.length) return;
-        const old = zs.textContent; zs.disabled = true; zs.textContent = '打包中…';
+      };
+      const zipIds = async (idxs, btn) => {
+        if (!idxs.length || !btn) return;
+        const old = btn.innerHTML; btn.disabled = true; btn.textContent = '打包中…';
         try {
           const r = await (await fetch('/api/gallery/zip', {method: 'POST', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({urls: idxs.map(i => d.images[i].src), name: (d.title || '清影图集') + ' 图集', platform: d.platform || ''})})).json();
-          if (r.ok) { trigger(r.download); zs.textContent = `已打包 ${r.count} 张，开始下载`; }
-          else { zs.textContent = r.error || '打包失败'; }
-        } catch (e) { zs.textContent = '打包失败'; }
-        setTimeout(() => { zs.textContent = old; zs.disabled = false; imgSelSync(d); }, 2000);
+          if (r.ok) { trigger(r.download); btn.textContent = `已打包 ${r.count} 张，开始下载`; }
+          else { btn.textContent = r.error || '打包失败'; }
+        } catch (e) { btn.textContent = '打包失败'; }
+        setTimeout(() => { btn.innerHTML = old; btn.disabled = false; imgSelSync(d); }, 1800);
+      };
+      const dlAllBtn = resultEl.querySelector('#dlAllBtn');
+      if (dlAllBtn) dlAllBtn.addEventListener('click', () => dlIds(d.images.map((_, i) => i)));
+      const zipAllBtn = resultEl.querySelector('#zipAllBtn');
+      if (zipAllBtn) zipAllBtn.addEventListener('click', () => zipIds(d.images.map((_, i) => i), zipAllBtn));
+      const dlSel = resultEl.querySelector('#dlSel');
+      if (dlSel) dlSel.addEventListener('click', () => {
+        const idxs = [...d._imsel].sort((x, y) => x - y);
+        if (idxs.length) dlIds(idxs);
       });
+      const zipSel = resultEl.querySelector('#zipSel');
+      if (zipSel) zipSel.addEventListener('click', () => zipIds([...d._imsel].sort((x, y) => x - y), zipSel));
     }
     imgSelSync(d);
     const lb = resultEl.querySelector('#listBtn');
@@ -1638,17 +1681,15 @@
       pv.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPreview(d); } });
     }
     resultEl.querySelectorAll('[data-img]').forEach(el => {
-      el.addEventListener('click', e => {
-        const chk = e.target.closest('[data-chk]');
-        if (chk) {
-          e.preventDefault(); e.stopPropagation();
-          const i = +chk.dataset.chk;
+      el.addEventListener('click', () => {
+        const i = Number(el.dataset.img);
+        if (d._pickmode) {
           if (!d._imsel) d._imsel = new Set();
           if (d._imsel.has(i)) d._imsel.delete(i); else d._imsel.add(i);
           imgSelSync(d);
           return;
         }
-        openImages(d.images, Number(el.dataset.img), '', d.title || '');
+        openImages(d.images, i, '', d.title || '');
       });
     });
     const coverBtn = resultEl.querySelector('[data-cover-preview]');
@@ -1855,20 +1896,19 @@
   function imgSelSync(d){
     const n = (d.images || []).length;
     const sel = d._imsel || new Set();
-    const bar = resultEl.querySelector('#selBar');
-    if (bar) {
-      const nEl = bar.querySelector('#imgSelN'); if (nEl) nEl.textContent = sel.size;
-      const all = bar.querySelector('#imgAll');
-      if (all) { all.checked = sel.size === n && n > 0; all.indeterminate = sel.size > 0 && sel.size < n; }
-      const dl = bar.querySelector('#dlSel'); if (dl) dl.disabled = sel.size === 0;
-      const zs = bar.querySelector('#zipSel'); if (zs) zs.disabled = sel.size === 0;
-    }
+    const pick = !!d._pickmode;
+    const all = resultEl.querySelector('#imgAll');
+    if (all) { all.checked = sel.size === n && n > 0; all.indeterminate = sel.size > 0 && sel.size < n; }
+    const nEl = resultEl.querySelector('#imgSelN'); if (nEl) nEl.textContent = sel.size;
+    const dl = resultEl.querySelector('#dlSel'); if (dl) dl.disabled = sel.size === 0;
+    const zs = resultEl.querySelector('#zipSel'); if (zs) zs.disabled = sel.size === 0;
     resultEl.querySelectorAll('[data-chk]').forEach(c => {
       const i = +c.dataset.chk;
       const on = sel.has(i);
       c.classList.toggle('on', on);
       c.setAttribute('aria-checked', on ? 'true' : 'false');
-      const th = c.closest('.thumb'); if (th) th.classList.toggle('unsel', !on);
+      const th = c.closest('.thumb');
+      if (th) th.classList.toggle('unsel', pick && !on);
     });
   }
 
