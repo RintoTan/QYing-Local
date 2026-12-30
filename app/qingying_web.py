@@ -2248,6 +2248,10 @@ def history_list():
         row = dict(it)
         p = _hist_target(row)
         root = _path_root(p)
+        if p and root and not row.get("path"):
+            # WIN-05-FIX D6：缓存型产物（yt 单条 / gallery ZIP）的历史记录里只有 file（缓存内文件名）、path 为空。
+            # 这里把解析后的真实路径回填到响应的 path，使 exists / size / path 三者指向同一个文件（不改存储格式）。
+            row["path"] = p
         row["is_dir"] = False
         row["missing_reason"] = ""
         if not p:
@@ -2328,6 +2332,24 @@ def history_delete():
             _hist_save(keep)
     if target is None:
         return jsonify(ok=False, error="记录不存在"), 404
+    # WIN-05-FIX D6：删除记录前确认没有别的记录还指向同一个真实文件（例如同一条 yt 任务产生的多个视图）；
+    # 有引用时只删记录、保留文件，绝不误删其他任务仍在用的产物。
+    try:
+        tp = os.path.abspath(_hist_target(target)) if _hist_target(target) else ""
+    except Exception:
+        tp = ""
+    shared = 0
+    if tp:
+        for it in keep:
+            try:
+                op = _hist_target(it)
+                if op and os.path.abspath(op) == tp:
+                    shared += 1
+            except Exception:
+                pass
+    if shared:
+        return jsonify(ok=True, removed=0, kept=1,
+                       note="文件仍被其他 %d 条历史记录引用，已保留不删除" % shared)
     removed, kept, err = _hist_delete_target(target)
     out = {"ok": True, "removed": removed, "kept": kept}
     if err:
@@ -2703,11 +2725,23 @@ def settings_set():
     return jsonify(ok=True, download_dir=_dl_dir(), default_download_dir=_default_dl_dir())
 
 
+# WIN-05-FIX D5：任务状态「对外口径」的唯一映射点。
+# 内部记录仍用 queued / running / done / error / canceled / partial（取消是 canceled，一个 l）；
+# 对外 API（/api/jobs、/api/jobs/<id>、/api/jobs/<id>/retry|cancel 的返回、/api/bili/batch、/api/tasks 的 jobs）
+# 统一发布 queued / running / done / failed / cancelled / partial（failed、cancelled 双写、两个 l）。
+# 分 P / 子任务项自己的 state 本来就按对外口径记（done / failed / cancelled），不受此映射影响。
+JOB_STATUS_PUBLIC = {"error": "failed", "canceled": "cancelled"}
+
+
+def _pub_status(st):
+    s = str(st or "queued")
+    return JOB_STATUS_PUBLIC.get(s, s)
+
+
 def _job_pub(j):
     keep = ("id", "kind", "title", "platform", "quality", "progress", "message", "error",
             "name", "path", "dir", "size", "createdAt", "finishedAt")
-    st = j.get("status") or "queued"
-    st = {"error": "failed", "canceled": "cancelled"}.get(st, st)
+    st = _pub_status(j.get("status"))
     out = {k: j.get(k) for k in keep}
     out["status"] = st
     out["parent_id"] = j.get("parent_id") or ""
@@ -2724,6 +2758,12 @@ def _job_pub(j):
     out["total"] = len(out["children"]) if j.get("kind") == "group" else 1
     out["thumb"] = j.get("thumb") or ""
     out["superseded"] = bool(j.get("superseded"))
+    # WIN-05-FIX 补充（D1 幂等）：对外的「这个任务现在还能不能重试」。旧代次 / 分 P 已被重试接替的任务为 false，
+    # 前端据此不显示重试按钮（后端在 _retry_single 里同样会拒绝，双保险）。
+    try:
+        out["retryable"] = bool(_job_retryable(j))
+    except Exception:
+        out["retryable"] = False
     out["group_type"] = j.get("group_type") or ""
     out["group_mode"] = j.get("group_mode") or ""
     out["mode"] = j.get("mode") or ""
@@ -4258,6 +4298,24 @@ def _run_bili_batch_job(jid):
         upd_j.update(status="done", message="完成 %d / %d，失败 %d" % (done, total, failed))
     else:
         upd_j.update(status="error", message="全部失败", error="%d 个分 P 下载失败" % failed)
+    # WIN-05-FIX D6（关联信息）：把本任务实际落盘的产物写回任务记录（output_files / path / size），
+    # 否则 /api/jobs/<id> 看到的是 output_files=[]、path=""、size=0，而 /api/bili/batch/<id> 与历史里却有文件。
+    outs = []
+    for x in items:
+        if x.get("state") == "done" and x.get("file"):
+            f = str(x.get("file"))
+            outs.append(f if os.path.isabs(f) else os.path.join(_dl_dir(), f))
+    if outs:
+        upd_j["output_files"] = outs
+        if len(outs) == 1:
+            sz1 = 0
+            try:
+                sz1 = os.path.getsize(outs[0])
+            except OSError:
+                sz1 = int([x for x in items if x.get("state") == "done"][0].get("size") or 0)
+            upd_j.update(path=outs[0], name=os.path.basename(outs[0]), size=sz1)
+        else:
+            upd_j["size"] = sum(int(x.get("size") or 0) for x in items if x.get("state") == "done")
     _job_update(jid, **upd_j)
     shutil.rmtree(work_dir, ignore_errors=True)
 
@@ -4270,7 +4328,7 @@ def bili_batch_get(jid):
         if not j:
             return jsonify(ok=False, error="任务不存在"), 404
         items = [dict(x) for x in (j.get("items") or [])]
-        out = {"ok": True, "id": jid, "status": j.get("status") or "queued", "title": j.get("title") or "",
+        out = {"ok": True, "id": jid, "status": _pub_status(j.get("status")), "title": j.get("title") or "",
                "message": j.get("message") or "", "progress": j.get("progress") or 0,
                "total": len(items), "done": sum(1 for x in items if x.get("state") == "done"),
                "failed": sum(1 for x in items if x.get("state") == "failed"),
@@ -4647,7 +4705,43 @@ def _build_retry_spec(old):
         base["body"] = body
         return base, ""
     if kind == "bili":
-        base.update({"bvid": old.get("bvid") or "", "pages": old.get("pages") or [],
+        # WIN-05-FIX D1：bili 任务的记录里保存的是 items（每个分 P 一条），没有 pages 字段；
+        # 旧代码直接取 old["pages"] → []，重试时 _new_job_record 抛「bili 任务缺少 pages」（HTTP 400）。
+        # 现在按分 P 状态重建 pages：只重跑「失败 / 已取消」的分 P，成功的分 P 不重复下载。
+        pages = []
+        items_old = [x for x in (old.get("items") or []) if isinstance(x, dict)]
+        if items_old:
+            for x in items_old:
+                if x.get("state") not in ("failed", "cancelled"):
+                    continue
+                # D1 边界（WIN-05-FIX 补充）：已被某个重试任务接替过的分 P 不再重复下单
+                if x.get("retried_by"):
+                    continue
+                try:
+                    pages.append({"i": int(x.get("i") or 0), "cid": int(x.get("cid") or 0),
+                                  "title": str(x.get("title") or ""), "duration": int(x.get("duration") or 0)})
+                except (TypeError, ValueError):
+                    continue
+        else:
+            # 兼容历史上只有 pages 的形状（防御性，不依赖它）
+            for pg in (old.get("pages") or []):
+                if not isinstance(pg, dict):
+                    continue
+                try:
+                    pages.append({"i": int(pg.get("i") or 0), "cid": int(pg.get("cid") or 0),
+                                  "title": str(pg.get("title") or ""), "duration": int(pg.get("duration") or 0)})
+                except (TypeError, ValueError):
+                    continue
+        if not pages:
+            took = False
+            for x in items_old:
+                if x.get("state") in ("failed", "cancelled") and x.get("retried_by"):
+                    took = True
+                    break
+            if took:
+                return None, "失败 / 取消的分 P 已由重试任务接替，请到新的任务里重试"
+            return None, "没有需要重试的分 P（失败 0 · 取消 0）"
+        base.update({"bvid": old.get("bvid") or "", "pages": pages,
                      "quality": old.get("quality") or "auto", "codec": old.get("codec") or "any",
                      "audio": old.get("audio") or "m4a", "audio_only": bool(old.get("audio_only")),
                      "fresh_streams": True})
@@ -4662,13 +4756,40 @@ def _build_retry_spec(old):
     return None, "该任务类型不支持重试"
 
 
+def _job_retryable(old):
+    """WIN-05-FIX D1：能否重试。
+
+    - 状态终态为失败 / 已取消（group 另外允许 partial）；
+    - 已被重试代次替换的旧任务（superseded）不再可重试 —— 重试只发生在新一代任务上，避免同一分 P 反复生成代次；
+    - bili 任务按分 P 判断：只有「失败 / 已取消 且 还没有被重试接替（retried_by 为空）」的分 P 才算可重试；
+      父任务整体按「完成 x / y，失败 z」收尾（status=done）时，只要还有这样的分 P 也允许重试。
+    注意：本函数会在持有 JOBS_LOCK 时被 _job_pub 调用，内部不得再取任何锁。"""
+    if not isinstance(old, dict):
+        return False
+    if old.get("superseded"):
+        return False
+    st = old.get("status")
+    kind = old.get("kind")
+    if kind == "group":
+        return st in ("error", "partial", "canceled")
+    if kind == "bili":
+        items_old = [x for x in (old.get("items") or []) if isinstance(x, dict)]
+        if items_old:
+            for x in items_old:
+                if x.get("state") in ("failed", "cancelled") and not x.get("retried_by"):
+                    return True
+            return False
+        return st in ("error", "canceled")
+    return st in ("error", "canceled")
+
+
 def _retry_single(old_jid):
     """为失败/取消的子任务创建新的执行代次（新任务 ID），保留原父任务与内容关联；不重复执行已完成任务。"""
     with JOBS_LOCK:
         old = dict(JOBS.get(old_jid) or {})
     if not old:
         return {"ok": False, "error": "任务不存在"}
-    if old.get("status") not in ("error", "canceled"):
+    if not _job_retryable(old):
         return {"ok": False, "error": "只有失败或已取消的任务可以重试"}
     spec, err = _build_retry_spec(old)
     if err:
@@ -4689,7 +4810,27 @@ def _retry_single(old_jid):
             JOBS_ORDER.insert(0, nj["id"])
             oj = JOBS.get(old_jid)
             if oj is not None:
-                oj["superseded"] = True   # v1.30 INT-03-05：旧执行代次保留但不再出现在队列/任务视图
+                # WIN-05-FIX D1：bili 任务重试只重建「失败 / 取消」的分 P；旧任务里还有成功分 P 时，
+                # 旧记录继续留在队列/任务视图里（已完成的分 P 与历史仍可查看），只有整代被替换才标 superseded。
+                keep_old = False
+                if old.get("kind") == "bili":
+                    keep_old = any((isinstance(x, dict) and x.get("state") == "done")
+                                   for x in (old.get("items") or []))
+                if not keep_old:
+                    oj["superseded"] = True   # v1.30 INT-03-05：旧执行代次保留但不再出现在队列/任务视图
+                # WIN-05-FIX 补充（D1 幂等）：给被本次重试接手的旧分 P 记上 retried_by，
+                # 之后再点旧任务的「重试」不会给同一个分 P 再生成一份代次（成功过的分 P 本来就不在内）。
+                if old.get("kind") == "bili":
+                    try:
+                        _newkeys = set((int(y.get("i") or 0), int(y.get("cid") or 0))
+                                       for y in (nj.get("items") or []) if isinstance(y, dict))
+                        for x in (oj.get("items") or []):
+                            if not isinstance(x, dict) or x.get("retried_by"):
+                                continue
+                            if (int(x.get("i") or 0), int(x.get("cid") or 0)) in _newkeys:
+                                x["retried_by"] = nj["id"]
+                    except Exception:
+                        pass
             if parent_id and parent_id in JOBS:
                 pj = JOBS[parent_id]
                 ch = list(pj.get("children") or [])
@@ -4758,7 +4899,14 @@ def jobs_retry(jid):
         with JOBS_LOCK:
             pub = _job_pub(JOBS.get(jid) or {})
         return jsonify(ok=True, job=pub, retried=created, errors=errs)
-    if old.get("status") not in ("error", "canceled"):
+    if old.get("superseded"):
+        return jsonify(ok=False, error="该任务已被重试任务替换，请到新的任务里操作"), 400
+    if old.get("kind") == "bili":
+        # 先把「为什么不能重试」说准：没有失败分 P / 分 P 已被重试任务接替 等
+        _spec, _err = _build_retry_spec(old)
+        if _err:
+            return jsonify(ok=False, error=_err), 400
+    elif not _job_retryable(old):
         return jsonify(ok=False, error="只有失败或已取消的任务可以重试"), 400
     r = _retry_single(jid)
     if not r.get("ok"):
@@ -6871,6 +7019,10 @@ def _update_active_tasks():
         return _count_active_tasks_locked()
 
 
+LOCK_BUSY_HINT = ("请等待本次更新结束；若确认当前没有更新在运行（例如上次更新中断或异常退出后残留），"
+                  "在托盘菜单点「退出（会停止服务）」后重新打开清影，再试一次")
+
+
 @app.post("/api/update/lock/acquire")
 def update_lock_acquire():
     """启动器在开始更新前申请更新锁：与任务登记共用 _TASK_GATE，保证“检查任务为空 + 占用锁”原子。"""
@@ -6882,11 +7034,15 @@ def update_lock_acquire():
         pid = 0
     with _TASK_GATE:
         if _UPDATE_GATE.get("active"):
+            # WIN-05-FIX D4：error 保持稳定的机器可读文案；hint 给出恢复建议（谁占用 / 怎么恢复）。
+            # 锁本身仍不设 TTL、不会自动释放他人持有的锁（安全边界不变）。
             return jsonify(ok=False, error="更新已在进行中", owner=_UPDATE_GATE.get("owner") or "",
-                           since=_UPDATE_GATE.get("acquired_at") or 0), 409
+                           since=_UPDATE_GATE.get("acquired_at") or 0,
+                           hint=LOCK_BUSY_HINT), 409
         n = _count_active_tasks_locked()
         if n > 0:
-            return jsonify(ok=False, error="还有下载 / 转码任务在进行，等它完成后再更新", active=n), 409
+            return jsonify(ok=False, error="还有下载 / 转码任务在进行，等它完成后再更新", active=n,
+                           hint="等这些下载 / 转码任务结束后再试；也可以先在主页取消它们"), 409
         token = uuid.uuid4().hex
         _UPDATE_GATE.update({"active": True, "token": token, "owner": owner, "pid": pid, "acquired_at": time.time()})
         return jsonify(ok=True, token=token, owner=owner, pid=pid)
