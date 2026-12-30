@@ -335,7 +335,8 @@ namespace QYingLocal
                 }
                 object val;
                 string perr;
-                QyManifestInfo info;
+                // WIN-04：初始化（短路 && 之后编译器无法证明 TryValidate 一定给 info 赋过值，CS0165）
+                QyManifestInfo info = null;
                 string verr;
                 bool ok = QyJson.TryParse(mtext, out val, out perr) && QyManifest.TryValidate(val, out info, out verr);
                 if (expect == "error") { Case(id, false, "期望信封错误但成功"); continue; }
