@@ -159,6 +159,7 @@ QINGYING_NO_BROWSER=1 .venv/bin/python qingying_dev.py
 |---|---|
 | 起步报 `No module named 'tzdata'` 或 `ZoneInfo` 错 | Windows 少 `tzdata`：`.venv\Scripts\python.exe -m pip install -r requirements.txt` 补齐 |
 | 8051 起不来 | 端口被占：`netstat -ano | findstr :8051`，或换 `PARSER_PORT`；看 `app/parser.log` 最后几行 |
+| 新机解析 B 站只看到 480P/360P、默认 1080P 提示不可用 | 正常：没有登录态时 playurl 只给低档，选项严格按真实资源生成。到「关于清影 → 登录态」粘贴 B 站 Cookie 后重新解析即可（实测新克隆 + 无 Cookie：`max_qn=32`，只有 480P/360P） |
 | B 站 1080P 拿不到 / 412 | 需要登录态 Cookie（面板粘贴），或换代理网络；`/api/bili/options` 返回的档位以真实 playurl 为准 |
 | YouTube 解析失败 | 先确认代理（`/api/diag`），再升级 yt-dlp：`.venv\Scripts\python.exe -m pip install -U yt-dlp` |
 | ffmpeg 相关报错 | `imageio-ffmpeg` 是否装上：`python -c "import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())"` |
@@ -169,7 +170,7 @@ QINGYING_NO_BROWSER=1 .venv/bin/python qingying_dev.py
 
 ```powershell
 cd app
-.venv\Scripts\python.exe -c "import flask, requests, yt_dlp, imageio_ffmpeg, mini_racer; print('deps ok', yt_dlp.version.__version__, imageio_ffmpeg.__version__)"
+.venv\Scripts\python.exe -c "import flask, requests, yt_dlp, imageio_ffmpeg, py_mini_racer; print('deps ok', yt_dlp.version.__version__, imageio_ffmpeg.__version__)"
 .venv\Scripts\python.exe qingying_dev.py
 # 另开一个终端：
 curl http://127.0.0.1:8070/api/ping

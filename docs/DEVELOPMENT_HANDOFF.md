@@ -12,7 +12,7 @@
 | **继续开发用分支** | `dev/v1.28-review` |
 | 本分支基准提交（Sprint 1A） | `a688ed01091dd45452bfe8c26b43c3beab1cef0b` |
 | 本分支最新提交（checkpoint） | `24c3c351d250212c0a6c68afeca98fd0560e043e` — `chore: checkpoint v1.28 development handoff`（Sprint 1B-1 + 1B-1-R 代码 + 这组交接文档初版） |
-| 当前 HEAD | 在上面这个 checkpoint 之后还有一次**仅文档**的提交（就是把你正在读的这一行与上面的 hash 写进来）；确切 HEAD 用 `git rev-parse HEAD` / `git log -1` 查看 |
+| 当前 HEAD | 上面这个 checkpoint 之后还有少量**仅文档**的提交（把 hash 写进来、修文档笔误等），确切 HEAD 一律用 `git rev-parse HEAD` / `git log -1` 查看 |
 | 线上稳定线 | GitHub `main` = 本地 `public` = `184feb5`（v1.27，已发 Release） |
 | 本地其余分支 | `main`=`8519936`（开发主线，落后 dev 分支 1 个 Sprint 1A 提交）；`backup/pre-sync-v1.26`=`dc7f243`（同步前备份，只在旧机本地，未推远端） |
 
