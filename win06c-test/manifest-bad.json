@@ -1,0 +1,40 @@
+{
+  "version": "1.30",
+  "date": "2026-12-31",
+  "notes": "WIN-06D 失败夹具测试清单（B2/B3，非正式）",
+  "url": "https://github.com/RintoTan/QYing-Local/releases/latest",
+  "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases",
+  "mirror": "https://gitee.com/rinto-tan/qying-local/raw/main/version.json",
+  "runtime": "rt-b0c42796a19f",
+  "proto": 2,
+  "patches": [
+    {
+      "from": "1.25",
+      "url": "https://github.com/RintoTan/QYing-Local/releases/download/win06c-test-legacy-20261231/fixture-badinner-from-1.25.zip",
+      "size": 316412,
+      "sha256": "4ed8f256462da4ab98ebc07055d6d2e55f056fc0690db39665580c6a58fea4db",
+      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/win06c-test-legacy-20261231/fixture-badinner-from-1.25.zip"
+    },
+    {
+      "from": "1.24",
+      "url": "https://github.com/RintoTan/QYing-Local/releases/download/win06c-test-legacy-20261231/fixture-badexe-from-1.24.zip",
+      "size": 251818,
+      "sha256": "518e559129e02b85c6a77c92025c837669b8479b8e6aeec07ad54c494306444b",
+      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/win06c-test-legacy-20261231/fixture-badexe-from-1.24.zip"
+    }
+  ],
+  "require_full": false,
+  "max_gap": 5,
+  "zip": {
+    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.30/QYing-Local-v1.30-windows-portable.zip",
+    "size": 78029851,
+    "sha256": "810b715fdc31efcc53ad96e2eb8a46c82d018f09a41dc1243d5721f4a3c7f2bc",
+    "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.30/QYing-Local-v1.30-windows-portable.zip"
+  },
+  "macos": {
+    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.30/QYing-Local-v1.30-macos-source.zip",
+    "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.30/QYing-Local-v1.30-macos-source.zip",
+    "size": 3402345,
+    "sha256": "b09ede19e9fa07cc378b08506f7bc8d203bab4761669d720a1008bfb5b1d1022"
+  }
+}

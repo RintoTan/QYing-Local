@@ -1,0 +1,82 @@
+{
+  "version": "1.30",
+  "date": "2026-12-31",
+  "notes": "WIN-06C 候选测试清单（仅用于 06D 隔离验证；非正式）",
+  "url": "https://github.com/RintoTan/QYing-Local/releases/latest",
+  "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases",
+  "mirror": "https://gitee.com/rinto-tan/qying-local/raw/main/version.json",
+  "runtime": "rt-b0c42796a19f",
+  "proto": 2,
+  "patches": [
+    {
+      "from": "1.21",
+      "url": "https://github.com/RintoTan/QYing-Local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.21-patch.zip",
+      "size": 316395,
+      "sha256": "e7f711144279a335818421dab57266c27d084e9add13da5b7f6634b745e3dd24",
+      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.21-patch.zip"
+    },
+    {
+      "from": "1.22",
+      "url": "https://github.com/RintoTan/QYing-Local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.22-patch.zip",
+      "size": 316397,
+      "sha256": "f56e3f21707b33be2fafd6bfdd6de75157b2c367334f7012210a99f8daf22303",
+      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.22-patch.zip"
+    },
+    {
+      "from": "1.23",
+      "url": "https://github.com/RintoTan/QYing-Local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.23-patch.zip",
+      "size": 316397,
+      "sha256": "f0f6317936064cbb6c06421eeca07e60e7469568be224d7d3f4b8ee282e4c101",
+      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.23-patch.zip"
+    },
+    {
+      "from": "1.24",
+      "url": "https://github.com/RintoTan/QYing-Local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.24-patch.zip",
+      "size": 316397,
+      "sha256": "f14a3caf1d1e08006cb7ed21aa49f12d82a6256dc5f455979e25de7c1118206d",
+      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.24-patch.zip"
+    },
+    {
+      "from": "1.26",
+      "url": "https://github.com/RintoTan/QYing-Local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.26-patch.zip",
+      "size": 316396,
+      "sha256": "11873e0e501ab9f15f2bba9d9496bbe897e7bdd3bfe608dcf1cf672c1eb5e673",
+      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.26-patch.zip"
+    },
+    {
+      "from": "1.25",
+      "url": "https://github.com/RintoTan/QYing-Local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.25-patch.zip",
+      "size": 316397,
+      "sha256": "71efd7fd3e8e7a9cf6b32af0c85873e0ee2ead9111eeb2e7ff335537a59a4830",
+      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.25-patch.zip"
+    },
+    {
+      "from": "1.27",
+      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.30/QYing-Local-v1.30-from-1.27-patch.zip",
+      "size": 316397,
+      "sha256": "4744630f7652448f6e5555efc944116dca160c7c01c6aea4295600baead1f0df",
+      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.30/QYing-Local-v1.30-from-1.27-patch.zip"
+    }
+  ],
+  "require_full": false,
+  "max_gap": 5,
+  "zip": {
+    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.30/QYing-Local-v1.30-windows-portable.zip",
+    "size": 78029851,
+    "sha256": "810b715fdc31efcc53ad96e2eb8a46c82d018f09a41dc1243d5721f4a3c7f2bc",
+    "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.30/QYing-Local-v1.30-windows-portable.zip"
+  },
+  "macos": {
+    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.30/QYing-Local-v1.30-macos-source.zip",
+    "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.30/QYing-Local-v1.30-macos-source.zip",
+    "size": 3402345,
+    "sha256": "b09ede19e9fa07cc378b08506f7bc8d203bab4761669d720a1008bfb5b1d1022"
+  },
+  "patch": {
+    "from": "1.20",
+    "url": "https://github.com/RintoTan/QYing-Local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.20-patch.zip",
+    "size": 316395,
+    "sha256": "63242edddd0bef198126be327e5e96be21f886d10318a7518afaa27baec20710",
+    "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/win06c-test-legacy-20261231/QYing-Local-v1.30-from-1.20-patch.zip"
+  }
+}
