@@ -214,11 +214,10 @@ LICENSE                      MIT
 
 | 当前版本 | 升级方式 |
 |---|---|
-| v1.20 | 原装启动器只支持增量补丁（且不会通过补丁替换自身启动器）、没有「无补丁自动回退完整包」。请手动下载 v1.30 Windows 完整包（QYing-Local-v1.30-windows-portable.zip）覆盖安装；覆盖不会清理 vendor-media-parser/data、cookies.txt、.env、下载记录与缓存。 |
-| v1.21–v1.26 | 原装启动器可在「检查更新」中直接升级到 v1.30：命中对应版本的直达增量补丁（逐版本实机升级验证）。 |
+| v1.20 | 原装启动器只支持增量补丁（且不会通过补丁替换自身启动器）、没有「无补丁自动回退完整包」。请手动下载 v1.30 Windows 完整包（QYing-Local-v1.30-windows-portable.zip）覆盖安装；按安装逻辑覆盖不会清理 vendor-media-parser/data、cookies.txt、.env、下载记录与缓存（该版本覆盖路径未单独做数据哨兵实测）。 |
+| v1.21–v1.26 | 原装启动器可在「检查更新」中直接升级到 v1.30：命中对应版本的直达增量补丁（逐版本隔离实机升级验证，含 data/cookies/.env 哨兵核对）。 |
 | v1.27 | 原装启动器可在「检查更新」中直接升级到 v1.30（命中 v1.27→v1.30 增量补丁）。 |
-| v1.27 + f.5–f.8 启动器 | 已通过真实 E2E 验证（握手、健康失败回滚、解压中断恢复、SHA 校验失败回退全量）。 |
 | macOS 旧版本 | 原 macOS 包没有自动更新启动器，请手动下载 QYing-Local-v1.30-macos-source.zip 解压替换 app/（保留 vendor-media-parser/data、.env、cookies.txt）。 |
 
-> 说明：v1.30 Windows 完整包用于首次安装、重装与手动修复；`-from-1.2x-patch.zip` 是给应用内更新用的增量补丁，不能当安装包用；`-macos-source.zip` 仅供 macOS 使用。
+> 说明：v1.30 Windows 完整包用于首次安装、重装与手动修复；`-from-1.2x-patch.zip` 是给应用内更新用的增量补丁，不能当安装包用；`-macos-source.zip` 仅供 macOS 使用（源码包内 macOS 启动器未实机验证）。清单中的 SHA256 仅用于文件完整性核对，不是代码签名或发布者身份认证。更完整的版本说明见 [docs/v1.30-release.md](docs/v1.30-release.md)。
 > 已知限制：旧启动器（v1.20–v1.27 原装）在「补丁内 exe 损坏」等极端情况下没有新启动器握手回滚能力（属旧架构限制）；macOS 包未在 macOS 实机验证；Windows 暂未做代码签名，SmartScreen 可能提示未知发布者。
