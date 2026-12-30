@@ -13,7 +13,7 @@
 
 全部请求只经过 `127.0.0.1` · 不需要注册账号 · 不上传文件 · 没有广告 · 不限次数
 
-[下载最新版](https://github.com/RintoTan/QYing-Local/releases/latest) · [更新说明](https://github.com/RintoTan/QYing-Local/releases) · [问题反馈](https://github.com/RintoTan/QYing-Local/issues)
+[下载最新版](https://github.com/RintoTan/QYing-Local/releases/latest) · [v1.30 版本介绍](docs/v1.30-release.md) · [更新说明](https://github.com/RintoTan/QYing-Local/releases) · [问题反馈](https://github.com/RintoTan/QYing-Local/issues)
 
 </div>
 
