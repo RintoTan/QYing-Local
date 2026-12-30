@@ -1,0 +1,22 @@
+{
+ "version": "1.30",
+ "date": "2026-12-31",
+ "notes": "WIN-05F-K 最终候选测试清单（临时测试 Release win05f-test-v130rc3-20261231；非正式发布）",
+ "url": "https://github.com/RintoTan/QYing-Local/releases/tag/win05f-test-v130rc3-20261231",
+ "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases",
+ "patches": [],
+ "require_full": true,
+ "zip": {
+  "url": "https://github.com/RintoTan/QYing-Local/releases/download/win05f-test-v130rc3-20261231/QYing-Local-v1.30rc-final-windows-portable.zip",
+  "size": 78029793,
+  "sha256": "681a62de070960fa803a3cf7de5392fe093f4739bbbcaabfd0751f9e7e9f88f5",
+  "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/win05f-test-v130rc3-20261231/QYing-Local-v1.30rc-final-windows-portable.zip"
+ },
+ "macos": {
+  "file": "",
+  "url": "",
+  "url_gitee": "",
+  "size": 0,
+  "sha256": ""
+ }
+}
