@@ -519,7 +519,9 @@
   .bjob-st{font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--chip);color:var(--muted)}
   .bjob-st.running{color:var(--accent);background:var(--accent-soft)}
   .bjob-st.done{color:#1f9d55;background:rgba(31,157,85,.12)}
-  .bjob-st.error{color:#d9534f;background:rgba(217,83,79,.12)}
+  .bjob-st.error,.bjob-st.failed{color:#d9534f;background:rgba(217,83,79,.12)}
+.bjob-st.cancelled,.bjob-st.canceled{color:var(--muted);background:var(--chip)}
+.bjob-st.partial{color:#b7791f;background:rgba(183,121,31,.12)}
   .bjob-n{display:flex;align-items:baseline;gap:8px;margin-top:10px}
   .bjob-n b{font-size:22px;font-weight:750;color:var(--ink);font-variant-numeric:tabular-nums}
   .bjob-n span{font-size:12px;color:var(--faint)}
@@ -1750,7 +1752,8 @@
       else if (st === 'done') msg = isYt ? ('已保存 · 可用「打开位置」查看') : (zipDone ? ('ZIP 已生成' + (j.name ? '：' + j.name : '')) : ('已保存' + (j.name ? '：' + j.name : '')));
       else msg = j.message || (st === 'queued' ? '排队中' : '下载中…');
       if (j.platform) msg = j.platform + ' · ' + msg;
-      const canRetry = !isYt && (st === 'failed' || st === 'cancelled' || (st === 'partial' && j.kind === 'group'));
+      // WIN-05-FIX 补充：服务端给 retryable=false 的任务（已被重试接替的旧代次 / 分 P）不再显示重试按钮
+      const canRetry = !isYt && j.retryable !== false && (st === 'failed' || st === 'cancelled' || (st === 'partial' && j.kind === 'group'));
       const canOpen = !isYt ? ((st === 'done' || st === 'partial') && !!j.path) : (st === 'done' && !!j.file);
       const acts = (running ? `<button class="mini-btn" type="button" data-hj="${isYt ? 'cancel-yt' : 'cancel'}" data-hjid="${esc(j.id)}">取消</button>` : '')
         + (canRetry ? `<button class="mini-btn" type="button" data-hj="retry" data-hjid="${esc(j.id)}">${st === 'partial' ? '重试失败项' : '重试'}</button>` : '')
@@ -2745,7 +2748,8 @@
     const t0 = Date.now();
     const esc2 = esc;
     const paint = b => {
-      const sl = ({queued: '排队中', running: '下载中', done: '已完成', error: '失败', canceled: '已取消'})[b.status] || b.status;
+      // WIN-05-FIX D5：/api/bili/batch 与 /api/jobs 统一用对外状态词（done / failed / cancelled / partial）
+      const sl = ({queued: '排队中', running: '下载中', done: '已完成', failed: '失败', cancelled: '已取消', partial: '部分完成'})[b.status] || b.status;
       const run = b.status === 'running' || b.status === 'queued';
       const items = (b.items || []).map(it => {
         let s = '等待中', cls = 'wait';
@@ -2782,7 +2786,7 @@
         const b = await (await fetch('/api/bili/batch/' + jid)).json();
         if (!b.ok) { el.hidden = true; return; }
         paint(b);
-        if (b.status === 'done' || b.status === 'error' || b.status === 'canceled') return;
+        if (b.status === 'done' || b.status === 'failed' || b.status === 'cancelled' || b.status === 'partial') return;
       } catch (e) {}
       setTimeout(tick, 800);
     };

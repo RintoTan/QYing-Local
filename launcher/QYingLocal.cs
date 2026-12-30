@@ -41,10 +41,78 @@ namespace QYingLocal
         private const string UpdateEventName = "Local\\QYingLocal_Update";
         private const string Url = "http://127.0.0.1:8070";
 
+        // WIN-05F-I F5-NEW-1：单实例互斥锁句柄（由 UI 主线程持有；自替换时须由同一线程 ReleaseMutex + Dispose 完成移交）
+        internal static Mutex InstanceMutex;
+
+        internal static bool ReleaseInstanceLock()
+        {
+            try
+            {
+                Mutex m = InstanceMutex;
+                if (m == null) return false;
+                InstanceMutex = null;
+                m.ReleaseMutex();
+                m.Dispose();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                try { LauncherLog.Write("释放单实例锁失败: " + ex.Message); } catch (Exception) { }
+                return false;
+            }
+        }
+
+        // WIN-05F-I F5-NEW-2：从遗留备份（QYingLocal.old.exe / QYingLocal.prev.exe）启动时，
+        // 若主 exe 缺失或明显不可用（<64KB，损坏/半截文件），先恢复主 exe 再拉起；幂等，正常启动不触发。
+        private static bool TryHealFromBackup()
+        {
+            try
+            {
+                string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                string name = Path.GetFileName(self) ?? "";
+                string low = name.ToLowerInvariant();
+                if (low != "qyinglocal.old.exe" && low != "qyinglocal.prev.exe") return false;
+                string dir = Path.GetDirectoryName(self);
+                if (string.IsNullOrEmpty(dir)) return false;
+                string main = Path.Combine(dir, "QYingLocal.exe");
+                bool mainBad = !File.Exists(main) || (new FileInfo(main).Length < 65536);
+                if (!mainBad) return false;
+                if (new FileInfo(self).Length < 65536) return false;
+                string moved = "";
+                try
+                {
+                    if (File.Exists(main))
+                    {
+                        moved = main + ".bad-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                        File.Move(main, moved);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    try { File.AppendAllText(Path.Combine(dir, "launcher.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  启动前恢复失败：无法移走异常主启动器（保留现场）: " + ex.Message + "\r\n", Encoding.UTF8); } catch (Exception) { }
+                    return false;
+                }
+                File.Copy(self, main, true);
+                try { File.AppendAllText(Path.Combine(dir, "launcher.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  启动前恢复：已从 " + name + " 恢复主启动器" + (moved.Length > 0 ? "（异常文件移走为 " + Path.GetFileName(moved) + "）" : "") + "\r\n", Encoding.UTF8); } catch (Exception) { }
+                ProcessStartInfo psi = new ProcessStartInfo(main, "--no-browser");
+                psi.WorkingDirectory = dir;
+                psi.UseShellExecute = false;
+                Process.Start(psi);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                try { LauncherLog.Write("启动前恢复异常: " + ex.Message); } catch (Exception) { }
+                return false;
+            }
+        }
+
         [STAThread]
         private static int Main(string[] args)
         {
             Dpi.Enable();
+            // WIN-05F-I F5-NEW-2：若本次是从遗留备份启动且主 exe 已损坏，自愈后交给新进程，本进程直接退出
+            try { if (TryHealFromBackup()) return 0; } catch (Exception) { }
             // v1.6：命令行入口 —— 停掉服务后在无托盘状态下应用补丁并重新拉起
             string applyArg = ArgValue(args, "--apply-patch");
             if (applyArg != null)
@@ -74,6 +142,7 @@ namespace QYingLocal
             bool createdNew;
             using (Mutex mutex = new Mutex(true, MutexName, out createdNew))
             {
+                InstanceMutex = mutex;
                 if (!createdNew)
                 {
                     // 已有实例：默认叫它打开页面；--stop 叫它停止并退出
@@ -101,6 +170,7 @@ namespace QYingLocal
                     return 0;
                 }
                 LegacyProtocol.Remove();   // v1.12 起弃用 qingying://：顺手清掉旧注册
+                QyProtocol.Ensure();        // WIN-05F UI-02：注册网页离线横幅用的 qying:// 协议（HKCU）
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
@@ -265,6 +335,50 @@ namespace QYingLocal
             catch (Exception ex)
             {
                 LauncherLog.Write("移除 qingying:// 注册失败: " + ex.Message);
+            }
+        }
+    }
+
+    // WIN-05F UI-02（F-00R/B）：网页离线横幅的「重新启动清影」按钮用的是 qying://start（app/static/index.html:5233），
+    // 而 v1.12 起启动器只删旧的 qingying(两个 ying) 注册、从未注册 qying(一个 ying)——按钮因此静默无反应。
+    // 这里在启动时把 qying:// 注册到当前用户 HKCU（不需要管理员）：命令固定为「本 exe + "%1"」，
+    // 协议参数只当作「打开/唤醒」信号，不做任何命令执行或路径拼接；与 macOS 启动器的 qying:// 方案保持一致。
+    internal static class QyProtocol
+    {
+        private const string KeyPath = @"Software\Classes\qying";
+        private const string CmdPath = @"Software\Classes\qying\shell\open\command";
+
+        public static void Ensure()
+        {
+            try
+            {
+                string exe = Assembly.GetExecutingAssembly().Location;
+                string cmd = "\"" + exe + "\" \"%1\"";
+                bool changed = false;
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(KeyPath))
+                {
+                    if (k == null) return;
+                    if ((k.GetValue("") as string) != "URL:清影 QYing Local 协议")
+                    {
+                        k.SetValue("", "URL:清影 QYing Local 协议");
+                        changed = true;
+                    }
+                    k.SetValue("URL Protocol", "");
+                }
+                using (RegistryKey c = Registry.CurrentUser.CreateSubKey(CmdPath))
+                {
+                    if (c == null) return;
+                    if ((c.GetValue("") as string) != cmd)
+                    {
+                        c.SetValue("", cmd);
+                        changed = true;
+                    }
+                }
+                if (changed) LauncherLog.Write("已注册 qying:// 协议（HKCU\\Software\\Classes\\qying）");
+            }
+            catch (Exception ex)
+            {
+                LauncherLog.Write("注册 qying:// 协议失败: " + ex.Message);
             }
         }
     }
@@ -448,6 +562,12 @@ namespace QYingLocal
         private string _phase = "check";
         private string _message = "";
         private int _percent = -1;
+        private Bitmap _iconBmp;   // WIN-05F-J UI-03：窗口左上角品牌图标（来自内嵌 app.ico）
+        // WIN-05F-N UI-04：标题带拖动（复用 AboutForm 已有的系统标题栏拖动做法）
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
 
         public UpdForm()
         {
@@ -457,13 +577,106 @@ namespace QYingLocal
             _accent = _dark ? Color.FromArgb(255, 107, 61) : Color.FromArgb(255, 90, 42);
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
-            ShowInTaskbar = false;
-            TopMost = true;
+            ShowInTaskbar = true;          // WIN-05F UI-01：任务栏有按钮，才可被 Windows 正常最小化/还原
+            TopMost = false;               // UI-01：不再强制置顶（避免抢焦点/闪动）
             KeyPreview = true;
             BackColor = _t.Bg;
+            // UI-01：双缓冲 + 自绘，消除进度每次 Invalidate 的全窗闪烁
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            DoubleBuffered = true;
             int w = (int)Math.Round(400 * _s), h = (int)Math.Round(150 * _s);
             Width = w; Height = h;
             try { Region = new Region(QyMenuRenderer.Rounded(new Rectangle(0, 0, w, h), (int)Math.Round(12 * _s))); } catch (Exception) { }
+            // WIN-05F-J UI-03：窗口/任务栏/Alt+Tab 使用与主程序一致的品牌图标（内嵌 app.ico）
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
+            try
+            {
+                using (Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream("QYingLocal.app.ico"))
+                {
+                    if (st != null)
+                    {
+                        using (Icon ic = new Icon(st, new Size((int)Math.Round(22 * _s), (int)Math.Round(22 * _s))))
+                        {
+                            _iconBmp = ic.ToBitmap();
+                        }
+                    }
+                }
+            }
+            catch (Exception) { }
+        }
+
+        // WIN-05F UI-01：窗口右上角两个按钮（自绘）：最小化「–」、关闭「×」；关闭只隐藏，不取消更新。
+        private bool _hoverMin, _hoverClose;
+
+        private Rectangle MinRect()
+        {
+            int s = (int)Math.Round(30 * _s);
+            return new Rectangle(Width - s * 2 - (int)(8 * _s), (int)(8 * _s), s, s);
+        }
+
+        private Rectangle CloseRect()
+        {
+            int s = (int)Math.Round(30 * _s);
+            return new Rectangle(Width - s - (int)(8 * _s), (int)(8 * _s), s, s);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            bool hMin = MinRect().Contains(e.Location), hClose = CloseRect().Contains(e.Location);
+            if (hMin != _hoverMin || hClose != _hoverClose)
+            {
+                _hoverMin = hMin; _hoverClose = hClose;
+                Cursor = (hMin || hClose) ? Cursors.Hand : Cursors.Default;
+                Invalidate(new Rectangle(Width - (int)(80 * _s), 0, (int)(80 * _s), (int)(48 * _s)));
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_hoverMin || _hoverClose) { _hoverMin = false; _hoverClose = false; Cursor = Cursors.Default; Invalidate(); }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            if (CloseRect().Contains(e.Location))
+            {
+                // 只隐藏窗口：更新继续跑；再次触发更新入口时会重新显示（见 ApplyUpdateAndRestart）
+                Hide();
+                return;
+            }
+            if (MinRect().Contains(e.Location))
+            {
+                WindowState = FormWindowState.Minimized;   // 正常最小化：任务栏点回来即可，更新不中断
+                return;
+            }
+            // WIN-05F-N UI-04：标题带（Logo / 标题文字 / 空白区域）支持左键拖动；关闭/最小化按钮已在上方优先处理
+            if (e.Y <= (int)(44 * _s))
+            {
+                try { ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero); } catch (Exception) { }
+                return;
+            }
+        }
+
+        private void DrawChrome(Graphics g)
+        {
+            using (Font fb = new Font("Segoe UI Symbol", 10f * _s, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (SolidBrush bb = new SolidBrush(_t.SubText))
+            using (SolidBrush hb = new SolidBrush(_t.Hover))
+            {
+                Rectangle mr = MinRect(), cr = CloseRect();
+                if (_hoverMin) g.FillRectangle(hb, mr);
+                if (_hoverClose) g.FillRectangle(hb, cr);
+                StringFormat cf = new StringFormat();
+                cf.Alignment = StringAlignment.Center;
+                cf.LineAlignment = StringAlignment.Center;
+                g.DrawString("–", fb, bb, new RectangleF(mr.X, mr.Y - (int)(1 * _s), mr.Width, mr.Height), cf);
+                g.DrawString("✕", fb, bb, new RectangleF(cr.X, cr.Y, cr.Width, cr.Height), cf);
+                cf.Dispose();
+            }
         }
 
         public void SetPhase(string phase, int percent, string message)
@@ -474,7 +687,59 @@ namespace QYingLocal
                 return;
             }
             _phase = phase ?? ""; _percent = percent; _message = message ?? "";
+            // WIN-05-FIX D3：失败 / 回滚时按换行后的文字高度把窗口长高，完整原因直接显示在窗口里
+            try
+            {
+                int need;
+                using (Graphics mg = CreateGraphics()) need = NeededHeight(mg);
+                if (need != Height)
+                {
+                    Height = need;
+                    Region = new Region(QyMenuRenderer.Rounded(new Rectangle(0, 0, Width, Height), (int)Math.Round(12 * _s)));
+                }
+            }
+            catch (Exception) { }
             Invalidate();
+        }
+
+        private const int MsgMaxLines = 8;
+
+        private bool IsFailPhase
+        {
+            get { return _phase == "failed" || _phase == "rollback"; }
+        }
+
+        private Font MsgFont()
+        {
+            return new Font("Microsoft YaHei UI", 12f * _s, FontStyle.Regular, GraphicsUnit.Pixel);
+        }
+
+        private int MsgLineHeight()
+        {
+            using (Font fs = MsgFont()) return Math.Max(1, (int)Math.Ceiling(fs.GetHeight()));
+        }
+
+        /// <summary>正文区高度：正常阶段单行（22 逻辑像素）；失败 / 回滚阶段用 GDI+ MeasureString 实测换行高度
+        /// （与 DrawString 同一套换行引擎；TextRenderer 是 GDI 度量，行距不同会把最后一行挤成省略号），最多 8 行。</summary>
+        private int MsgHeight(Graphics g)
+        {
+            int single = (int)(22 * _s);
+            if (!IsFailPhase) return single;
+            int pad = (int)Math.Round(22 * _s);
+            using (Font fs = MsgFont())
+            {
+                SizeF sz = g.MeasureString(_message, fs, Math.Max(40, Width - pad * 2));
+                int maxH = MsgLineHeight() * MsgMaxLines + 4;
+                return Math.Max(single, Math.Min((int)Math.Ceiling(sz.Height) + 4, maxH));
+            }
+        }
+
+        private int NeededHeight(Graphics g)
+        {
+            int pad = (int)Math.Round(22 * _s);
+            int h = pad + (int)(34 * _s) + MsgHeight(g) + (int)(14 * _s) + (int)Math.Round(8 * _s)
+                    + (int)(10 * _s) + (int)(20 * _s) + pad;
+            return Math.Max((int)Math.Round(150 * _s), h);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -483,39 +748,53 @@ namespace QYingLocal
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.Clear(_t.Bg);
             int pad = (int)Math.Round(22 * _s);
-            string title = (_phase == "done") ? "清影 · 更新完成" : ((_phase == "failed" || _phase == "rollback") ? "清影 · 更新未完成" : "清影 · 正在更新");
+            string title = (_phase == "done") ? "清影 · 更新完成" : (IsFailPhase ? "清影 · 更新未完成" : "清影 · 正在更新");
+            int titleX = pad;
+            if (_iconBmp != null)
+            {
+                try { g.DrawImage(_iconBmp, pad, pad - (int)(1 * _s), _iconBmp.Width, _iconBmp.Height); titleX = pad + _iconBmp.Width + (int)(8 * _s); } catch (Exception) { }
+            }
             using (Font ft = new Font("Microsoft YaHei UI", 14.5f * _s, FontStyle.Bold, GraphicsUnit.Pixel))
             using (SolidBrush bt = new SolidBrush(_t.Text))
-                g.DrawString(title, ft, bt, pad, pad - (int)(2 * _s));
-            using (Font fs = new Font("Microsoft YaHei UI", 12f * _s, FontStyle.Regular, GraphicsUnit.Pixel))
+                g.DrawString(title, ft, bt, titleX, pad - (int)(2 * _s));
+            int msgTop = pad + (int)(34 * _s);
+            int msgH = MsgHeight(g);
+            using (Font fs = MsgFont())
             using (SolidBrush bs = new SolidBrush(_t.SubText))
             using (StringFormat sf = new StringFormat())
             {
                 sf.Trimming = StringTrimming.EllipsisCharacter;
-                sf.FormatFlags = StringFormatFlags.NoWrap;
-                g.DrawString(_message, fs, bs, new RectangleF(pad, pad + (int)(34 * _s), Width - pad * 2, (int)(22 * _s)), sf);
+                // WIN-05-FIX D3：失败阶段自动换行，完整原因显示在窗口里（超过 8 行才省略，完整文本仍在 launcher.log）
+                sf.FormatFlags = IsFailPhase ? 0 : StringFormatFlags.NoWrap;
+                g.DrawString(_message, fs, bs, new RectangleF(pad, msgTop, Width - pad * 2, msgH), sf);
             }
-            int barY = pad + (int)(70 * _s);
+            int barY = msgTop + msgH + (int)(14 * _s);
             int barH = (int)Math.Round(8 * _s);
             Rectangle bar = new Rectangle(pad, barY, Width - pad * 2, barH);
             using (GraphicsPath gp = QyMenuRenderer.Rounded(bar, barH / 2))
             using (SolidBrush bg = new SolidBrush(_t.Hover)) g.FillPath(bg, gp);
             int pct = _percent;
-            if (pct < 0) pct = (_phase == "done") ? 100 : 12;
+            // WIN-05-FIX D2：失败阶段不再画「假进度」（原实现固定画 12% 红条）；没有进行中的更新就只留底色
+            if (pct < 0) pct = (_phase == "done") ? 100 : (IsFailPhase ? 0 : 12);
             if (pct > 100) pct = 100;
             if (pct > 0)
             {
                 int fw = Math.Max(barH, bar.Width * pct / 100);
                 Rectangle fill = new Rectangle(bar.X, bar.Y, fw, bar.Height);
                 using (GraphicsPath gp2 = QyMenuRenderer.Rounded(fill, barH / 2))
-                using (SolidBrush af = new SolidBrush(_phase == "failed" ? Color.FromArgb(229, 72, 77) : _accent)) g.FillPath(af, gp2);
+                using (SolidBrush af = new SolidBrush(IsFailPhase ? Color.FromArgb(229, 72, 77) : _accent)) g.FillPath(af, gp2);
             }
             using (Font fp = new Font("Microsoft YaHei UI", 11f * _s, FontStyle.Regular, GraphicsUnit.Pixel))
             using (SolidBrush bp = new SolidBrush(_t.SubText))
             {
-                string txt = (_percent >= 0 ? (_percent + "%") : "") + "  ·  可以关掉这个窗口，更新会在后台继续";
+                // WIN-05-FIX D2：底部说明按阶段区分 —— 失败时不再说「更新会在后台继续」
+                string foot = IsFailPhase ? "更新失败 · 窗口稍后自动关闭；完整记录见托盘菜单「查看日志」"
+                            : (_phase == "done" ? "更新完成 · 窗口稍后自动关闭"
+                            : "可以关掉这个窗口，更新会在后台继续");
+                string txt = (_percent >= 0 ? (_percent + "%  ·  ") : "") + foot;
                 g.DrawString(txt, fp, bp, pad, barY + barH + (int)(10 * _s));
             }
+            DrawChrome(g);   // WIN-05F UI-01：右上角 最小化 / 关闭（关闭=隐藏）
         }
     }
 
@@ -918,7 +1197,8 @@ namespace QYingLocal
         public static bool IsIncompletePhase(string phase)
         {
             return phase == "check" || phase == "download" || phase == "verify" || phase == "stop"
-                || phase == "apply" || phase == "start" || phase == "rollback";
+                || phase == "apply" || phase == "start" || phase == "rollback"
+                || phase == "unzip";   // WIN-05F-K K1：解压阶段落盘后可被恢复逻辑识别
         }
 
         /// <summary>终止阶段：done / failed / interrupted / restart（启动器已重载成功并退出旧进程）。</summary>
@@ -1302,14 +1582,50 @@ namespace QYingLocal
                 if (string.Equals(host, allow[i], StringComparison.Ordinal)) { ok = true; break; }
             }
             if (!ok) { error = "URL 主机不在允许列表: " + host; return false; }
-            string path = u.AbsolutePath ?? "";
-            if (path.IndexOf("/../", StringComparison.Ordinal) >= 0 || path.EndsWith("/..", StringComparison.Ordinal))
-            {
-                error = "URL 路径包含上级目录跳转";
-                return false;
-            }
+            // WIN-04：必须在 Uri 规范化之前检查原始 URL 的路径部分。
+            // Uri.AbsolutePath 会把 ".." / "." 段折叠掉（/../secret/a.zip → /secret/a.zip），
+            // 之前的 "/../" 检查永远命中不到，U21 / M30 因此失败。
+            string rawPath = RawUrlPath(url);
+            string pathErr = RawPathDotSegmentError(rawPath);
+            if (pathErr.Length > 0) { error = pathErr; return false; }
             uri = u;
             return true;
+        }
+
+        /// <summary>从原始 URL 字符串里截出路径部分（scheme://authority 之后、第一个 ? 或 # 之前），不做任何 Uri 规范化。</summary>
+        private static string RawUrlPath(string url)
+        {
+            int sep = url.IndexOf("://", StringComparison.Ordinal);
+            if (sep < 0) return "";
+            int start = sep + 3;
+            int authEnd = url.Length;
+            int q = url.IndexOf('?', start);
+            int h = url.IndexOf('#', start);
+            if (q >= 0 && q < authEnd) authEnd = q;
+            if (h >= 0 && h < authEnd) authEnd = h;
+            int slash = url.IndexOf('/', start);
+            if (slash < 0 || slash >= authEnd) return "";
+            return url.Substring(slash, authEnd - slash);
+        }
+
+        /// <summary>路径段里出现 "." / ".."（包含百分号编码形式，例如 %2e%2e、%2f、%5c）一律拒绝；query / fragment 不参与检查。</summary>
+        private static string RawPathDotSegmentError(string rawPath)
+        {
+            if (string.IsNullOrEmpty(rawPath)) return "";
+            string[] rawSegs = rawPath.Split(new char[] { '/', '\\' });
+            for (int i = 0; i < rawSegs.Length; i++)
+            {
+                if (rawSegs[i] == "." || rawSegs[i] == "..") return "URL 路径包含上级目录跳转";
+            }
+            string decoded;
+            try { decoded = Uri.UnescapeDataString(rawPath); }
+            catch (Exception) { return "URL 路径编码非法"; }
+            string[] decSegs = decoded.Split(new char[] { '/', '\\' });
+            for (int i = 0; i < decSegs.Length; i++)
+            {
+                if (decSegs[i] == "." || decSegs[i] == "..") return "URL 路径包含上级目录跳转";
+            }
+            return "";
         }
 
         /// <summary>重定向单跳校验：解析 Location、检查次数上限、对目标地址复用同一 Validate。</summary>
@@ -1330,6 +1646,58 @@ namespace QYingLocal
             }
             next = ok;
             return true;
+        }
+    }
+
+    // ===================== WIN-04：ZIP 全条目预检（解压前遍历全部条目；预检失败零写入） =====================
+
+    internal static class QyZip
+    {
+        /// <summary>校验单个条目名是否安全：拒绝盘符 / UNC / 绝对路径 / 冒号 / "." ".." 段，并确认规范化后的落点严格位于解压根目录内（含目录边界与大小写不敏感比较）。</summary>
+        public static string PrecheckEntryName(string name, string destRoot)
+        {
+            if (string.IsNullOrEmpty(name)) return "条目名为空";
+            string n = name.Replace('\\', '/');
+            if (n.StartsWith("/", StringComparison.Ordinal)) return "不允许绝对路径";
+            if (n.Length >= 2 && n[1] == ':') return "不允许盘符路径";
+            if (n.IndexOf(':') >= 0) return "条目名含冒号";
+            string[] segs = n.Split('/');
+            for (int i = 0; i < segs.Length; i++)
+            {
+                if (segs[i] == "..") return "不允许上级目录段";
+                if (segs[i] == ".") return "不允许当前目录段";
+            }
+            string root;
+            try { root = Path.GetFullPath(destRoot); }
+            catch (Exception) { return "目标目录非法"; }
+            if (!root.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal)) root += Path.DirectorySeparatorChar;
+            string full;
+            try { full = Path.GetFullPath(Path.Combine(root, n.Replace('/', Path.DirectorySeparatorChar))); }
+            catch (Exception) { return "条目路径非法"; }
+            // root 以分隔符结尾，因此前缀比较天然带目录边界（dest_evil 不会被误判成 dest 内）
+            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return "解压后路径超出目标目录";
+            return "";
+        }
+
+        /// <summary>解压前遍历 ZIP 的全部条目：全部通过才返回 true；任何一条可疑立即 false（此时未向磁盘写入任何文件）。</summary>
+        public static bool Precheck(string zipPath, string destRoot, out string error)
+        {
+            error = "";
+            if (string.IsNullOrEmpty(zipPath) || !File.Exists(zipPath)) { error = "压缩包不存在"; return false; }
+            try
+            {
+                using (System.IO.Compression.ZipArchive za = System.IO.Compression.ZipFile.OpenRead(zipPath))
+                {
+                    if (za.Entries.Count == 0) { error = "压缩包为空"; return false; }
+                    foreach (System.IO.Compression.ZipArchiveEntry e in za.Entries)
+                    {
+                        string bad = PrecheckEntryName(e.FullName, destRoot);
+                        if (bad.Length > 0) { error = bad + "（条目 " + e.FullName + "）"; return false; }
+                    }
+                }
+                return true;
+            }
+            catch (Exception ex) { error = "无法读取压缩包: " + ex.Message; return false; }
         }
     }
 
@@ -2917,7 +3285,9 @@ namespace QYingLocal
                 _actionItem.Enabled = true;
                 _stopExitItem.Enabled = true;
                 _updateItem.Enabled = true;
+                TryAckHandshake();
                 TryCleanupOldLauncher();
+                TryFinishSwappedUpdate();
             }
             else if (state == "starting")
             {
@@ -3208,7 +3578,11 @@ namespace QYingLocal
                 catch (Exception) { }
                 string phase = "";
                 string statePath = Path.Combine(upd, "state.json");
-                if (File.Exists(statePath))
+                string tmpPath = Path.Combine(upd, "state.json.tmp");
+                bool stateExists = File.Exists(statePath);
+                bool tmpExists = File.Exists(tmpPath);
+                bool stateOk = false;
+                if (stateExists)
                 {
                     try
                     {
@@ -3217,19 +3591,60 @@ namespace QYingLocal
                         if (QyJson.TryParse(File.ReadAllText(statePath, Encoding.UTF8), out root, out jerr))
                         {
                             Dictionary<string, object> d = root as Dictionary<string, object>;
-                            if (d != null) phase = QyJson.OptStr(d, "phase") ?? "";
+                            if (d != null)
+                            {
+                                phase = QyJson.OptStr(d, "phase") ?? "";
+                                stateOk = phase.Length > 0;
+                            }
                         }
                     }
                     catch (Exception) { }
                 }
-                bool active = QyUpdatePolicy.IsIncompletePhase(phase);
                 string backupDir = Path.Combine(upd, "backup");
                 string backupRuntime = Path.Combine(backupDir, "runtime");
                 string runtimeDir = Path.Combine(baseDir, "runtime");
                 string staged = Path.Combine(upd, "QYingLocal.new.exe");
+                // WIN-04：状态文件缺失 / 损坏不再一律当成「没有未完成更新」——按现场证据判断，宁可保留现场也不误删恢复所需文件
+                bool active = false;
+                string why = "";
+                if (stateOk && QyUpdatePolicy.IsIncompletePhase(phase))
+                {
+                    active = true;
+                }
+                else if (!stateOk)
+                {
+                    if (!stateExists && tmpExists) { active = true; why = "状态文件缺失但存在 state.json.tmp（写入期间中断）"; }
+                    else if (stateExists) { active = true; why = "状态文件损坏无法解析"; }
+                    else if (File.Exists(staged)) { active = true; why = "状态文件缺失但存在待安装的 QYingLocal.new.exe"; }
+                    else if (!Directory.Exists(runtimeDir) && Directory.Exists(backupRuntime)) { active = true; why = "状态文件缺失，且 runtime 缺失而 update\\backup\\runtime 仍在"; }
+                }
+                if (!active && tmpExists)
+                {
+                    // state.json 有效且为终止阶段，但残留 tmp 里写着未完成阶段：说明有一次替换没落盘，按未完成处理
+                    string tphase = "";
+                    try
+                    {
+                        object troot;
+                        string terr;
+                        if (QyJson.TryParse(File.ReadAllText(tmpPath, Encoding.UTF8), out troot, out terr))
+                        {
+                            Dictionary<string, object> td = troot as Dictionary<string, object>;
+                            if (td != null) tphase = QyJson.OptStr(td, "phase") ?? "";
+                        }
+                    }
+                    catch (Exception) { }
+                    if (QyUpdatePolicy.IsIncompletePhase(tphase)) { active = true; why = "state.json.tmp 记录了未完成阶段 " + tphase; }
+                }
+                if (!active && !Directory.Exists(runtimeDir) && Directory.Exists(backupRuntime))
+                {
+                    // 阶段记录与现场矛盾：状态像是结束了，但 runtime 缺失而备份仍在 → 仍需恢复
+                    active = true;
+                    why = "状态阶段为 " + (phase.Length > 0 ? phase : "?") + "，但 runtime 缺失而备份仍在";
+                }
                 if (active)
                 {
-                    string msg = "上次更新未完成（阶段 " + phase + "）";
+                    string shownPhase = (stateOk && phase.Length > 0) ? phase : "unknown";
+                    string msg = why.Length > 0 ? ("上次更新未完成（" + why + "）") : ("上次更新未完成（阶段 " + shownPhase + "）");
                     if (!Directory.Exists(runtimeDir) && Directory.Exists(backupRuntime))
                     {
                         try { Directory.Move(backupRuntime, runtimeDir); msg += "；旧 runtime 已恢复到缺失的 runtime 目录"; LauncherLog.Write("崩溃恢复：旧 runtime 已移回缺失目录"); }
@@ -3237,11 +3652,21 @@ namespace QYingLocal
                     }
                     if (Directory.Exists(backupDir)) msg += "；已保留 update\\backup 供人工回滚";
                     if (File.Exists(staged)) msg += "；保留 update\\QYingLocal.new.exe";
+                    // WIN-05F-K K1：未完成的解压目录 update\full 是 full.zip 派生的中间产物，恢复为 interrupted 时清理；
+                    // full.zip 保留供诊断/重试；清理失败只记录诊断信息，不阻断旧版启动。
+                    string staleFullDir = Path.Combine(upd, "full");
+                    if (Directory.Exists(staleFullDir))
+                    {
+                        try { Directory.Delete(staleFullDir, true); LauncherLog.Write("崩溃恢复：已清理未完成的解压目录 update\\full"); msg += "；已清理未完成的解压目录 update\\full"; }
+                        catch (Exception ex2) { LauncherLog.Write("崩溃恢复：清理 update\\full 失败: " + ex2.Message); msg += "；update\\full 清理失败（" + ex2.Message + "）"; }
+                    }
+                    if (File.Exists(Path.Combine(upd, "full.zip"))) msg += "；保留 update\\full.zip 供诊断/重试";
                     WriteRecoveryStateFile(upd, "interrupted", msg);
                     LauncherLog.Write("崩溃恢复：" + msg);
                     return msg;
                 }
                 if (File.Exists(staged)) { try { File.Delete(staged); } catch (Exception) { } }
+                if (tmpExists) { try { File.Delete(tmpPath); } catch (Exception) { } }
                 // 无未完成更新标记时：清理上次残留的解压目录（只限 update\full；stage / backup 保留供人工重试或回滚）
                 string staleFull = Path.Combine(upd, "full");
                 if (Directory.Exists(staleFull))
@@ -3255,32 +3680,217 @@ namespace QYingLocal
 
         private static void WriteRecoveryStateFile(string updDir, string phase, string message)
         {
+            string msg = (message ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
+            string json = "{\"phase\":\"" + phase + "\",\"percent\":-1,\"version\":\"\",\"message\":\"" + msg +
+                          "\",\"at\":" + (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds + "}";
+            string err;
+            if (!WriteStateFileAtomic(updDir, json, out err)) LauncherLog.Write("写入恢复状态失败: " + err);
+        }
+
+        /// <summary>WIN-04：原子写 update\state.json —— 同目录写 .tmp（写完关闭句柄）→ File.Replace（目标存在）或 File.Move（目标不存在）；绝不先删唯一有效的旧状态。</summary>
+        private static bool WriteStateFileAtomic(string updDir, string json, out string err)
+        {
+            err = "";
+            string tmp = Path.Combine(updDir, "state.json.tmp");
+            string dst = Path.Combine(updDir, "state.json");
             try
             {
-                string msg = (message ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
-                string json = "{\"phase\":\"" + phase + "\",\"percent\":-1,\"version\":\"\",\"message\":\"" + msg +
-                              "\",\"at\":" + (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds + "}";
-                string tmp = Path.Combine(updDir, "state.json.tmp");
+                Directory.CreateDirectory(updDir);
                 File.WriteAllText(tmp, json, new UTF8Encoding(false));
-                string dst = Path.Combine(updDir, "state.json");
-                if (File.Exists(dst)) File.Delete(dst);
-                File.Move(tmp, dst);
+                if (File.Exists(dst))
+                {
+                    File.Replace(tmp, dst, null, true);
+                }
+                else
+                {
+                    File.Move(tmp, dst);
+                }
+                return true;
             }
-            catch (Exception) { }
+            catch (Exception ex)
+            {
+                err = ex.Message;
+                return false;
+            }
         }
 
         /// <summary>新启动器已健康运行（服务 running）后才清理旧启动器备份与恢复副本。</summary>
+        /// <summary>WIN-05F F6：清理旧启动器残留（.old.exe / .prev.exe）——兼容同名目录占位，逐项记日志，不静默失败、不误删当前 exe。</summary>
         private void TryCleanupOldLauncher()
         {
             try
             {
                 string bd = (_rt != null && !string.IsNullOrEmpty(_rt.BaseDir)) ? _rt.BaseDir : AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-                string oldx = Path.Combine(bd, "QYingLocal.old.exe");
-                if (File.Exists(oldx)) { File.Delete(oldx); LauncherLog.Write("新启动器已健康运行，清理旧启动器备份"); }
-                string prevx = Path.Combine(bd, "QYingLocal.prev.exe");
-                if (File.Exists(prevx)) File.Delete(prevx);
+                string[] names = { "QYingLocal.old.exe", "QYingLocal.prev.exe" };
+                for (int i = 0; i < names.Length; i++)
+                {
+                    string p = Path.Combine(bd, names[i]);
+                    bool isDir = Directory.Exists(p);
+                    bool isFile = !isDir && File.Exists(p);
+                    if (!isDir && !isFile) continue;
+                    try
+                    {
+                        if (isDir) Directory.Delete(p, true);
+                        else File.Delete(p);
+                        LauncherLog.Write("新启动器已健康运行，清理旧启动器备份：" + names[i] + (isDir ? "（同名目录）" : ""));
+                    }
+                    catch (Exception ex)
+                    {
+                        LauncherLog.Write("清理旧启动器残留失败（保留现场）：" + names[i] + " : " + ex.Message);
+                    }
+                }
             }
-            catch (Exception) { }
+            catch (Exception ex) { LauncherLog.Write("清理旧启动器残留异常: " + ex.Message); }
+        }
+
+        // WIN-05F F5：自替换启动握手。旧启动器写 update\handshake.txt（每次新 GUID），
+        // 新启动器只有在「服务健康（SetState running）」时才写 update\handshake.ack 回执；
+        // 旧启动器见到同 id 的 ack 才退出，否则超时回滚。历史 ack 因 id 不同而无效。
+        private const int HandshakeTimeoutSec = 45;
+
+        private void WriteHandshake(string updateDir, string id, string ver)
+        {
+            try
+            {
+                Directory.CreateDirectory(updateDir);
+                File.WriteAllText(Path.Combine(updateDir, "handshake.txt"), id + "\n" + (ver ?? "") + "\n", new UTF8Encoding(false));
+            }
+            catch (Exception ex) { LauncherLog.Write("启动握手：写 handshake.txt 失败: " + ex.Message); }
+        }
+
+        /// <summary>新启动器在服务确认健康（running）时调用：回执当前握手 id。</summary>
+        private void TryAckHandshake()
+        {
+            try
+            {
+                string bd = (_rt != null && !string.IsNullOrEmpty(_rt.BaseDir)) ? _rt.BaseDir : AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+                string upd = Path.Combine(bd, "update");
+                string hs = Path.Combine(upd, "handshake.txt");
+                if (!File.Exists(hs)) return;
+                string[] lines = File.ReadAllLines(hs, Encoding.UTF8);
+                string id = lines.Length > 0 ? (lines[0] ?? "").Trim() : "";
+                if (id.Length == 0) return;
+                if (!ServiceControl.PingWeb()) return;
+                string ver = WebInfo.Version();
+                File.WriteAllText(Path.Combine(upd, "handshake.ack"),
+                    id + "\n" + ver + "\n" + Process.GetCurrentProcess().Id + "\n" + DateTimeOffset.UtcNow.ToUnixTimeSeconds() + "\n",
+                    new UTF8Encoding(false));
+                LauncherLog.Write("启动握手：新启动器已就绪并写 ack（id=" + id.Substring(0, Math.Min(8, id.Length)) + "…，服务版本 " + ver + "）");
+            }
+            catch (Exception ex) { LauncherLog.Write("启动握手 ack 写入失败: " + ex.Message); }
+        }
+
+        /// <summary>旧启动器在握手超时后调用：结束未就绪的新进程、还原旧 exe、写 failed、延迟重新拉起旧版并退出。</summary>
+        private void RollbackLauncher(string baseDir, string curExe, string oldExe, string ver)
+        {
+            try
+            {
+                try
+                {
+                    foreach (Process p in Process.GetProcessesByName("QYingLocal"))
+                    {
+                        try
+                        {
+                            if (p.Id == Process.GetCurrentProcess().Id) continue;   // 绝不动自己（当前进程就是从 curExe 路径启动的旧启动器）
+                            string pp = p.MainModule.FileName;
+                            if (string.Equals(pp, curExe, StringComparison.OrdinalIgnoreCase))
+                            {
+                                p.Kill();
+                                p.WaitForExit(4000);
+                                LauncherLog.Write("回滚：已结束未就绪的新启动器进程 pid=" + p.Id);
+                            }
+                        }
+                        catch (Exception) { }
+                    }
+                }
+                catch (Exception ex) { LauncherLog.Write("回滚：结束新进程时出错（继续）: " + ex.Message); }
+                if (!File.Exists(oldExe)) { LauncherLog.Write("回滚失败：找不到旧启动器备份 " + oldExe + "，保留现场"); return; }
+                string bad = curExe + ".bad-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                // WIN-05F-I F5-NEW-2：移走坏的新启动器可能因文件仍被占用而失败 → 重试 20 次 × 1.5s（约 30s），
+                // 期间旧进程保持运行、现场不变；全部失败才放弃并明确记录（绝不删除唯一可用的 QYingLocal.old.exe）。
+                bool movedBad = false;
+                string moveErr = "";
+                for (int attempt = 1; attempt <= 20; attempt++)
+                {
+                    try
+                    {
+                        if (File.Exists(curExe)) File.Move(curExe, bad);
+                        movedBad = true;
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        moveErr = ex.Message;
+                        LauncherLog.Write("回滚：移走新启动器失败（第 " + attempt + "/20 次）: " + ex.Message);
+                        if (attempt < 20) { try { Thread.Sleep(1500); } catch (Exception) { } }
+                    }
+                }
+                if (!movedBad) { LauncherLog.Write("回滚失败：多次重试仍无法移走新启动器，保留现场（" + moveErr + "）"); return; }
+                try { File.Move(oldExe, curExe); }
+                catch (Exception ex) { LauncherLog.Write("回滚失败：恢复旧启动器失败（保留 QYingLocal.old.exe）: " + ex.Message); return; }
+                LauncherLog.Write("回滚：已恢复旧启动器 " + curExe);
+                try { File.Delete(Path.Combine(baseDir, "update", "handshake.txt")); } catch (Exception) { }
+                WriteUpdateState("failed", -1, ver, "新启动器未能在 " + HandshakeTimeoutSec + " 秒内就绪（没有收到启动握手回执），已恢复旧版启动器并重新启动");
+                ProcessStartInfo rb = new ProcessStartInfo("cmd.exe", "/c timeout /t 2 >nul & start \"\" \"" + curExe + "\" --no-browser");
+                rb.WorkingDirectory = baseDir;
+                rb.CreateNoWindow = true;
+                rb.UseShellExecute = false;
+                rb.WindowStyle = ProcessWindowStyle.Hidden;
+                try { Process.Start(rb); LauncherLog.Write("回滚：已安排延迟重新拉起旧启动器"); }
+                catch (Exception ex) { LauncherLog.Write("回滚：安排拉起旧启动器失败: " + ex.Message); }
+                PostUi(delegate { try { _tray.Visible = false; if (_updForm != null && !_updForm.IsDisposed) _updForm.Close(); } catch (Exception) { } Application.Exit(); });
+            }
+            catch (Exception ex) { LauncherLog.Write("回滚异常: " + ex.Message); }
+        }
+
+        /// <summary>WIN-05E F1：自替换成功后由「新启动器」在服务健康时接管更新收尾。
+        /// 只在 state.json 的 phase 为 restart（旧启动器已完成文件替换并拉起本进程）且服务可 ping 通时执行：
+        /// 清理 full.zip / patch.zip / 暂存 exe / update\backup / update\full / stage，再把状态推进到 done。
+        /// 清理放在写 done 之前：中途崩溃会保留 restart，下次健康启动再自动收尾（幂等）；任何一步失败都单独记日志，不谎报成功。</summary>
+        private void TryFinishSwappedUpdate()
+        {
+            try
+            {
+                string bd = (_rt != null && !string.IsNullOrEmpty(_rt.BaseDir)) ? _rt.BaseDir : AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+                string upd = Path.Combine(bd, "update");
+                string st = Path.Combine(upd, "state.json");
+                if (!File.Exists(st)) return;
+                string txt = File.ReadAllText(st, Encoding.UTF8);
+                if (txt.IndexOf("\"phase\":\"restart\"", StringComparison.Ordinal) < 0 &&
+                    txt.IndexOf("\"phase\": \"restart\"", StringComparison.Ordinal) < 0) return;
+                if (!ServiceControl.PingWeb())
+                {
+                    LauncherLog.Write("更新收尾：服务尚未就绪，暂不收尾（下次健康启动再处理）");
+                    return;
+                }
+                string ver = WebInfo.Version();
+                LauncherLog.Write("接管更新收尾（上次更新阶段 restart，新启动器已健康运行，服务版本 " + ver + "）");
+                int failed = 0;
+                string[] files = { "full.zip", "patch.zip", "full.zip.part", "patch.zip.part", "QYingLocal.new.exe" };
+                for (int i = 0; i < files.Length; i++)
+                {
+                    string p = Path.Combine(upd, files[i]);
+                    try
+                    {
+                        if (File.Exists(p)) { File.Delete(p); LauncherLog.Write("更新收尾：已删除 update\\" + files[i]); }
+                    }
+                    catch (Exception ex) { failed++; LauncherLog.Write("更新收尾：删除 update\\" + files[i] + " 失败（保留现场）: " + ex.Message); }
+                }
+                string[] dirs = { "backup", "full", "stage", "patch" };
+                for (int i = 0; i < dirs.Length; i++)
+                {
+                    string p = Path.Combine(upd, dirs[i]);
+                    try
+                    {
+                        if (Directory.Exists(p)) { Directory.Delete(p, true); LauncherLog.Write("更新收尾：已删除 update\\" + dirs[i] + "\\"); }
+                    }
+                    catch (Exception ex) { failed++; LauncherLog.Write("更新收尾：删除 update\\" + dirs[i] + "\\ 失败（保留现场）: " + ex.Message); }
+                }
+                WriteUpdateState("done", 100, ver, "更新完成：已切换到 v" + ver + "（新启动器完成收尾）");
+                if (failed > 0) LauncherLog.Write("更新完成：状态已推进到 done（v" + ver + "），但有 " + failed + " 项清理失败（见上面逐项日志）");
+                else LauncherLog.Write("更新完成：状态已推进到 done（v" + ver + "），安装包 / 暂存 / 备份 / 解压目录已清理");
+            }
+            catch (Exception ex) { LauncherLog.Write("更新收尾异常: " + ex.Message); }
         }
 
         private void WriteUpdateState(string phase, int percent, string ver, string message)
@@ -3292,10 +3902,8 @@ namespace QYingLocal
                 string msg = (message ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " ");
                 string json = "{\"phase\":\"" + phase + "\",\"percent\":" + percent + ",\"version\":\"" + (ver ?? "") +
                               "\",\"message\":\"" + msg + "\",\"at\":" + (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds + "}";
-                string tmp = Path.Combine(dir, "state.json.tmp");
-                File.WriteAllText(tmp, json, new UTF8Encoding(false));
-                if (File.Exists(Path.Combine(dir, "state.json"))) File.Delete(Path.Combine(dir, "state.json"));
-                File.Move(tmp, Path.Combine(dir, "state.json"));
+                string werr;
+                if (!WriteStateFileAtomic(dir, json, out werr)) LauncherLog.Write("写入更新状态失败(" + phase + "): " + werr);
             }
             catch (Exception) { }
         }
@@ -3458,7 +4066,21 @@ namespace QYingLocal
         {
             lock (_updateGate)
             {
-                if (_nativeBusy) return;
+                if (_nativeBusy)
+            {
+                // WIN-05F UI-01：更新进行中再点更新入口（托盘「检查更新…」/ 网页一键更新）→ 把被隐藏/最小化的进度窗叫回来
+                try
+                {
+                    if (_updForm != null && !_updForm.IsDisposed)
+                    {
+                        if (_updForm.WindowState == FormWindowState.Minimized) _updForm.WindowState = FormWindowState.Normal;
+                        _updForm.Show();
+                        _updForm.BringToFront();
+                    }
+                }
+                catch (Exception) { }
+                return;
+            }
                 if (_state == "starting" || _state == "stopping" || _state == "restarting" || _state == "updating") return;
                 _nativeBusy = true;
             }
@@ -3520,12 +4142,15 @@ namespace QYingLocal
         }
 
         /// <summary>向 Python 服务申请更新锁（原子闸门）：成功返回 token；失败返回空字符串并给出原因。</summary>
-        private static string AcquireServerUpdateLock(out string error)
+        private static string AcquireServerUpdateLock(out string error, out bool legacyServer)
         {
             error = "";
+            legacyServer = false;
             string body = "{\"owner\":\"launcher\",\"pid\":" + Process.GetCurrentProcess().Id + "}";
             int st;
             string resp = HttpPostJsonLocal("/api/update/lock/acquire", body, 5000, out st);
+            // WIN-05F-I F5-NEW-3：旧版页面服务（如 v1.27）没有 /api/update/lock 接口（404/405/501）→ 兼容模式继续，不吞其它错误
+            if (st == 404 || st == 405 || st == 501) { legacyServer = true; return ""; }
             if (resp == null)
             {
                 error = (st > 0) ? ("页面服务返回 HTTP " + st) : "页面服务没有响应";
@@ -3544,7 +4169,13 @@ namespace QYingLocal
                 string em = "";
                 try { em = QyJson.OptStr(d, "error") ?? ""; }
                 catch (QyJsonException) { }
+                // WIN-05-FIX D4：服务端在 409 里附带 hint（恢复建议）。把它拼在原因后面，窗口里就能看到怎么恢复，
+                // 不再只是一句「更新已在进行中」。error 字段本身保持稳定文案（机器可读）。
+                string hint = "";
+                try { hint = QyJson.OptStr(d, "hint") ?? ""; }
+                catch (QyJsonException) { }
                 error = em.Length > 0 ? em : ("更新锁申请失败（HTTP " + st + "）");
+                if (hint.Length > 0) error = error + "。" + hint;
                 return "";
             }
             string token = "";
@@ -3817,8 +4448,23 @@ namespace QYingLocal
                     note = "写入新启动器失败，继续使用旧版";
                     return false;
                 }
-                LauncherLog.Write("启动器已替换为新版，重新拉起");
+                string hid = Guid.NewGuid().ToString("N");
+                LauncherLog.Write("启动器已替换为新版，重新拉起（启动握手 id=" + hid.Substring(0, 8) + "…）");
+                WriteHandshake(Path.Combine(baseDir, "update"), hid, latest);
                 UpdShow("restart", 100, "启动器已更新，正在重新载入…");
+                // WIN-05F-I F5-NEW-1：移交单实例所有权。旧启动器在等待 ACK 期间必须释放单实例互斥锁，
+                // 否则新启动器会被判为「重复实例」直接退出，永远写不出 ACK（死锁）。释放须由持有锁的 UI 主线程执行。
+                bool lockHandedOff = false;
+                try
+                {
+                    using (ManualResetEvent handoffDone = new ManualResetEvent(false))
+                    {
+                        PostUi(delegate { try { lockHandedOff = Program.ReleaseInstanceLock(); } catch (Exception) { } handoffDone.Set(); });
+                        handoffDone.WaitOne(4000);
+                    }
+                }
+                catch (Exception) { }
+                LauncherLog.Write(lockHandedOff ? "启动握手：已释放单实例锁，交由新启动器接管（旧进程仅作握手看护）" : "启动握手：释放单实例锁失败（新启动器可能被判为重复实例）");
                 ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c timeout /t 2 >nul & start \"\" \"" + curExe + "\" --no-browser");
                 psi.CreateNoWindow = true;
                 psi.UseShellExecute = false;
@@ -3839,8 +4485,34 @@ namespace QYingLocal
                     note = "拉起新启动器失败，已尝试恢复旧版";
                     return false;
                 }
-                Thread.Sleep(400);
-                PostUi(delegate { try { _tray.Visible = false; if (_updForm != null && !_updForm.IsDisposed) _updForm.Close(); } catch (Exception) { } Application.Exit(); });
+                // WIN-05F F5：等新启动器写回执（只有新 exe 起来且服务健康才写），超时/无效回执即自动回滚旧版
+                string ackp = Path.Combine(baseDir, "update", "handshake.ack");
+                DateTime deadline = DateTime.Now.AddSeconds(HandshakeTimeoutSec);
+                bool acked = false;
+                while (DateTime.Now < deadline)
+                {
+                    if (File.Exists(ackp))
+                    {
+                        try
+                        {
+                            string[] al = File.ReadAllLines(ackp, Encoding.UTF8);
+                            if (al.Length > 0 && string.Equals((al[0] ?? "").Trim(), hid, StringComparison.Ordinal)) { acked = true; break; }
+                        }
+                        catch (Exception) { }
+                    }
+                    Thread.Sleep(300);
+                }
+                if (acked)
+                {
+                    LauncherLog.Write("启动握手成功：已收到新启动器回执（id=" + hid.Substring(0, 8) + "…），旧启动器退出");
+                    // WIN-05F-I：握手成功后清掉握手文件，避免下次启动重复写 ack
+                    try { File.Delete(Path.Combine(baseDir, "update", "handshake.txt")); } catch (Exception) { }
+                    try { File.Delete(ackp); } catch (Exception) { }
+                    PostUi(delegate { try { _tray.Visible = false; if (_updForm != null && !_updForm.IsDisposed) _updForm.Close(); } catch (Exception) { } Application.Exit(); });
+                    return true;
+                }
+                LauncherLog.Write("启动握手超时（" + HandshakeTimeoutSec + " 秒内没收到新启动器回执），自动回滚旧启动器");
+                RollbackLauncher(baseDir, curExe, oldExe, latest);
                 return true;
             }
             catch (Exception ex)
@@ -3879,10 +4551,13 @@ namespace QYingLocal
             }
             if (dst == QyDownloadStatus.SizeMismatch || dst == QyDownloadStatus.ShaMismatch)
             {
-                // 完整性不匹配：终止，不安装、不换完整包
+                // WIN-05F-K K2：补丁完整性校验失败 → 立即丢弃不可信补丁（不解压、不安装）；
+                // 与「损坏补丁」统一：若清单带有效全量包（必填 url + sha256，已在清单校验阶段强校验），改走完整包流程，
+                // 由 RunFullFlow 独立下载并独立做 SHA256 校验，失败即停止并保留旧版本。
                 TryDeletePath(zip);
-                FailUpdate("补丁完整性校验失败（" + dlNote + "），已丢弃，未做任何安装。");
-                return QyPatchFlowResult.Aborted;
+                LauncherLog.Write("补丁完整性校验失败（" + dlNote + "），已丢弃补丁，改用完整包更新（完整包将独立校验 SHA256）");
+                note = "补丁完整性校验失败（" + dlNote + "）";
+                return QyPatchFlowResult.FallbackFull;
             }
             if (dst != QyDownloadStatus.Ok)
             {
@@ -3891,6 +4566,17 @@ namespace QYingLocal
                 return QyPatchFlowResult.FallbackFull;
             }
 
+            // WIN-04：解压前先做全条目预检（这一步只读 ZIP，不创建/写入 stage）；预检不通过零写入
+            string pzerr;
+            if (!QyZip.Precheck(zip, stage, out pzerr))
+            {
+                LauncherLog.Write("补丁包预检未通过: " + pzerr);
+                TryDeletePath(zip);
+                note = "补丁包预检未通过（" + pzerr + "）";
+                return QyPatchFlowResult.FallbackFull;
+            }
+            // WIN-05F-K K1：补丁解压前同样落盘阶段（unzip），强杀后可识别为解压中断
+            UpdShow("unzip", 0, "正在解压补丁…");
             try
             {
                 TryDeletePath(stage);
@@ -3901,8 +4587,10 @@ namespace QYingLocal
             {
                 LauncherLog.Write("补丁包解压失败: " + ex.Message);
                 TryDeletePath(stage);
+                bool pCleanFailed = Directory.Exists(stage);
+                if (pCleanFailed) LauncherLog.Write("清理补丁暂存目录失败: " + stage);
                 TryDeletePath(zip);
-                note = "补丁包无法解压";
+                note = "补丁包无法解压" + (pCleanFailed ? "（暂存目录清理失败）" : "");
                 return QyPatchFlowResult.FallbackFull;
             }
 
@@ -4057,6 +4745,17 @@ namespace QYingLocal
                 else FailUpdate("完整包下载失败（" + dlNote + "）：检查网络 / 代理后重试。");
                 return;
             }
+            // WIN-04：完整包同样先全条目预检（只读 ZIP，不写盘）；预检不通过零写入
+            string fzerr;
+            if (!QyZip.Precheck(zfile, zdir, out fzerr))
+            {
+                LauncherLog.Write("完整包预检未通过: " + fzerr);
+                TryDeletePath(zfile);
+                FailUpdate("完整包预检未通过（" + fzerr + "），已放弃，原版本不受影响。");
+                return;
+            }
+            // WIN-05F-K K1：解压前先把阶段落盘（unzip），否则进程被强杀后恢复只能看到 download 100%
+            UpdShow("unzip", 0, "正在解压完整包（" + zsizeTxt + "）…");
             try
             {
                 TryDeletePath(zdir);
@@ -4067,8 +4766,9 @@ namespace QYingLocal
             {
                 LauncherLog.Write("完整包解压失败: " + ex.Message);
                 TryDeletePath(zdir);
+                if (Directory.Exists(zdir)) LauncherLog.Write("清理完整包暂存目录失败: " + zdir);
                 TryDeletePath(zfile);
-                FailUpdate("完整包解压失败，已放弃，原版本不受影响。");
+                FailUpdate("完整包解压失败" + (Directory.Exists(zdir) ? "（暂存目录清理失败）" : "") + "，已放弃，原版本不受影响。");
                 return;
             }
             // 完整包可能是「根目录直接放文件」也可能是「清影-Windows-免安装/…」带一层顶层文件夹
@@ -4172,13 +4872,15 @@ namespace QYingLocal
                     return;
                 }
                 string lockErr;
-                lockToken = AcquireServerUpdateLock(out lockErr);
-                if (string.IsNullOrEmpty(lockToken))
+                bool lockLegacy = false;
+                lockToken = AcquireServerUpdateLock(out lockErr, out lockLegacy);
+                if (string.IsNullOrEmpty(lockToken) && !lockLegacy)
                 {
                     FailUpdate("现在不能更新：" + (lockErr.Length > 0 ? lockErr : "更新锁申请失败") + "。");
                     return;
                 }
-                LauncherLog.Write("已取得更新锁（服务端原子闸门）");
+                if (lockLegacy) LauncherLog.Write("服务端不支持更新锁接口（旧版页面服务），按兼容模式继续更新");
+                else LauncherLog.Write("已取得更新锁（服务端原子闸门）");
                 System.Net.IWebProxy proxy = ReadProxy(baseDir);
                 string mErr;
                 QyManifestInfo manifest = ResolveManifest(cur, proxy, out mErr);

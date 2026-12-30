@@ -1290,7 +1290,7 @@ https://www.bilibili.com/video/BV........"></textarea>
         else if (j.message) msg = '<div class="qmsg">' + esc(j.message) + '</div>';
         var btns = '';
         if (running) btns += '<button class="btn sm ghost" type="button" data-j="cancel" data-jid="' + j.id + '">取消</button>';
-        if (bad || canc || (part && j.kind === 'group')) btns += '<button class="btn sm" type="button" data-j="retry" data-jid="' + j.id + '">' + (part ? '重试失败项' : '重试') + '</button>';
+        if ((bad || canc || (part && j.kind === 'group')) && j.retryable !== false) btns += '<button class="btn sm" type="button" data-j="retry" data-jid="' + j.id + '">' + (part ? '重试失败项' : '重试') + '</button>';
         if ((done || part) && j.path) btns += '<button class="btn sm" type="button" data-j="open" data-jid="' + j.id + '">打开位置</button>';
         var pctTxt = done ? (zipDone ? 'ZIP 已生成' : '完成') : (bad ? '失败' : (canc ? '已取消' : (part ? '部分完成' : pct + '%')));
         return '<div class="qrow' + cls + '">'
