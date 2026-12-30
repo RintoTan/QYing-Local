@@ -110,7 +110,7 @@
 | P2 | vendor `video_list` 语义混用（清晰度变体被当成"视频 1..N"） | `parse.py` + 部分解析器 |
 | P2 | 首页 vendor 主下载不进任务/历史；B 站子任务失败无单条重试；`_job_pub` 不返回 items | — |
 | P2 | 首页旧「合集 / 分 P」面板与多 P 面板重复，且 B 站条目无标题 | 已决定保留，暂不下线 |
-| P2 | 文档版本漂移：`README.md` 徽章 v1.27、`清影-开发文档.md` 顶部 v1.26、Swift 启动器 `appVersion` 写死 `1.26`、`app/使用说明.txt` 有一处 `.venv` 描述错误 | 发版时一并处理 |
+| P2 | 文档版本漂移：`README.md` 徽章 v1.27、`清影-开发文档.md` 顶部 v1.26、Swift 启动器 `appVersion` 写死 `1.26`、`app/使用说明.txt` 第 253 行仍提 `.venv`（实际发布包内是 `runtime/`） | 发版时一并处理 |
 | P3 | B 站行「⋯」菜单会被底部悬浮条遮挡（触屏/鼠标点击被挡） | 既有布局问题 |
 | — | 未验证：完全无 Cookie 的 vendor 回退全流程、真实 403 签名过期、真实 durl 视频、macOS 侧任何改动 | 见 `SPRINT_HISTORY.md` |
 
