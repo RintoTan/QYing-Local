@@ -39,6 +39,40 @@ function openParse(url) {
   chrome.tabs.create({ url: API + '/?url=' + encodeURIComponent(url) });
 }
 
+/* v1.30 INT-04-03：右键菜单明确反馈
+   - 非网页（chrome://、file://、空白页等）不能解析：在页面上弹一个轻提示，并在清影已启动时打开首页显示同一原因
+   - 加入批量列表成功 / 失败都给出提示，不再「点了没反应」
+   - 轻提示只注入当前标签页，不改页面内容；注入失败（浏览器内部页）时静默忽略 */
+function isWebUrl(u) { return /^https?:\/\//i.test(u || ''); }
+
+function toastTab(tabId, text) {
+  if (!tabId) return;
+  try {
+    chrome.scripting.executeScript({
+      target: { tabId: tabId },
+      args: [text],
+      func: function (msg) {
+        try {
+          var id = '__qy_toast';
+          var old = document.getElementById(id);
+          if (old) old.remove();
+          var d = document.createElement('div');
+          d.id = id; d.textContent = msg;
+          d.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:2147483647;max-width:80vw;padding:10px 16px;border-radius:12px;background:rgba(23,24,28,.94);color:#fff;font:600 13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;box-shadow:0 12px 30px rgba(0,0,0,.35);pointer-events:none;opacity:0;transition:opacity .2s;text-align:center';
+          document.documentElement.appendChild(d);
+          requestAnimationFrame(function () { d.style.opacity = '1'; });
+          setTimeout(function () { d.style.opacity = '0'; setTimeout(function () { d.remove(); }, 250); }, 2800);
+        } catch (e) {}
+      },
+    }).catch(function () {});
+  } catch (e) {}
+}
+
+async function openNotice(text) {
+  if (!(await ping())) return;
+  chrome.tabs.create({ url: API + '/?notice=' + encodeURIComponent(text) });
+}
+
 async function postInbox(url, title) {
   if (!url || !/^https?:\/\//i.test(url)) return { ok: false };
   try {
@@ -94,11 +128,15 @@ async function resolveTarget(tab) {
 }
 
 function setupMenu() {
+  /* v1.30 INT-04-03：分两个父菜单，避免「解析」和「加入批量列表」被误看成同一件事；
+     子项只说对象（链接 / 当前页面），平台范围与识别逻辑保持不变。 */
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: 'qy-parse-link', title: '用清影解析此链接', contexts: ['link'] });
-    chrome.contextMenus.create({ id: 'qy-parse-page', title: '用清影解析当前页面（X / 微博自动找视频帖子）', contexts: ['page', 'video', 'image'] });
-    chrome.contextMenus.create({ id: 'qy-batch-link', title: '加入清影批量列表（此链接）', contexts: ['link'] });
-    chrome.contextMenus.create({ id: 'qy-batch-page', title: '加入清影批量列表（当前页 / 视频帖子）', contexts: ['page', 'video', 'image'] });
+    chrome.contextMenus.create({ id: 'qy-m-parse', title: '用清影解析并下载', contexts: ['link', 'page', 'video', 'image'] });
+    chrome.contextMenus.create({ id: 'qy-parse-link', parentId: 'qy-m-parse', title: '解析这个链接', contexts: ['link'] });
+    chrome.contextMenus.create({ id: 'qy-parse-page', parentId: 'qy-m-parse', title: '解析当前页面', contexts: ['page', 'video', 'image'] });
+    chrome.contextMenus.create({ id: 'qy-m-batch', title: '加入清影批量列表', contexts: ['link', 'page', 'video', 'image'] });
+    chrome.contextMenus.create({ id: 'qy-batch-link', parentId: 'qy-m-batch', title: '加入这个链接', contexts: ['link'] });
+    chrome.contextMenus.create({ id: 'qy-batch-page', parentId: 'qy-m-batch', title: '加入当前页面', contexts: ['page', 'video', 'image'] });
   });
 }
 
@@ -117,13 +155,49 @@ chrome.alarms.onAlarm.addListener((a) => {
 chrome.tabs.onActivated.addListener(() => { refreshBadge(); });
 chrome.windows.onFocusChanged.addListener(() => { refreshBadge(); });
 
+function isFeedSite(u) {
+  try {
+    const h = new URL(u).hostname;
+    return /(^|\.)x\.com$/.test(h) || /(^|\.)twitter\.com$/.test(h) || /weibo\.(com|cn)$/.test(h);
+  } catch (e) { return false; }
+}
+
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const id = info.menuItemId;
+  const tabId = tab && tab.id;
+  const title = (tab && tab.title) || '';
   try {
-    if (id === 'qy-parse-link') { openParse(info.linkUrl || (tab && tab.url)); return; }
-    if (id === 'qy-batch-link') { await postInbox(info.linkUrl || (tab && tab.url), (tab && tab.title) || ''); return; }
-    if (id === 'qy-parse-page') { const u = await resolveTarget(tab); openParse(u); return; }
-    if (id === 'qy-batch-page') { const u = await resolveTarget(tab); await postInbox(u, (tab && tab.title) || ''); return; }
+    if (id === 'qy-parse-link' || id === 'qy-parse-page') {
+      let u = id === 'qy-parse-link' ? (info.linkUrl || (tab && tab.url)) : (tab && tab.url);
+      if (id === 'qy-parse-page') {
+        const r = await resolveTarget(tab);
+        if (r && r !== u && isFeedSite(u)) toastTab(tabId, '清影：当前页面没有识别到视频帖子，将解析这个页面链接');
+        u = r || u;
+      }
+      if (!isWebUrl(u)) {
+        toastTab(tabId, '清影：这个页面不支持解析，仅支持 http / https 网页链接');
+        openNotice('这个页面不支持解析，仅支持打开 http / https 网页后使用清影。');
+        return;
+      }
+      openParse(u);
+      return;
+    }
+    if (id === 'qy-batch-link' || id === 'qy-batch-page') {
+      let u = id === 'qy-batch-link' ? (info.linkUrl || (tab && tab.url)) : (tab && tab.url);
+      if (id === 'qy-batch-page') {
+        const r = await resolveTarget(tab);
+        if (r && r !== u && isFeedSite(u)) toastTab(tabId, '清影：当前页面没有识别到视频帖子，将加入这个页面链接');
+        u = r || u;
+      }
+      if (!isWebUrl(u)) {
+        toastTab(tabId, '清影：这个页面不能加入批量列表，仅支持 http / https 网页链接');
+        return;
+      }
+      const r = await postInbox(u, title);
+      if (r && r.ok) toastTab(tabId, '已加入清影批量列表（共 ' + (r.count || 1) + ' 条），打开「批量解析」即可看到');
+      else toastTab(tabId, '加入批量列表失败：' + ((r && r.error) || '清影没有启动，请先打开清影'));
+      return;
+    }
   } catch (e) { /* 忽略 */ }
 });
 

@@ -131,6 +131,7 @@
   .st{white-space:nowrap; font-size:12px; font-weight:600}
   .st.ok{color:var(--green)} .st.bad{color:var(--red)} .st.run{color:var(--accent-ink)}
   .why{color:var(--err-fg); font-size:11.5px; line-height:1.5; word-break:break-all; max-width:420px; margin-top:2px}
+  .why.qhint{color:var(--muted)}
   .cover{width:56px; height:40px; border-radius:9px; object-fit:cover; background:var(--track); display:block; border:1px solid var(--line)}
   .empty{color:var(--muted); font-size:12.5px; padding:18px 8px; text-align:center}
   /* ===== 底栏（固定操作条） ===== */
@@ -342,6 +343,11 @@
   .qrow{display:flex; align-items:center; gap:12px; padding:12px 16px; border-top:1px dashed var(--line)}
   #jobList .qrow:first-child{border-top:0}
   .qrow .qi{width:34px; height:34px; border-radius:10px; flex:none; display:flex; align-items:center; justify-content:center; background:#26282E; color:#fff; font-size:12px; font-weight:700}
+  .qrow .qth{width:56px; height:32px; border-radius:8px; overflow:hidden; flex:none; background:#26282E; display:flex; align-items:center; justify-content:center; position:relative}
+  .qrow .qth img{width:100%; height:100%; object-fit:cover; display:block}
+  .qrow .qth .qic{display:none; color:var(--muted); font-size:12px}
+  .qrow .qth.noimg .qic{display:block}
+  [data-theme="dark"] .qrow .qth{background:#2C2E36}
   .qrow .qm{flex:1; min-width:0}
   .qrow .qt{font-size:12.5px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   .qrow .qsub{color:var(--muted); font-weight:500}
@@ -351,7 +357,7 @@
   .qrow .qbar i{display:block; height:100%; width:0; border-radius:999px; background:linear-gradient(90deg,#FF8A5B,#FF5A2A); transition:width .35s}
   .qrow.done .qbar i{background:var(--green)}
   .qrow.bad .qbar i{background:var(--red)}
-  .qrow .qp{width:42px; text-align:right; font-size:11.5px; font-variant-numeric:tabular-nums; color:var(--muted); flex:none}
+  .qrow .qp{min-width:42px; text-align:right; font-size:11.5px; font-variant-numeric:tabular-nums; color:var(--muted); flex:none; white-space:nowrap}
   .qrow.done .qp{color:var(--green); font-weight:700}
   .qrow.bad .qp{color:var(--red); font-weight:700}
   .qrow .qact{flex:none; display:flex; gap:6px}
@@ -378,6 +384,19 @@
     .row .ops .qsel select{width:100%; max-width:none}
     .pop{right:-8px; width:calc(100vw - 48px); max-width:320px}
   }
+  .warnline{margin-top:6px;padding:6px 9px;border:1px dashed #D9A441;border-radius:9px;background:var(--soft);font-size:12px;line-height:1.6;color:inherit}
+  .cwrap{margin-top:7px;display:flex;flex-direction:column;gap:4px}
+  .citem{display:flex;align-items:center;gap:7px;font-size:12px;line-height:1.5;min-width:0}
+  .ctag{flex:0 0 auto;padding:1px 6px;border-radius:6px;font-size:11px;background:var(--soft);border:1px solid var(--line-2)}
+  .ctag.video{color:#C2410C}.ctag.image{color:#1D4ED8}.ctag.audio{color:#047857}
+  .cttl{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cnote{flex:0 0 auto;color:#8A8F98;font-size:11px}
+  .citem select{max-width:170px;height:24px;font-size:12px;padding:0 4px;border-radius:7px;border:1px solid var(--line-2);background:var(--card);color:inherit}
+  .cpick{flex:0 0 auto; margin:0 2px 0 0; accent-color:#FF5A2A; width:14px; height:14px}
+  .qrow.child .qt{padding-left:14px}
+  .qrow .tag.part{background:rgba(217,164,65,.18); color:#8A5A00}
+  .qrow.partial .qp{color:#A66A00; font-weight:700}
+  .isub{color:#8A8F98;font-size:11px}
 </style>
 </head>
 <body>
@@ -573,55 +592,159 @@ https://www.bilibili.com/video/BV........"></textarea>
   function allUrls(text){ var out = [], seen = {}, m; ALL_URL_RE.lastIndex = 0; text = String(text || ''); while ((m = ALL_URL_RE.exec(text))) { var u = m[0].replace(/[.,;:!?)）】]+$/, ''); if (!seen[u]) { seen[u] = 1; out.push(u); } } return out; }
   function shortUrl(u){ try { return String(u || '').replace(/^https?:\/\//, '').replace(/^www\./, '').slice(0, 34); } catch (e) { return ''; } }
 
-  var ITEMS = [];   // {url, status, err, res, q, media, imgSel, queued}
+  var ITEMS = [];   // {url, status, err, res, sel:{项索引:{v,media}}, media, imgSel, queued}
+  var HINT_QUEUED = '<div class="why qhint">任务已加入队列。如需更改下载方式，请重新解析。</div>';
   var PARSING = false;
 
-  function isImgItem(it){ return it.res && it.res.kind === 'images'; }
-  function qualLabels(it){
-    var r = it.res || {};
-    if (r.yt && r.yt.formats && r.yt.formats.length) return r.yt.formats.map(function(f, i){ return { label: f.label + (f.codec ? ' · ' + f.codec : ''), i: i }; });
-    if (r.videos && r.videos.length) return r.videos.map(function(v, i){ return { label: v.label || v.quality || ('第 ' + (i + 1) + ' 个'), i: i }; });
-    return [];
+  /* ---- INT-03-02：统一内容模型消费：items[] 独立内容 × variants[] 资源档位 ---- */
+  function rowItems(it){ var r = it.res || {}; return (r.items && r.items.length) ? r.items : []; }
+  function videoItemsOf(it){ return rowItems(it).filter(function(x){ return x && x.type === 'video'; }); }
+  function imageItemsOf(it){ return rowItems(it).filter(function(x){ return x && x.type === 'image'; }); }
+  function audioItemsOf(it){ return rowItems(it).filter(function(x){ return x && x.type === 'audio'; }); }
+  function isImageRow(it){ var a = rowItems(it); return a.length > 0 && a.every(function(x){ return x.type === 'image'; }); }
+  function isAudioOnlyRow(it){ var a = rowItems(it); return a.length > 0 && a.every(function(x){ return x.type === 'audio'; }); }
+  function hasBiliParts(it){ var r = it.res || {}; return !!(r.parts && r.parts_kind === 'bili'); }
+  function itemSel(it, idx){ if (!it.sel) it.sel = {}; var s = it.sel[idx]; if (!s) { s = {v: 0, media: 'video'}; it.sel[idx] = s; } return s; }
+  function isRowSupported(it){
+    // INT-03-03：所有已识别内容都支持创建任务；具体可执行性由 buildGroup 校验选中项与档位
+    return rowItems(it).length > 0;
   }
-  // 当前行所选档位的大小；仅音频按音频流处理，不沿用视频档位大小；拿不到统一「大小未知」
-  function qSizeText(it){
+  function unsupportedReason(it){
+    if (hasBiliParts(it)) return 'B站分P集合（' + videoItemsOf(it).length + ' 个分P）：已识别为独立内容，批量多P提交在 INT-03-03 统一处理；当前请到主页用分P面板下载';
+    var vs = videoItemsOf(it);
+    if (vs.length > 1) return '检测到 ' + vs.length + ' 个独立视频内容：已分别列出内容与档位，批量多内容提交在 INT-03-03 开放；当前请逐条到主页下载';
+    return '当前内容暂不支持批量提交';
+  }
+  function initRowState(it){
+    it.sel = {}; it.queued = false; it.buildErr = '';
+    var items = rowItems(it);
+    items.forEach(function(item, idx){
+      var s = {v: 0, media: 'video', pick: true};
+      if (item.type === 'video' && item.variants && item.variants.length) {
+        // 多档位必须由用户明确选择（不擅自选择最高画质）；单档位只有一个选项自动选中
+        s.v = item.variants.length === 1 ? 0 : -1;
+      }
+      it.sel[idx] = s;
+    });
+    if (isImageRow(it)) { it.media = 'files'; it.imgSel = []; }
+    else if (isAudioOnlyRow(it)) it.media = 'audio';
+    else it.media = 'video';
+  }
+  function videoCount(it){ return videoItemsOf(it).length; }
+  function rowPickList(it){
+    var items = rowItems(it);
+    var out = [];
+    items.forEach(function(item, idx){
+      var s = itemSel(it, idx);
+      if (items.length > 1 && s.pick === false) return;
+      out.push({item: item, idx: idx, sel: s});
+    });
+    return out;
+  }
+  function primaryVideo(it){
+    var vs = videoItemsOf(it);
+    if (vs.length !== 1) return null;
+    var all = rowItems(it);
+    return { item: vs[0], idx: all.indexOf(vs[0]) };
+  }
+  function imageLegacyList(it){
     var r = it.res || {};
-    var isAudio = it.media === 'audio';
-    if (r.yt && r.yt.formats && r.yt.formats.length) {
-      var f = r.yt.formats[it.q] || r.yt.formats[0];
-      if (!f) return '大小未知';
-      if (isAudio) return f.asize > 0 ? fmtSize(f.asize) : '大小未知';
-      if (f.size_text) return f.size_text;
-      return f.size > 0 ? fmtSize(f.size) : '大小未知';
-    }
-    if (isAudio) return '大小未知';
-    var vids = r.videos || [];
-    var v = vids[it.q] || vids[0];
+    if (r.images && r.images.length) return r.images;
+    return imageItemsOf(it).map(function(x){
+      var m = x.metadata || {};
+      return {src: m.src || x.thumbnail, raw: x.url, live: m.live || '', download: (((x.variants || [])[0] || {}).download || '')};
+    });
+  }
+  function variantLabel(v, i){ return ((v && v.label) ? v.label : ('档位 ' + (i + 1))) + (v && v.codec ? ' · ' + v.codec : ''); }
+  function variantSizeText(v){
     if (!v) return '大小未知';
     if (v.size_text) return v.size_text;
-    return v.size > 0 ? fmtSize(v.size) : '大小未知';
+    if (v.size > 0) return fmtSize(v.size);
+    return '大小未知';
   }
   function mediaOptions(it){
-    var r = it.res || {};
-    if (isImgItem(it)) return ['files', 'zip'];
-    var opts = ['video'];
-    if (r.yt || r.music) opts.push('audio');
-    return opts;
+    if (isImageRow(it)) return ['files', 'zip'];
+    if (isAudioOnlyRow(it)) return ['audio'];
+    // 视频（yt / vendor）都支持「仅音频」：yt 用 yt-dlp 音频；vendor 走本机 ffmpeg 抽音轨（kind=audio 任务）
+    return ['video', 'audio'];
   }
   function segLabel(v){ return v === 'files' ? '逐张' : (v === 'zip' ? 'ZIP' : (v === 'audio' ? '仅音频' : '视频')); }
   function subLabel(it){
-    if (isImgItem(it)) return '图集 · ' + ((it.res.images || []).length) + ' 张';
     var r = it.res || {};
-    var s = r.platform || '视频';
+    var items = rowItems(it);
+    if (isImageRow(it)) return '图集 · ' + items.length + ' 张';
+    var counts = {video: 0, image: 0, audio: 0};
+    items.forEach(function(x){ counts[x.type] = (counts[x.type] || 0) + 1; });
+    var bits = [];
+    if (counts.video) bits.push(counts.video + ' 个视频');
+    if (counts.image) bits.push(counts.image + ' 张图');
+    if (counts.audio) bits.push(counts.audio + ' 个音频');
+    var s;
+    if (items.length === 1 && items[0].type === 'video') {
+      var p = items[0]; var n = (p.variants || []).length;
+      s = (r.platform || '视频') + (n ? (' · ' + n + ' 档可选') : '');
+      if (p.metadata && p.metadata.duration) s += ' · ' + fmtDur(p.metadata.duration);
+    } else if (items.length === 1 && items[0].type === 'audio') {
+      s = (r.platform || '音频') + ' · 音频';
+    } else if (items.length > 1) {
+      s = (r.kind === 'mixed' ? '混合 · ' : '') + bits.join(' · ');
+    } else {
+      s = r.platform || '内容';
+    }
     if (r.elapsed) s += ' · ' + r.elapsed + 's';
-    if (r.yt && r.yt.duration) s += ' · ' + fmtDur(r.yt.duration);
     return s;
   }
   function durBadge(it){
     var r = it.res || {};
-    if (isImgItem(it)) return ((r.images || []).length || 0) + ' 张';
-    var d = (r.yt && r.yt.duration) || r.duration || 0;
-    return d ? fmtDur(d) : '';
+    if (isImageRow(it)) return imageItemsOf(it).length + ' 张';
+    var vs = videoItemsOf(it);
+    if (vs.length === 1) {
+      var d = (vs[0].metadata && vs[0].metadata.duration) || 0;
+      return d ? fmtDur(d) : '';
+    }
+    return '';
+  }
+  function warningsHTML(r){
+    var ws = (r.warnings || []).filter(function(w){ return w && w.message; });
+    if (!ws.length) return '';
+    return '<div class="warnline">' + ws.map(function(w){ return esc(w.message); }).join('<br>') + '</div>';
+  }
+  function variantOptions(variants, sel){
+    var html = '';
+    if (variants.length > 1 || sel.v < 0) {
+      html += '<option value="-1"' + (sel.v < 0 ? ' selected' : '') + '>请选择画质</option>';
+    }
+    html += variants.map(function(v, k){ return '<option value="' + k + '"' + (k === sel.v ? ' selected' : '') + '>' + esc(variantLabel(v, k)) + '</option>'; }).join('');
+    return html;
+  }
+  function itemsListHTML(it, i){
+    var items = rowItems(it);
+    if (items.length <= 1) return '';
+    if (isImageRow(it)) return '';
+    var multi = items.length > 1;
+    return '<div class="cwrap">' + items.map(function(item, idx){
+      var s = itemSel(it, idx);
+      var tag = item.type === 'video' ? '视频' : (item.type === 'image' ? '图片' : '音频');
+      var meta = '';
+      if (item.type === 'video') {
+        var vs = item.variants || [];
+        if (vs.length) {
+          meta = '<select data-act="iv" data-i="' + i + '" data-ii="' + idx + '" title="该内容的资源档位">'
+            + variantOptions(vs, s) + '</select>'
+            + ((item.metadata && item.metadata.variants_deferred) ? ' <span class="cnote">其余档位待获取</span>' : '');
+        } else {
+          meta = '<span class="cnote">' + ((item.metadata && item.metadata.variants_deferred) ? '画质待读取（点「读取所选画质」）' : '无可用档位') + '</span>';
+        }
+      } else if (item.type === 'image') {
+        meta = '<span class="cnote">' + ((item.metadata && item.metadata.has_live) ? '实况原图' : ((item.metadata && item.metadata.gif) ? 'GIF' : '图片')) + '</span>';
+      } else {
+        meta = '<span class="cnote">原始音频</span>';
+      }
+      var dur = (item.metadata && item.metadata.duration) ? (' · ' + fmtDur(item.metadata.duration)) : '';
+      var chk = multi ? '<input type="checkbox" class="cpick" data-act="pick" data-i="' + i + '" data-ii="' + idx + '"' + (s.pick !== false ? ' checked' : '') + ' title="勾选后为该内容创建独立子任务">' : '';
+      return '<div class="citem">' + chk + '<span class="ctag ' + item.type + '">' + tag + '</span>'
+        + '<span class="cttl" title="' + esc(item.title || '') + '">' + (idx + 1) + '. ' + esc(item.title || '') + dur + '</span>' + meta + '</div>';
+    }).join('') + '</div>';
   }
 
   function render(){
@@ -656,30 +779,87 @@ https://www.bilibili.com/video/BV........"></textarea>
         + '<div class="why">' + esc(it.err || '解析失败') + '</div></div>'
         + '<div class="ops"><button class="btn sm" type="button" data-act="retry" data-i="' + i + '">重试</button></div></div>';
     }
-    // ok
-    var qsel = '', imgs = '', size = '';
-    if (isImgItem(it)) {
-      var all = (r.images || []).length, sel = (it.imgSel && it.imgSel.length) ? it.imgSel.length : all;
-      imgs = '<button class="btn sm" type="button" data-act="imgs" data-i="' + i + '">选图 ' + sel + '/' + all + '</button>';
-    } else if (it.media !== 'audio') {
-      var qs = qualLabels(it);
-      if (qs.length) {
-        qsel = '<span class="qsel"><select data-act="q" data-i="' + i + '" title="清晰度">' + qs.map(function(q){ return '<option value="' + q.i + '"' + (q.i === it.q ? ' selected' : '') + '>' + esc(q.label) + '</option>'; }).join('') + '</select></span>';
-      }
-      size = '<span>' + esc(qSizeText(it)) + '</span>';
-    } else {
-      size = '<span>' + esc(qSizeText(it)) + '</span>';
+    // ok：按统一内容模型渲染（单内容 vs 多内容集合）
+    if (!isRowSupported(it)) {
+      return '<div class="row multi" data-i="' + i + '">' + cov
+        + '<div class="main"><div class="ttl" title="' + esc(title) + '">' + esc(title) + '</div>'
+        + '<div class="meta"><span class="tag dot">已解析</span><span>' + esc(subLabel(it)) + '</span></div>'
+        + warningsHTML(r) + itemsListHTML(it, i)
+        + '<div class="why">' + esc(unsupportedReason(it)) + '</div></div>'
+        + '<div class="ops"><button class="dl" type="button" disabled>暂不支持</button></div></div>';
     }
-    var seg = '<div class="seg">' + mediaOptions(it).map(function(o){
-      return '<button type="button" data-act="media" data-i="' + i + '" data-v="' + o + '"' + (it.media === o ? ' class="on"' : '') + '>' + esc(segLabel(o)) + '</button>';
-    }).join('') + '</div>';
     var queued = !!it.queued;
-    return '<div class="row' + (queued ? ' queued' : '') + '" data-i="' + i + '">' + cov
+    if (isImageRow(it)) {
+      var allImg = imageItemsOf(it).length || ((r.images || []).length);
+      var selImg = (it.imgSel && it.imgSel.length) ? it.imgSel.length : allImg;
+      var imgsBtn = '<button class="btn sm" type="button" data-act="imgs" data-i="' + i + '">选图 ' + selImg + '/' + allImg + '</button>';
+      var segI = '<div class="seg">' + mediaOptions(it).map(function(o){
+        return '<button type="button" data-act="media" data-i="' + i + '" data-v="' + o + '"' + (it.media === o ? ' class="on"' : '') + '>' + esc(segLabel(o)) + '</button>';
+      }).join('') + '</div>';
+      return '<div class="row' + (queued ? ' queued' : '') + '" data-i="' + i + '">' + cov
+        + '<div class="main"><div class="ttl" title="' + esc(title) + '">' + esc(title) + '</div>'
+        + '<div class="meta"><span class="tag dot">已解析</span><span>' + esc(subLabel(it)) + '</span></div>'
+        + warningsHTML(r) + (queued ? HINT_QUEUED : '') + '</div><div class="ops">' + imgsBtn + segI
+        + '<button class="dl' + (queued ? ' queued' : '') + '" type="button" data-act="dl" data-i="' + i + '"' + (queued ? ' disabled title="任务已加入队列。如需更改下载方式，请重新解析。"' : '') + '>' + (queued ? '已入队' : '下载') + '</button>'
+        + '</div></div>';
+    }
+    if (itemsOfVideoAudioSingle(it)) {
+      // 单个视频（可带附属音频/图集）或单个音频
+      var p = primaryVideo(it);
+      var s = p ? itemSel(it, p.idx) : null;
+      var qsel = '', size = '';
+      if (isAudioOnlyRow(it)) {
+        var au0 = audioItemsOf(it)[0];
+        var av0 = au0 && au0.variants && au0.variants[0];
+        size = '<span>' + esc(av0 ? variantSizeText(av0) : '大小未知') + '</span>';
+      } else if (p) {
+        var vs = p.item.variants || [];
+        if (it.media !== 'audio' && vs.length) {
+          qsel = '<span class="qsel"><select data-act="q" data-i="' + i + '" title="资源档位">' + variantOptions(vs, s) + '</select></span>';
+          size = '<span>' + esc(s.v >= 0 ? variantSizeText(vs[s.v]) : '请选择画质') + '</span>';
+        } else {
+          var au = audioItemsOf(it)[0];
+          var av = au && au.variants && au.variants[0];
+          if (r.yt && s && s.v >= 0 && vs[s.v]) size = '<span>' + esc((vs[s.v].size > 0) ? fmtSize(vs[s.v].size) : '大小未知') + '</span>';
+          else size = '<span>' + esc(av ? variantSizeText(av) : '大小未知') + '</span>';
+        }
+      }
+      var seg = '<div class="seg">' + mediaOptions(it).map(function(o){
+        return '<button type="button" data-act="media" data-i="' + i + '" data-v="' + o + '"' + (it.media === o ? ' class="on"' : '') + '>' + esc(segLabel(o)) + '</button>';
+      }).join('') + '</div>';
+      return '<div class="row' + (queued ? ' queued' : '') + '" data-i="' + i + '">' + cov
+        + '<div class="main"><div class="ttl" title="' + esc(title) + '">' + esc(title) + '</div>'
+        + '<div class="meta"><span class="tag dot">已解析</span><span>' + esc(subLabel(it)) + '</span>' + size + '</div>'
+        + warningsHTML(r) + itemsListHTML(it, i)
+        + '</div><div class="ops">' + qsel + seg
+        + '<button class="dl' + (queued ? ' queued' : '') + '" type="button" data-act="dl" data-i="' + i + '"' + (queued ? ' disabled' : '') + '>' + (queued ? '已入队' : '下载') + '</button>'
+        + '</div></div>';
+    }
+    // 多内容集合（播放列表 / B站多P / 多视频 / 混合内容）：逐项勾选 + 各自档位
+    var vcnt = videoCount(it);
+    var segM = '';
+    if (vcnt === 1) {
+      segM = '<div class="seg">' + mediaOptions(it).map(function(o){
+        return '<button type="button" data-act="media" data-i="' + i + '" data-v="' + o + '"' + (it.media === o ? ' class="on"' : '') + '>' + esc(segLabel(o)) + '</button>';
+      }).join('') + '</div>';
+    }
+    var biliBtn = hasBiliParts(it) ? '<button class="btn sm" type="button" data-act="biliopts" data-i="' + i + '">读取所选画质</button>' : '';
+    return '<div class="row' + (queued ? ' queued' : '') + ' multi" data-i="' + i + '">' + cov
       + '<div class="main"><div class="ttl" title="' + esc(title) + '">' + esc(title) + '</div>'
-      + '<div class="meta"><span class="tag dot">已解析</span><span>' + esc(subLabel(it)) + '</span>' + size + '</div></div>'
-      + '<div class="ops">' + qsel + imgs + seg
-      + '<button class="dl' + (queued ? ' queued' : '') + '" type="button" data-act="dl" data-i="' + i + '"' + (queued ? ' disabled' : '') + '>' + (queued ? '已入队' : '下载') + '</button>'
+      + '<div class="meta"><span class="tag dot">已解析</span><span>' + esc(subLabel(it)) + '</span></div>'
+      + warningsHTML(r) + (queued ? HINT_QUEUED : '') + itemsListHTML(it, i)
+      + '<div class="why">每个勾选内容会创建独立子任务（一个内容一个子任务）；失败/取消可单独重试，单个失败不影响其它内容。</div>'
+      + '</div><div class="ops">' + biliBtn + segM
+      + '<button class="dl' + (queued ? ' queued' : '') + '" type="button" data-act="dl" data-i="' + i + '"' + (queued ? ' disabled' : '') + '>' + (queued ? '已入队' : '下载所选') + '</button>'
       + '</div></div>';
+  }
+  function itemsOfVideoAudioSingle(it){
+    var items = rowItems(it);
+    if (!items.length) return false;
+    if (isImageRow(it)) return false;
+    if (isAudioOnlyRow(it)) return audioItemsOf(it).length === 1;
+    // 只有「仅 1 个独立内容」才走单内容行；视频+音频/图片等混合内容走集合行（逐项勾选，不擅自把附属音频当第二个任务）
+    return items.length === 1 && items[0].type === 'video' && !hasBiliParts(it);
   }
 
   function syncCnt(){
@@ -697,7 +877,7 @@ https://www.bilibili.com/video/BV........"></textarea>
 
   function addUrls(urls){
     var added = 0;
-    urls.forEach(function(u){ if (!ITEMS.some(function(x){ return x.url === u; })) { ITEMS.push({ url: u, status: 'wait', err: '', res: null, q: 0, media: 'video', imgSel: [], queued: false }); added++; } });
+    urls.forEach(function(u){ if (!ITEMS.some(function(x){ return x.url === u; })) { ITEMS.push({ url: u, status: 'wait', err: '', res: null, sel: {}, media: 'video', imgSel: [], queued: false }); added++; } });
     return added;
   }
   async function parseItem(it){
@@ -705,7 +885,7 @@ https://www.bilibili.com/video/BV........"></textarea>
     try {
       var r = await fetch('/api/parse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: it.url }) });
       var d = await r.json();
-      if (d && d.ok) { it.res = d; it.status = 'ok'; it.q = 0; it.media = d.kind === 'images' ? 'files' : 'video'; it.queued = false; }
+      if (d && d.ok) { it.res = d; it.status = 'ok'; initRowState(it); }
       else { it.status = 'err'; it.err = (d && d.error) || '解析失败'; }
     } catch (e) { it.status = 'err'; it.err = '连不上本机服务'; }
     render();
@@ -734,75 +914,271 @@ https://www.bilibili.com/video/BV........"></textarea>
   // 行内交互
   $('#rows').addEventListener('change', function(e){
     var t = e.target;
-    if (t.dataset.act === 'q') { var it = ITEMS[+t.dataset.i]; if (it) { it.q = +t.value || 0; render(); } }
+    if (t.dataset.act === 'pick') {
+      var itp = ITEMS[+t.dataset.i];
+      if (itp) itemSel(itp, +t.dataset.ii).pick = !!t.checked;
+      return;
+    }
+    if (t.dataset.act === 'q') {
+      var it = ITEMS[+t.dataset.i]; var p = it && primaryVideo(it);
+      if (it && p) { var vv = parseInt(t.value, 10); itemSel(it, p.idx).v = (isNaN(vv) || vv < 0) ? -1 : vv; render(); }
+    } else if (t.dataset.act === 'iv') {
+      var it2 = ITEMS[+t.dataset.i];
+      if (it2) { var vv2 = parseInt(t.value, 10); itemSel(it2, +t.dataset.ii).v = (isNaN(vv2) || vv2 < 0) ? -1 : vv2; render(); }
+    }
   });
-  $('#rows').addEventListener('click', function(e){
+  $('#rows').addEventListener('click', async function(e){
     var b = e.target.closest('button'); if (!b) return;
     var i = +b.dataset.i, it = ITEMS[i]; if (!it) return;
     var act = b.dataset.act;
     if (act === 'retry') { it.status = 'wait'; it.err = ''; render(); parseAll(); return; }
     if (act === 'imgs') { openImgPicker(it); return; }
-    if (act === 'media') { it.media = b.dataset.v; render(); return; }
-    if (act === 'dl') { downloadRows([it], b); return; }
+    if (act === 'media') {
+      if (it.queued) { toast('任务已加入队列。如需更改下载方式，请重新解析。'); return; }
+      it.media = b.dataset.v; render(); return;
+    }
+    if (act === 'biliopts') {
+      b.disabled = true; toast('正在读取所选分P的真实画质…');
+      var br = await biliFetchOptions(it);
+      b.disabled = false;
+      toast(br.ok ? '已读取分P画质，请逐项选择' : (br.error || '读取失败'));
+      return;
+    }
+    if (act === 'dl') {
+      if (hasBiliParts(it)) {
+        var need = rowItems(it).some(function(x, idx){
+          return x.type === 'video' && (x.metadata || {}).exec && x.metadata.exec.kind === 'bili-part'
+            && (x.variants || []).length === 0 && itemSel(it, idx).pick !== false;
+        });
+        if (need) {
+          b.disabled = true; toast('正在读取所选分P的真实画质…');
+          var br2 = await biliFetchOptions(it);
+          b.disabled = false;
+          if (!br2.ok) { toast(br2.error || '分P画质获取失败'); return; }
+        }
+      }
+      downloadRows([it], b);
+      return;
+    }
   });
 
-  // 下载：把一行或多行提交到本机任务队列
+  // 下载：把一行或多行提交到本机任务队列（本阶段仅单视频/单音频/图集组沿用现有任务类型；多内容提交留给 INT-03-03）
   async function submitJob(payload){
     var r = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     return r.json();
   }
-  function buildJobs(rows){
-    var jobs = [], skipped = 0;
-    rows.forEach(function(it){
-      var r = it.res, title = r.title || 'media';
-      if (isImgItem(it)) {
-        var images = r.images || [];
-        var picked = (it.imgSel && it.imgSel.length) ? it.imgSel.map(function(i){ return images[i]; }).filter(Boolean) : images;
-        if (!picked.length) { skipped++; return; }
-        jobs.push({ it: it, job: { kind: 'images', title: title, platform: r.platform || '', mode: it.media === 'zip' ? 'zip' : 'files', urls: picked.map(function(x){ return x.src; }) } });
-        return;
-      }
-      if (r.yt && r.yt.sid) {
-        var body = { sid: r.yt.sid, index: it.q || 0 };
-        if (it.media === 'audio') { body.mode = 'audio'; body.codec = 'mp3'; }
-        jobs.push({ it: it, job: { kind: 'yt', title: title, platform: r.platform || 'YouTube', quality: (qualLabels(it)[it.q] || {}).label || '', body: body } });
-        return;
-      }
-      var vids = r.videos || [];
-      var v = vids[it.q] || vids[0];
-      if (it.media === 'audio' && r.music) { jobs.push({ it: it, job: { kind: 'vendor', title: title, platform: r.platform || '', quality: '音频', url: r.music, filename: title + '-音频' } }); return; }
-      if (!v || !v.url) { skipped++; return; }
-      jobs.push({ it: it, job: { kind: 'vendor', title: title, platform: r.platform || '', quality: v.label || v.quality || '', url: v.url, filename: title + '-' + (v.quality || v.label || 'video') } });
-    });
-    return { jobs: jobs, skipped: skipped };
+  async function apiPost(path, body){
+    var r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    return r.json();
   }
+  var BILI_QN_KEY = {120: '4k', 112: '1080p+', 80: '1080p', 64: '720p', 32: '480p', 16: '360p'};
+  var BILI_CODEC_KEY = {7: 'avc', 12: 'hevc', 13: 'av1'};
+  async function biliFetchOptions(it){
+    var r = it.res || {};
+    var bvid = r.bvid || '';
+    if (!bvid) return {ok: false, error: '缺少 bvid，请重新解析'};
+    var targets = [];
+    rowItems(it).forEach(function(item, idx){
+      var ex = (item.metadata || {}).exec || {};
+      if (item.type === 'video' && ex.kind === 'bili-part' && itemSel(it, idx).pick !== false) targets.push({item: item, idx: idx});
+    });
+    if (!targets.length) return {ok: false, error: '没有勾选分P'};
+    var pages = targets.map(function(x){ return {i: (x.item.metadata || {}).page, cid: (x.item.metadata || {}).cid || 0}; });
+    var r2;
+    try { r2 = await apiPost('/api/bili/options', {bvid: bvid, pages: pages}); }
+    catch (e) { return {ok: false, error: '连不上本机服务'}; }
+    if (!r2 || !r2.ok) return {ok: false, error: (r2 && r2.error) || '获取分P画质失败'};
+    var byPage = {};
+    (r2.pages || []).forEach(function(p){ byPage[p.i] = p; });
+    var fail = [];
+    targets.forEach(function(x){
+      var pg = (x.item.metadata || {}).page;
+      var op = byPage[pg];
+      if (!op || !op.ok) { fail.push(x.item.title + '：' + ((op && op.error) || '无法获取画质')); return; }
+      var vs = [];
+      (op.qualities || []).forEach(function(q){
+        var qkey = BILI_QN_KEY[q.qn];
+        if (!qkey) return;
+        (q.codecs || []).forEach(function(cc, ci){
+          var ckey = BILI_CODEC_KEY[cc];
+          if (!ckey) return;
+          var audioMode = ((op.audio && op.audio.modes) || []).indexOf('m4a') >= 0 ? 'm4a' : 'mp3';
+          vs.push({id: 'b' + q.qn + '_' + cc, label: q.label + (q.codec_labels && q.codec_labels[ci] ? ' · ' + q.codec_labels[ci] : ''),
+                   quality_key: qkey, codec_key: ckey, audio: audioMode, bili: true});
+        });
+      });
+      x.item.variants = vs;
+      x.item.metadata.variants_deferred = false;
+      x.item.metadata.variants_source = 'bili_options';
+      itemSel(it, x.idx).v = -1;   // 仍需用户明确选择
+    });
+    if (fail.length) {
+      r.warnings = (r.warnings || []).filter(function(w){ return w.code !== 'bili_options_failed'; });
+      r.warnings.push({code: 'bili_options_failed', message: '部分分P画质获取失败：' + fail.join('；')});
+    }
+    render();
+    return {ok: fail.length === 0, error: fail.join('；')};
+  }
+
+  function buildGroup(it){
+    var r = it.res || {}, title = r.title || 'media', platform = r.platform || '';
+    var items = rowItems(it);
+    if (!items.length) return {error: '没有内容'};
+    if (isImageRow(it)) {
+      var images = imageLegacyList(it);
+      var pickedIdx = (it.imgSel && it.imgSel.length) ? it.imgSel.slice() : images.map(function(_, i){ return i; });
+      var childrenImg = [];
+      pickedIdx.forEach(function(k, n){
+        var im = images[k]; if (!im) return;
+        var raw = im.raw || im.src || '';
+        if (!raw) return;
+        childrenImg.push({kind: 'image', title: title + ' · 图' + (k + 1), platform: platform, url: raw, item_id: 'image-' + k, thumb: im.src || raw});
+      });
+      if (!childrenImg.length) return {error: '请至少选择一张图片'};
+      return {title: title, platform: platform, group_type: 'images', group_mode: (it.media === 'zip' ? 'zip' : 'files'), children: childrenImg};
+    }
+    var picked = rowPickList(it);
+    if (!picked.length) return {error: '请至少勾选一个内容'};
+    var vcnt = videoCount(it);
+    var children = [], errs = [];
+    picked.forEach(function(pk){
+      var item = pk.item, s = pk.sel;
+      if (item.type === 'image') {
+        var raw = item.url || (item.metadata || {}).raw || (item.metadata || {}).src || '';
+        if (!raw) { errs.push((item.title || '图片') + '：缺少图片地址'); return; }
+        children.push({kind: 'image', title: title + ' · ' + (item.title || ('图' + (item.index + 1))), platform: platform, url: raw, item_id: item.id, thumb: item.thumbnail || raw});
+        return;
+      }
+      if (item.type === 'audio') {
+        var av = (item.variants || [])[0] || {};
+        var aurl = av.download || av.url || r.music || '';
+        if (!aurl) { errs.push('音频：缺少下载地址'); return; }
+        children.push({kind: 'vendor', title: title + ' 音频', platform: platform, quality: '音频',
+                       selected_variant: variantLabel(av, 0) || '原始音频', url: aurl, filename: title + '-音频',
+                       media_kind: 'audio', item_id: item.id, source_url: it.url,
+                       thumb: item.thumbnail || r.cover || '',
+                       refresh: {type: 'vendor', source_url: it.url, item_kind: 'audio', item_index: 0}});
+        return;
+      }
+      // video
+      var vs = item.variants || [];
+      var ex = (item.metadata || {}).exec || {};
+      var media = (vcnt === 1 && it.media === 'audio') ? 'audio' : 'video';
+      if (ex.kind === 'bili-part') {
+        if (!vs.length) { errs.push((item.title || '分P') + '：请先点「读取所选画质」'); return; }
+        if (s.v < 0) { errs.push((item.title || '分P') + '：请选择画质'); return; }
+        var bv = vs[s.v] || {};
+        children.push({kind: 'bili', title: title + ' P' + ((item.metadata || {}).page || (item.index + 1)), platform: '哔哩哔哩',
+                       bvid: r.bvid || '', pages: [{i: (item.metadata || {}).page, cid: (item.metadata || {}).cid || 0,
+                                                    title: item.title || '', duration: (item.metadata || {}).duration || 0}],
+                       quality: bv.quality_key || 'auto', codec: bv.codec_key || 'any', audio: bv.audio || 'm4a',
+                       audio_only: false, item_id: item.id, source_url: item.url || '',
+                       selected_variant: variantLabel(bv, s.v), title_display: item.title || '',
+                       thumb: item.thumbnail || r.cover || ''});
+        return;
+      }
+      if (!vs.length) { errs.push((item.title || '视频') + '：缺少可下载档位'); return; }
+      if (s.v < 0) { errs.push((item.title || '视频') + '：请选择画质'); return; }
+      var v = vs[s.v] || vs[0];
+      if (ex.kind === 'yt') {
+        if (!r.yt || !r.yt.sid) { errs.push('清晰度会话缺失，请重新解析链接'); return; }
+        var body = {sid: r.yt.sid, item: ex.item || 0, index: s.v};
+        if (media === 'audio') { body.mode = 'audio'; body.codec = 'mp3'; }
+        children.push({kind: 'yt', title: item.title || title, platform: platform,
+                       quality: media === 'audio' ? '音频 MP3' : variantLabel(v, s.v),
+                       selected_variant: media === 'audio' ? '音频 MP3' : variantLabel(v, s.v),
+                       body: body, item_id: item.id, source_url: it.url,
+                       thumb: item.thumbnail || r.cover || '',
+                       item_index: ex.item || 0, variant_index: s.v});
+        return;
+      }
+      if (!v.url) { errs.push((item.title || '视频') + '：缺少下载地址'); return; }
+      var isList = !!(item.metadata && item.metadata.is_video_list);
+      var refresh = {type: 'vendor', source_url: it.url, item_kind: 'video',
+                     item_index: isList ? item.index : 0, variant_index: s.v};
+      if (media === 'audio') {
+        children.push({kind: 'audio', title: item.title || title, platform: platform, quality: '音频 MP3',
+                       selected_variant: '音频 MP3', url: v.url, codec: 'mp3', item_id: item.id,
+                       source_url: it.url, refresh: refresh, thumb: item.thumbnail || r.cover || ''});
+      } else {
+        children.push({kind: 'vendor', title: item.title || title, platform: platform,
+                       quality: v.quality || v.label || '', selected_variant: variantLabel(v, s.v),
+                       url: v.url, filename: (item.title || title) + '-' + (v.quality || v.label || 'video'),
+                       media_kind: 'video', item_id: item.id, source_url: it.url, refresh: refresh,
+                       thumb: item.thumbnail || r.cover || ''});
+      }
+    });
+    if (!children.length) return {error: errs.join('；') || '没有可提交的内容'};
+    return {title: title, platform: platform, group_type: 'general', children: children, errors: errs};
+  }
+
+  // 说明：INT-03-02 阶段多内容提交曾禁用并提示「多内容批量提交下一阶段开放」；INT-03-03 已开放为父子任务提交。
+  function buildJobs(rows){
+    // 兼容旧名称：每行生成一个 group 提交（父任务 + 每个选中内容一个子任务）
+    var groups = [], skipped = 0, errors = [];
+    rows.forEach(function(it){
+      if (!isRowSupported(it)) { skipped++; return; }
+      var g = buildGroup(it);
+      if (g.error) { skipped++; errors.push(g.error); it.buildErr = g.error; return; }
+      groups.push(g);
+      if (g.errors && g.errors.length) errors = errors.concat(g.errors);
+    });
+    return {groups: groups, skipped: skipped, errors: errors};
+  }
+
   async function downloadRows(rows, btn){
-    rows = (rows || []).filter(function(it){ return it && it.status === 'ok' && it.res && !it.queued; });
-    if (!rows.length) { toast('没有可下载的条目（可能都已经在队列里）'); return; }
-    var built = buildJobs(rows);
-    if (!built.jobs.length) { toast('这些条目里没有可下载的地址'); return; }
+    rows = (rows || []).filter(function(it){ return it && it.status === 'ok' && it.res && !it.queued && isRowSupported(it); });
+    if (!rows.length) { toast('没有可下载的条目（已入队或未解析完成）'); return; }
     if (btn) btn.disabled = true;
-    var conc = Math.max(1, Math.min(5, +$('#dlConc').value || 3)), j = 0, ok = 0, fail = 0;
-    async function w(){
-      while (j < built.jobs.length) {
-        var pair = built.jobs[j++];
-        try { var res = await submitJob(pair.job); if (res && res.ok) { pair.it.queued = true; ok++; } else fail++; } catch (e) { fail++; }
+    var conc = Math.max(1, Math.min(5, +$('#dlConc').value || 3));
+    var idx = 0, okGroups = 0, okChildren = 0, fail = 0, firstErr = '';
+    async function work(){
+      while (idx < rows.length) {
+        var it = rows[idx++];
+        if (hasBiliParts(it)) {
+          var need = rowItems(it).some(function(x, i2){
+            return x.type === 'video' && (x.metadata || {}).exec && x.metadata.exec.kind === 'bili-part'
+              && (x.variants || []).length === 0 && itemSel(it, i2).pick !== false;
+          });
+          if (need) {
+            var br = await biliFetchOptions(it);
+            if (!br.ok) { fail++; if (!firstErr) firstErr = br.error || '分P画质获取失败'; continue; }
+          }
+        }
+        var g = buildGroup(it);
+        if (g.error) { fail++; if (!firstErr) firstErr = g.error; it.buildErr = g.error; continue; }
+        // v1.30 INT-03-05：有已勾选内容缺少必要选择（如未选画质）时，明确告知原因，不静默丢弃该项、也不把整行标成已入队
+        if (g.errors && g.errors.length) { fail++; if (!firstErr) firstErr = g.errors.join('；'); continue; }
+        try {
+          var payload = {kind: 'group', title: g.title, platform: g.platform, group_type: g.group_type,
+                         group_mode: (g.group_mode || 'files'), children: g.children,
+                         thumb: (g.children[0] && g.children[0].thumb) || (it.res && it.res.cover) || ''};
+          var res = await apiPost('/api/jobs', payload);
+          if (res && res.ok) { it.queued = true; okGroups++; okChildren += (g.children || []).length; }
+          else { fail++; if (!firstErr) firstErr = (res && res.error) || '提交失败'; }
+        } catch (e) { fail++; if (!firstErr) firstErr = '连不上本机服务'; }
       }
     }
-    var ws = []; for (var k = 0; k < Math.min(conc, built.jobs.length); k++) ws.push(w());
+    var ws = [];
+    for (var k = 0; k < Math.min(conc, rows.length); k++) ws.push(work());
     await Promise.all(ws);
     if (btn) btn.disabled = false;
     render();
-    if (ok) { toast('已提交 ' + ok + ' 个下载任务' + (built.skipped ? '，跳过 ' + built.skipped + ' 条' : '') + (fail ? '，' + fail + ' 条提交失败' : '')); pollJobs(); }
-    else toast('提交失败 ' + fail + ' 条，看看服务是否还在运行');
+    if (okGroups) {
+      toast('已创建 ' + okGroups + ' 个任务（共 ' + okChildren + ' 个子任务）' + (fail ? '，' + fail + ' 条未提交：' + firstErr : ''));
+      pollJobs();
+    } else {
+      toast('提交失败：' + (firstErr || '未知原因'));
+    }
   }
   $('#allBtn').addEventListener('click', function(){
-    var todo = ITEMS.filter(function(it){ return it.status === 'ok' && it.res && !it.queued; });
+    var allOk = ITEMS.filter(function(it){ return it.status === 'ok' && it.res; });
+    var todo = allOk.filter(function(it){ return !it.queued && isRowSupported(it); });
     if (!todo.length) { toast(ITEMS.length ? '能下载的都已经在队列里了' : '先解析几条链接'); return; }
     downloadRows(todo);
   });
 
-  // 批量设置浮层
+  // 批量设置浮层（按统一 items/variants 应用；多内容行仅记录选择）
   var BULK = { q: '__highest', t: 'keep', s: 'all' };
   var pop = $('#bulkPop');
   $('#bulkBtn').addEventListener('click', function(e){ e.stopPropagation(); pop.hidden = !pop.hidden; });
@@ -818,31 +1194,32 @@ https://www.bilibili.com/video/BV........"></textarea>
   $('#bulkCancel').addEventListener('click', function(){ pop.hidden = true; });
   $('#bulkApply').addEventListener('click', function(){
     var rows = ITEMS.filter(function(it){ return it.status === 'ok' && it.res; });
-    if (BULK.s === 'undone') rows = rows.filter(function(it){ return !it.queued; });
+    if (BULK.s === 'undone') rows = rows.filter(function(it){ return !it.queued && isRowSupported(it); });
     if (!rows.length) { toast('没有可设置的条目'); return; }
     var want = BULK.q === '__custom' ? ($('#bulkQText').value || '').trim() : BULK.q;
     if (BULK.q === '__custom' && !want) { toast('先在输入框里写上想用的清晰度，比如 1080P 或 720P'); return; }
-    var nQ = 0, nT = 0, miss = 0, keepRows = 0;
+    var nQ = 0, nT = 0, miss = 0;
     rows.forEach(function(it){
-      if (!isImgItem(it)) {
-        // 类型
-        if (BULK.t !== 'keep') {
-          var opts = mediaOptions(it);
-          if (BULK.t === 'audio') { if (opts.indexOf('audio') >= 0 && it.media !== 'audio') { it.media = 'audio'; nT++; } }
-          if (BULK.t === 'video' && it.media !== 'video') { it.media = 'video'; nT++; }
-        }
-        // 清晰度
-        if (BULK.q === '__highest') { if (it.q !== 0) { it.q = 0; nQ++; } }
+      rowItems(it).forEach(function(item, idx){
+        if (item.type !== 'video') return;
+        var vs = item.variants || [];
+        if (!vs.length) return;
+        var s = itemSel(it, idx);
+        if (BULK.q === '__highest') { if (s.v !== 0) { s.v = 0; nQ++; } }
         else if (BULK.q !== 'keep') {
-          var qs = qualLabels(it), wl = String(want).toLowerCase(), found = -1;
-          qs.forEach(function(q){ if (found < 0 && String(q.label).toLowerCase().indexOf(wl) >= 0) found = q.i; });
-          if (found >= 0) { it.q = found; nQ++; } else miss++;
+          var wl = String(want).toLowerCase(), found = -1;
+          vs.forEach(function(v, k){ if (found < 0 && String(variantLabel(v, k)).toLowerCase().indexOf(wl) >= 0) found = k; });
+          if (found >= 0) { if (s.v !== found) { s.v = found; nQ++; } } else miss++;
         }
-      } else keepRows++;
+      });
+      if (BULK.t !== 'keep' && (isImageRow(it) || isAudioOnlyRow(it) || !isRowSupported(it))) return;
+      var opts = mediaOptions(it);
+      if (BULK.t === 'audio') { if (opts.indexOf('audio') >= 0 && it.media !== 'audio') { it.media = 'audio'; nT++; } }
+      if (BULK.t === 'video' && it.media !== 'video' && opts.indexOf('video') >= 0) { it.media = 'video'; nT++; }
     });
     pop.hidden = true; render();
     var parts = [];
-    if (BULK.q !== 'keep') parts.push('清晰度 ' + nQ + ' 条' + (miss ? '（' + miss + ' 条没有「' + esc(want) + '」这一档，保持原选择）' : ''));
+    if (BULK.q !== 'keep') parts.push('清晰度 ' + nQ + ' 个内容' + (miss ? '（' + miss + ' 个内容没有「' + esc(want) + '」这一档，保持原选择）' : ''));
     if (BULK.t !== 'keep') parts.push('类型 ' + nT + ' 条');
     toast(parts.length ? ('已设置：' + parts.join('，')) : '没有需要修改的内容');
   });
@@ -881,39 +1258,71 @@ https://www.bilibili.com/video/BV........"></textarea>
       var r = await fetch('/api/jobs', { cache: 'no-store' });
       var d = await r.json(); if (!d.ok) return;
       var items = d.items || [];
-      var sumEl = $('#jobSum'); if (sumEl) sumEl.textContent = String(items.length);
+      var sumEl = $('#jobSum'); if (sumEl) sumEl.textContent = String(d.total || items.length);
       var jsec = $('#jobSec'); if (jsec) jsec.hidden = items.length === 0;   // 没有队列时整块隐藏
       if (!items.length) {
         $('#jobList').innerHTML = '<div class="empty"><span class="eic">↓</span><b>还没有下载任务</b><span>在上面任意一行点「下载」，或点右上角「全部下载」，进度会实时显示在这里。</span></div>';
         return;
       }
       $('#jobList').innerHTML = items.map(function(j){
-        var done = j.status === 'done', err = j.status === 'error';
+        var st = j.status || 'queued';
+        var done = st === 'done', bad = st === 'failed', canc = st === 'cancelled', part = st === 'partial';
+        var running = st === 'running' || st === 'queued';
         var pct = done ? 100 : Math.max(0, Math.min(100, Math.round(j.progress || 0)));
-        var q = j.quality || '';
-        var kind = /音频|audio/i.test(q) ? '♪' : (j.kind === 'images' ? '⊞' : '▶');
-        var cls = (done ? ' done' : '') + (err ? ' bad' : '');
-        var sub = q ? ' <span class="qsub">· ' + esc(q) + '</span>' : '';
-        var title = j.title || j.name || j.id;
+        var q = j.selected_variant || j.quality || '';
+        // v1.30 INT-04-02：ZIP 模式父任务完成后明确写「ZIP 已生成」，避免误以为产物是多个独立文件
+        var isZip = (j.kind === 'group' ? j.group_mode === 'zip' : j.mode === 'zip');
+        var zipDone = isZip && done;
+        var kind = /音频|audio/i.test(q) ? '♪' : ((j.kind === 'images' || j.kind === 'image') ? '⊞' : (j.kind === 'group' ? '▣' : '▶'));
+        var th = (j.thumb && /^(https?:\/\/|\/api\/)/i.test(j.thumb)) ? j.thumb : '';
+        var iconHtml = th
+          ? '<span class="qth"><img src="' + esc(th) + '" alt="" loading="lazy" onerror="this.parentNode.classList.add(\'noimg\');this.remove()"><span class="qic">' + kind + '</span></span>'
+          : '<span class="qi">' + kind + '</span>';
+        var cls = (done ? ' done' : '') + (bad ? ' bad' : '') + (part ? ' partial' : '') + (j.parent_id ? ' child' : '');
+        var sub = q ? ' <span class="qsub">· ' + esc(q) + (j.attempt ? ' · 第 ' + (j.attempt + 1) + ' 次' : '') + '</span>' : '';
+        var title = (j.parent_id ? '↳ ' : '') + (j.title || j.name || j.id);
         var msg = '';
-        if (err) msg = '<div class="qerr" title="' + esc(j.error || '') + '">失败：' + esc(j.error || '未知原因') + '</div>';
-        else if (!done) msg = '<div class="qmsg">' + esc(j.status === 'queued' ? '排队中' : (j.message || '下载中')) + '</div>';
+        if (bad) msg = '<div class="qerr" title="' + esc(j.error || '') + '">失败：' + esc(j.error || '未知原因') + '</div>';
+        else if (part) msg = '<div class="qmsg">' + esc(j.message || '部分完成') + '</div>';
+        else if (canc) msg = '<div class="qmsg">已取消' + (j.message && j.message !== '已取消' ? ' · ' + esc(j.message) : '') + '</div>';
+        else if (!done) msg = '<div class="qmsg">' + esc(st === 'queued' ? '排队中' : (j.message || '下载中')) + '</div>';
+        else if (zipDone) msg = '<div class="qmsg">ZIP 已生成' + (j.name ? '：' + esc(j.name) : '') + '</div>';
+        else if (j.message) msg = '<div class="qmsg">' + esc(j.message) + '</div>';
         var btns = '';
-        if (j.status === 'running' || j.status === 'queued') btns += '<button class="btn sm ghost" type="button" data-j="cancel" data-jid="' + j.id + '">取消</button>';
-        if (done && j.path) btns += '<button class="btn sm" type="button" data-j="open" data-jpath="' + esc(j.path) + '">打开位置</button>';
+        if (running) btns += '<button class="btn sm ghost" type="button" data-j="cancel" data-jid="' + j.id + '">取消</button>';
+        if (bad || canc || (part && j.kind === 'group')) btns += '<button class="btn sm" type="button" data-j="retry" data-jid="' + j.id + '">' + (part ? '重试失败项' : '重试') + '</button>';
+        if ((done || part) && j.path) btns += '<button class="btn sm" type="button" data-j="open" data-jid="' + j.id + '">打开位置</button>';
+        var pctTxt = done ? (zipDone ? 'ZIP 已生成' : '完成') : (bad ? '失败' : (canc ? '已取消' : (part ? '部分完成' : pct + '%')));
         return '<div class="qrow' + cls + '">'
-          + '<span class="qi">' + kind + '</span>'
+          + iconHtml
           + '<div class="qm"><div class="qt" title="' + esc(title) + '">' + esc(title) + sub + '</div>' + msg
           + '<div class="qbar"><i style="width:' + pct + '%"></i></div></div>'
-          + '<span class="qp">' + (done ? '完成' : (err ? '失败' : pct + '%')) + '</span>'
+          + '<span class="qp">' + pctTxt + '</span>'
           + '<span class="qact">' + btns + '</span></div>';
       }).join('');
     } catch (e) {}
   }
   $('#jobList').addEventListener('click', async function(e){
     var b = e.target.closest('[data-j]'); if (!b) return;
-    if (b.dataset.j === 'cancel') { await fetch('/api/jobs/' + b.dataset.jid + '/cancel', { method: 'POST' }); loadJobs(); }
-    if (b.dataset.j === 'open') { var r = await fetch('/api/reveal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: b.dataset.jpath }) }); var d = await r.json(); if (!d.ok) toast(d.error || '打不开'); }
+    var act = b.dataset.j, jid = b.dataset.jid;
+    if (act === 'cancel') { await fetch('/api/jobs/' + jid + '/cancel', { method: 'POST' }); loadJobs(); return; }
+    if (act === 'retry') {
+      b.disabled = true;
+      try {
+        var r = await fetch('/api/jobs/' + jid + '/retry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        var d = await r.json();
+        if (!d.ok) toast(d.error || '重试失败');
+        else { toast('已创建新的重试任务'); pollJobs(); }
+      } catch (err) { toast('连不上本机服务'); }
+      b.disabled = false;
+      return;
+    }
+    if (act === 'open') {
+      try {
+        var r2 = await fetch('/api/jobs/' + jid + '/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        var d2 = await r2.json(); if (!d2.ok) toast(d2.error || '打不开');
+      } catch (err) { toast('连不上本机服务'); }
+    }
   });
 
   // 下载目录：弹系统原生「选择文件夹」对话框

@@ -167,7 +167,6 @@ app/
 launcher/                    QYingLocal.exe 启动器源码（C# WinForms + DPI 清单 + 构建脚本）
   macos/                     QYingLocal.app 源码（QYingLocal.swift + Info.plist + build.sh）
 docs/screenshots/            界面截图（README 用）
-清影-开发文档.md              架构、API、打包、发布与历史记录（开发向）
 version.json                 更新检查源 / 更新清单（见上文「更新机制」）
 LICENSE                      MIT
 ```

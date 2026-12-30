@@ -1,0 +1,1051 @@
+{
+ "json_cases": [
+  {
+   "id": "C16",
+   "desc": "转义引号包住的 key 名不干扰字段提取",
+   "input": "{\"version\":\"1.27\",\"notes\":\"say \\\"zip\\\" and \\\"patches\\\" here\",\"zip\":{\"url\":\"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\",\"size\":77932404,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "parse": "ok",
+   "checks": [
+    {
+     "path": "version",
+     "type": "str",
+     "value": "1.27"
+    },
+    {
+     "path": "notes",
+     "type": "str",
+     "value": "say \"zip\" and \"patches\" here"
+    },
+    {
+     "path": "zip.url",
+     "type": "str",
+     "value": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip"
+    }
+   ]
+  },
+  {
+   "id": "C17",
+   "desc": "Unicode 转义与代理项对",
+   "input": "{\"version\":\"1.27\",\"notes\":\"\\u6e05\\u5f71 \\ud83d\\ude00\"}",
+   "parse": "ok",
+   "checks": [
+    {
+     "path": "notes",
+     "type": "str",
+     "value": "清影 😀"
+    }
+   ]
+  },
+  {
+   "id": "C18",
+   "desc": "反斜杠/换行/制表/斜杠转义",
+   "input": "{\"version\":\"1.27\",\"notes\":\"a\\\\b\\nc\\td\\/e\"}",
+   "parse": "ok",
+   "checks": [
+    {
+     "path": "notes",
+     "type": "str",
+     "value": "a\\b\nc\td/e"
+    }
+   ]
+  },
+  {
+   "id": "C19",
+   "desc": "空白、换行、未知字段、嵌套数组对象",
+   "input": "{\n  \"version\" : \"1.27\" ,\n  \"unknown\": {\"deep\":[1,{\"x\":[true,false,null]}]},\n  \"zip\": {\"url\":\"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\",\"size\":1,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}\n}",
+   "parse": "ok",
+   "checks": [
+    {
+     "path": "version",
+     "type": "str",
+     "value": "1.27"
+    },
+    {
+     "path": "unknown.deep",
+     "type": "arr"
+    }
+   ]
+  },
+  {
+   "id": "C20",
+   "desc": "顶层字段顺序变化（zip 在 version 之前）",
+   "input": "{\"zip\":{\"url\":\"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\",\"size\":1,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"patches\":[],\"version\":\"1.27\"}",
+   "parse": "ok",
+   "checks": [
+    {
+     "path": "version",
+     "type": "str",
+     "value": "1.27"
+    },
+    {
+     "path": "zip.url",
+     "type": "str",
+     "value": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip"
+    }
+   ]
+  },
+  {
+   "id": "C21",
+   "desc": "数字/布尔/null 基础类型",
+   "input": "{\"version\":\"1.27\",\"size\":77932404,\"neg\":-12,\"ratio\":1.5,\"exp\":1e3,\"ok\":true,\"no\":false,\"nothing\":null}",
+   "parse": "ok",
+   "checks": [
+    {
+     "path": "size",
+     "type": "long",
+     "value": 77932404
+    },
+    {
+     "path": "neg",
+     "type": "long",
+     "value": -12
+    },
+    {
+     "path": "ok",
+     "type": "bool",
+     "value": true
+    },
+    {
+     "path": "no",
+     "type": "bool",
+     "value": false
+    },
+    {
+     "path": "nothing",
+     "type": "null"
+    }
+   ]
+  },
+  {
+   "id": "X1",
+   "desc": "notes 以转义引号+\"zip 结尾（旧 IndexOf 会落入 notes）",
+   "input": "{\"version\":\"1.27\",\"notes\":\"see \\\"zip\",\"zip\":{\"url\":\"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\",\"size\":77932404,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "parse": "ok",
+   "checks": [
+    {
+     "path": "notes",
+     "type": "str",
+     "value": "see \"zip"
+    },
+    {
+     "path": "zip.url",
+     "type": "str",
+     "value": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip"
+    }
+   ]
+  },
+  {
+   "id": "X5",
+   "desc": "补丁条目 URL 路径含 ] 字符",
+   "input": "{\"version\":\"1.27\",\"patches\":[{\"from\":\"1.26\",\"url\":\"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/a]b-patch.zip\",\"size\":10,\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}],\"zip\":{\"url\":\"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\",\"size\":1,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "parse": "ok",
+   "checks": [
+    {
+     "path": "patches",
+     "type": "arr"
+    },
+    {
+     "path": "patches.0.url",
+     "type": "str",
+     "value": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/a]b-patch.zip"
+    }
+   ]
+  },
+  {
+   "id": "X6",
+   "desc": "补丁条目内含嵌套对象（旧正则只匹配无嵌套 {}）",
+   "input": "{\"version\":\"1.27\",\"patches\":[{\"from\":\"1.26\",\"url\":\"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\",\"size\":10,\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"meta\":{\"note\":\"nested\",\"tags\":[\"a\",\"b\"]}}],\"zip\":{\"url\":\"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\",\"size\":1,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "parse": "ok",
+   "checks": [
+    {
+     "path": "patches.0.meta.note",
+     "type": "str",
+     "value": "nested"
+    },
+    {
+     "path": "patches.0.url",
+     "type": "str",
+     "value": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip"
+    }
+   ]
+  },
+  {
+   "id": "FAKE1",
+   "desc": "notes 内伪造完整 JSON 清单",
+   "input": "{\"version\":\"1.27\",\"notes\":\"{\\\"version\\\":\\\"9.99\\\",\\\"zip\\\":{\\\"url\\\":\\\"https://evil.example/x.zip\\\",\\\"size\\\":1,\\\"sha256\\\":\\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\"}}\",\"zip\":{\"url\":\"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\",\"size\":77932404,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "parse": "ok",
+   "checks": [
+    {
+     "path": "version",
+     "type": "str",
+     "value": "1.27"
+    },
+    {
+     "path": "zip.url",
+     "type": "str",
+     "value": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip"
+    }
+   ]
+  },
+  {
+   "id": "DUP1",
+   "desc": "重复键",
+   "input": "{\"version\":\"1.27\",\"version\":\"1.28\"}",
+   "parse": "error",
+   "contains": "重复的键"
+  },
+  {
+   "id": "DUP2",
+   "desc": "嵌套对象重复键",
+   "input": "{\"zip\":{\"url\":\"a\",\"url\":\"b\"}}",
+   "parse": "error",
+   "contains": "重复的键"
+  },
+  {
+   "id": "TRAIL1",
+   "desc": "尾随内容",
+   "input": "{\"version\":\"1.27\"} x",
+   "parse": "error",
+   "contains": "末尾存在多余内容"
+  },
+  {
+   "id": "TRAIL2",
+   "desc": "两个 JSON 拼接",
+   "input": "{\"a\":1}{\"b\":2}",
+   "parse": "error",
+   "contains": "末尾存在多余内容"
+  },
+  {
+   "id": "TRAIL3",
+   "desc": "尾随空白允许",
+   "input": "{\"version\":\"1.27\"}   \n\t ",
+   "parse": "ok",
+   "checks": [
+    {
+     "path": "version",
+     "type": "str",
+     "value": "1.27"
+    }
+   ]
+  },
+  {
+   "id": "UNI1",
+   "desc": "非法十六进制 \\u 转义",
+   "input": "{\"notes\":\"\\u12G4\"}",
+   "parse": "error",
+   "contains": "非法十六进制"
+  },
+  {
+   "id": "UNI2",
+   "desc": "不完整 \\u 转义",
+   "input": "{\"notes\":\"\\u12\"}",
+   "parse": "error",
+   "contains": "转义"
+  },
+  {
+   "id": "UNI3",
+   "desc": "孤立高位代理项",
+   "input": "{\"notes\":\"\\ud83d\"}",
+   "parse": "error",
+   "contains": "代理项"
+  },
+  {
+   "id": "UNI4",
+   "desc": "孤立低位代理项",
+   "input": "{\"notes\":\"\\ude00\"}",
+   "parse": "error",
+   "contains": "代理项"
+  },
+  {
+   "id": "UNI5",
+   "desc": "非法转义字符",
+   "input": "{\"notes\":\"\\q\"}",
+   "parse": "error",
+   "contains": "非法转义"
+  },
+  {
+   "id": "CTRL1",
+   "desc": "字符串内未转义控制字符",
+   "input": "{\"notes\":\"a\nb\"}",
+   "parse": "error",
+   "contains": "控制字符"
+  },
+  {
+   "id": "NUM1",
+   "desc": "整数越界（超过 Int64）",
+   "input": "{\"size\":99999999999999999999}",
+   "parse": "error",
+   "contains": "超出"
+  },
+  {
+   "id": "NUM2",
+   "desc": "前导零非法数字",
+   "input": "{\"size\":012}",
+   "parse": "error",
+   "contains": "前导零"
+  },
+  {
+   "id": "NUM3",
+   "desc": "浮点指数溢出",
+   "input": "{\"size\":1e999}",
+   "parse": "error",
+   "contains": "数字"
+  },
+  {
+   "id": "SYN1",
+   "desc": "缺少冒号",
+   "input": "{\"version\" \"1.27\"}",
+   "parse": "error",
+   "contains": "冒号"
+  },
+  {
+   "id": "SYN2",
+   "desc": "非法字面量",
+   "input": "{\"ok\":tru}",
+   "parse": "error",
+   "contains": "字面量"
+  },
+  {
+   "id": "SYN3",
+   "desc": "单引号字符串非法",
+   "input": "{'version':'1.27'}",
+   "parse": "error",
+   "contains": "键必须是字符串"
+  },
+  {
+   "id": "SYN4",
+   "desc": "空输入",
+   "input": "",
+   "parse": "error",
+   "contains": "意外结束"
+  },
+  {
+   "id": "SYN5",
+   "desc": "仅空白",
+   "input": "  \n ",
+   "parse": "error",
+   "contains": "意外结束"
+  },
+  {
+   "id": "SYN6",
+   "desc": "尾随逗号",
+   "input": "{\"a\":1,}",
+   "parse": "error",
+   "contains": "键必须是字符串"
+  },
+  {
+   "id": "DEPTH1",
+   "desc": "嵌套 40 层对象超深度限制",
+   "input": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}",
+   "parse": "error",
+   "contains": "层级过深"
+  },
+  {
+   "id": "CASE1",
+   "desc": "字段名大小写敏感",
+   "input": "{\"Version\":\"1.27\",\"version\":\"1.27\"}",
+   "parse": "ok",
+   "checks": [
+    {
+     "path": "Version",
+     "type": "str",
+     "value": "1.27"
+    },
+    {
+     "path": "version",
+     "type": "str",
+     "value": "1.27"
+    }
+   ]
+  }
+ ],
+ "accessor_cases": [
+  {
+   "id": "A01",
+   "desc": "size 是字符串 → 类型错误",
+   "input": "{\"size\":\"123\"}",
+   "op": "optlong",
+   "key": "size",
+   "expect": "error",
+   "contains": "必须是整数"
+  },
+  {
+   "id": "A02",
+   "desc": "size 是小数 → 类型错误",
+   "input": "{\"size\":1.5}",
+   "op": "optlong",
+   "key": "size",
+   "expect": "error",
+   "contains": "必须是整数"
+  },
+  {
+   "id": "A03",
+   "desc": "size 超过 Int64 → 解析阶段拒绝",
+   "input": "{\"size\":9223372036854775808}",
+   "op": "parse",
+   "key": "size",
+   "expect": "error",
+   "contains": "超出"
+  },
+  {
+   "id": "A04",
+   "desc": "可选整数字段缺失 → 返回 false（不报错）",
+   "input": "{\"version\":\"1.27\"}",
+   "op": "optlong",
+   "key": "size",
+   "expect": "missing"
+  },
+  {
+   "id": "A05",
+   "desc": "整数字段正常读取",
+   "input": "{\"size\":77932404}",
+   "op": "getlong",
+   "key": "size",
+   "expect": "ok",
+   "value": 77932404
+  },
+  {
+   "id": "A06",
+   "desc": "字符串字段取到数字 → 类型错误",
+   "input": "{\"version\":1.27}",
+   "op": "getstr",
+   "key": "version",
+   "expect": "error",
+   "contains": "必须是字符串"
+  },
+  {
+   "id": "A07",
+   "desc": "对象字段类型不符",
+   "input": "{\"zip\":[]}",
+   "op": "getobj",
+   "key": "zip",
+   "expect": "error",
+   "contains": "必须是对象"
+  },
+  {
+   "id": "A08",
+   "desc": "数组字段类型不符",
+   "input": "{\"patches\":{}}",
+   "op": "optarr",
+   "key": "patches",
+   "expect": "error",
+   "contains": "必须是数组"
+  },
+  {
+   "id": "A09",
+   "desc": "布尔字段类型不符",
+   "input": "{\"require_full\":\"true\"}",
+   "op": "getbool",
+   "key": "require_full",
+   "expect": "error",
+   "contains": "必须是布尔值"
+  },
+  {
+   "id": "A10",
+   "desc": "缺失必填字段",
+   "input": "{}",
+   "op": "getstr",
+   "key": "version",
+   "expect": "error",
+   "contains": "缺少字段"
+  },
+  {
+   "id": "A11",
+   "desc": "字段名大小写敏感（Version 取不到 version）",
+   "input": "{\"Version\":\"1.27\"}",
+   "op": "getstr",
+   "key": "version",
+   "expect": "error",
+   "contains": "缺少字段"
+  },
+  {
+   "id": "A12",
+   "desc": "可选对象缺失返回 null",
+   "input": "{\"version\":\"1.27\"}",
+   "op": "optobj",
+   "key": "patch",
+   "expect": "null"
+  },
+  {
+   "id": "A13",
+   "desc": "负数整数读取",
+   "input": "{\"n\":-12}",
+   "op": "getlong",
+   "key": "n",
+   "expect": "ok",
+   "value": -12
+  }
+ ],
+ "url_cases": [
+  {
+   "id": "U01",
+   "url": "https://raw.githubusercontent.com/RintoTan/QYing-Local/refs/heads/main/version.json",
+   "kind": "manifest",
+   "expect": "ok"
+  },
+  {
+   "id": "U02",
+   "url": "https://api.github.com/repos/RintoTan/QYing-Local/contents/version.json",
+   "kind": "manifest",
+   "expect": "ok"
+  },
+  {
+   "id": "U03",
+   "url": "https://gitee.com/rinto-tan/qying-local/raw/main/version.json",
+   "kind": "manifest",
+   "expect": "ok"
+  },
+  {
+   "id": "U04",
+   "url": "https://gitee.com/api/v5/repos/rinto-tan/qying-local/contents/version.json?ref=main",
+   "kind": "manifest",
+   "expect": "ok"
+  },
+  {
+   "id": "U05",
+   "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip",
+   "kind": "asset",
+   "expect": "ok"
+  },
+  {
+   "id": "U06",
+   "url": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip",
+   "kind": "asset",
+   "expect": "ok"
+  },
+  {
+   "id": "U07",
+   "url": "https://objects.githubusercontent.com/github-production-release-asset-1/abc?sig=x",
+   "kind": "asset",
+   "expect": "ok"
+  },
+  {
+   "id": "U08",
+   "url": "https://release-assets.githubusercontent.com/github-production-release-asset-2/abc",
+   "kind": "asset",
+   "expect": "ok"
+  },
+  {
+   "id": "U09",
+   "url": "https://github.com/rinto/QYing-Local/releases/download/v1.30/a.zip?token=abc&x=1",
+   "kind": "asset",
+   "expect": "ok"
+  },
+  {
+   "id": "U10",
+   "url": "https://github.com:443/RintoTan/QYing-Local/releases/download/v1.30/a.zip",
+   "kind": "asset",
+   "expect": "ok"
+  },
+  {
+   "id": "U11",
+   "url": "http://github.com/RintoTan/QYing-Local/releases/download/v1.30/a.zip",
+   "kind": "asset",
+   "expect": "error",
+   "contains": "https"
+  },
+  {
+   "id": "U12",
+   "url": "http://raw.githubusercontent.com/RintoTan/QYing-Local/refs/heads/main/version.json",
+   "kind": "manifest",
+   "expect": "error",
+   "contains": "https"
+  },
+  {
+   "id": "U13",
+   "url": "ftp://github.com/a.zip",
+   "kind": "asset",
+   "expect": "error",
+   "contains": "https"
+  },
+  {
+   "id": "U14",
+   "url": "file:///C:/Windows/win.ini",
+   "kind": "asset",
+   "expect": "error",
+   "contains": "https"
+  },
+  {
+   "id": "U15",
+   "url": "https://github.com.evil.com/a.zip",
+   "kind": "asset",
+   "expect": "error",
+   "contains": "主机不在允许列表"
+  },
+  {
+   "id": "U16",
+   "url": "https://evilgithub.com/a.zip",
+   "kind": "asset",
+   "expect": "error",
+   "contains": "主机不在允许列表"
+  },
+  {
+   "id": "U17",
+   "url": "https://sub.github.com/a.zip",
+   "kind": "asset",
+   "expect": "error",
+   "contains": "主机不在允许列表"
+  },
+  {
+   "id": "U18",
+   "url": "https://github.com@evil.com/a.zip",
+   "kind": "asset",
+   "expect": "error",
+   "contains": "用户信息"
+  },
+  {
+   "id": "U19",
+   "url": "https://user:pass@github.com/a.zip",
+   "kind": "asset",
+   "expect": "error",
+   "contains": "用户信息"
+  },
+  {
+   "id": "U20",
+   "url": "https://github.com:8443/a.zip",
+   "kind": "asset",
+   "expect": "error",
+   "contains": "端口"
+  },
+  {
+   "id": "U21",
+   "url": "https://github.com/../secret/a.zip",
+   "kind": "asset",
+   "expect": "error",
+   "contains": "上级目录"
+  },
+  {
+   "id": "U22",
+   "url": "https://github.com/a b.zip",
+   "kind": "asset",
+   "expect": "error",
+   "contains": "空白"
+  },
+  {
+   "id": "U23",
+   "url": "javascript:alert(1)",
+   "kind": "asset",
+   "expect": "error",
+   "contains": "https"
+  },
+  {
+   "id": "U24",
+   "url": "raw.githubusercontent.com/RintoTan/QYing-Local/refs/heads/main/version.json",
+   "kind": "manifest",
+   "expect": "error",
+   "contains": "绝对地址"
+  },
+  {
+   "id": "U25",
+   "url": "https://raw.githubusercontent.com/RintoTan/QYing-Local/refs/heads/main/version.json",
+   "kind": "asset",
+   "expect": "error",
+   "contains": "主机不在允许列表"
+  },
+  {
+   "id": "U26",
+   "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip",
+   "kind": "manifest",
+   "expect": "error",
+   "contains": "主机不在允许列表"
+  },
+  {
+   "id": "U27",
+   "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.30/a.zip#frag",
+   "kind": "asset",
+   "expect": "ok"
+  }
+ ],
+ "redirect_cases": [
+  {
+   "id": "R01",
+   "desc": "GitHub Release 302 到 objects.githubusercontent.com",
+   "current": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip",
+   "location": "https://objects.githubusercontent.com/github-production-release-asset-1/abc?sig=x",
+   "kind": "asset",
+   "redirects": 0,
+   "expect": "ok",
+   "next_host": "objects.githubusercontent.com"
+  },
+  {
+   "id": "R02",
+   "desc": "302 到 release-assets.githubusercontent.com",
+   "current": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip",
+   "location": "https://release-assets.githubusercontent.com/github-production-release-asset-2/abc",
+   "kind": "asset",
+   "redirects": 0,
+   "expect": "ok",
+   "next_host": "release-assets.githubusercontent.com"
+  },
+  {
+   "id": "R03",
+   "desc": "跳转到未授权域名被拒绝",
+   "current": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip",
+   "location": "https://evil.com/a.zip",
+   "kind": "asset",
+   "redirects": 0,
+   "expect": "error",
+   "contains": "重定向目标被拒绝"
+  },
+  {
+   "id": "R04",
+   "desc": "HTTPS 降级为 HTTP 被拒绝",
+   "current": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip",
+   "location": "http://github.com/a.zip",
+   "kind": "asset",
+   "redirects": 0,
+   "expect": "error",
+   "contains": "https"
+  },
+  {
+   "id": "R05",
+   "desc": "相对路径重定向同域允许",
+   "current": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip",
+   "location": "/RintoTan/QYing-Local/releases/download/v1.30/b.zip",
+   "kind": "asset",
+   "redirects": 1,
+   "expect": "ok",
+   "next_host": "github.com"
+  },
+  {
+   "id": "R06",
+   "desc": "第 3 跳仍允许（redirectsSoFar=2）",
+   "current": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip",
+   "location": "https://github.com/b.zip",
+   "kind": "asset",
+   "redirects": 2,
+   "expect": "ok",
+   "next_host": "github.com"
+  },
+  {
+   "id": "R07",
+   "desc": "第 4 跳超限被拒绝（redirectsSoFar=3）",
+   "current": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip",
+   "location": "https://github.com/b.zip",
+   "kind": "asset",
+   "redirects": 3,
+   "expect": "error",
+   "contains": "重定向次数超过"
+  },
+  {
+   "id": "R08",
+   "desc": "清单来源跳到 github.com 被拒绝（不在清单主机白名单）",
+   "current": "https://raw.githubusercontent.com/RintoTan/QYing-Local/refs/heads/main/version.json",
+   "location": "https://github.com/RintoTan/QYing-Local/raw/main/version.json",
+   "kind": "manifest",
+   "redirects": 0,
+   "expect": "error",
+   "contains": "重定向目标被拒绝"
+  },
+  {
+   "id": "R09",
+   "desc": "清单来源同域重定向允许",
+   "current": "https://gitee.com/rinto-tan/qying-local/raw/main/version.json",
+   "location": "/rinto-tan/qying-local/raw/master/version.json",
+   "kind": "manifest",
+   "redirects": 0,
+   "expect": "ok",
+   "next_host": "gitee.com"
+  },
+  {
+   "id": "R10",
+   "desc": "绝对地址里伪造合法主机前缀被拒绝",
+   "current": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip",
+   "location": "https://github.com.evil.com/a.zip",
+   "kind": "asset",
+   "redirects": 0,
+   "expect": "error",
+   "contains": "重定向目标被拒绝"
+  }
+ ],
+ "manifest_cases": [
+  {
+   "id": "M01",
+   "desc": "真实 v1.27 清单（仓库 version.json）",
+   "expect": "ok",
+   "input": "{\n  \"version\": \"1.27\",\n  \"date\": \"2026-12-30\",\n  \"notes\": \"批量下载改版（逐条卡片：清晰度 / 类型 / 直接下载 + 批量设置 + 全部下载 + 新下载队列）；关于面板新增 Q&A、登录态页减负、浏览器扩展独立成页与真实界面指引；下载记录独立成页；三页头部/宽度/弹窗统一；macOS 启动器 v1.8.4\",\n  \"url\": \"https://github.com/RintoTan/QYing-Local/releases/latest\",\n  \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases\",\n  \"mirror\": \"https://gitee.com/rinto-tan/qying-local/raw/main/version.json\",\n  \"patches\": [\n    {\n      \"from\": \"1.21\",\n      \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.21-patch.zip\",\n      \"size\": 2670503,\n      \"sha256\": \"fb0af03ea60289d2096f1f6b4ef3cf6fad2e589073986d7d35fdf96fa899da18\",\n      \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.21-patch.zip\"\n    },\n    {\n      \"from\": \"1.22\",\n      \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.22-patch.zip\",\n      \"size\": 2670503,\n      \"sha256\": \"668d0e0bd81922ca44423af466824f0212e87810c17708c10e4132af68f04b21\",\n      \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.22-patch.zip\"\n    },\n    {\n      \"from\": \"1.23\",\n      \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.23-patch.zip\",\n      \"size\": 2670503,\n      \"sha256\": \"2e7e7cbcfda45a4a271ce7bc6b794be42c070e5578c5acd8c2292488e10c7d9f\",\n      \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.23-patch.zip\"\n    },\n    {\n      \"from\": \"1.24\",\n      \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.24-patch.zip\",\n      \"size\": 2670503,\n      \"sha256\": \"aec93143f6925a584ca4eaf6e2b645d6a88f8eac9b69bb79b1eb9168accb1bb8\",\n      \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.24-patch.zip\"\n    },\n    {\n      \"from\": \"1.25\",\n      \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.25-patch.zip\",\n      \"size\": 2670503,\n      \"sha256\": \"ee609fe54968e348fda5dded2ab414b6c2dfb75023657b9106f64e38cec94748\",\n      \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.25-patch.zip\"\n    },\n    {\n      \"from\": \"1.26\",\n      \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\",\n      \"size\": 2670503,\n      \"sha256\": \"103bb46887b1002b8628c8d10eb11e6c1f299e4a448170348c180703fc021538\",\n      \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\"\n    }\n  ],\n  \"require_full\": false,\n  \"max_gap\": 5,\n  \"runtime\": \"rt-b0c42796a19f\",\n  \"proto\": 2,\n  \"zip\": {\n    \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\",\n    \"size\": 77932404,\n    \"sha256\": \"19f33d50f12723968a0d3c04328c2d914e95665a73b9e256ddffd694dd609cd0\",\n    \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\"\n  }\n}\n",
+   "version": "1.27",
+   "zip_sha": "19f33d50f12723968a0d3c04328c2d914e95665a73b9e256ddffd694dd609cd0",
+   "zip_size": 77932404,
+   "patch_count": 6,
+   "patch_from": "1.26",
+   "patch_sha": "103bb46887b1002b8628c8d10eb11e6c1f299e4a448170348c180703fc021538",
+   "patch_alt": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip",
+   "patch_missing": "1.20"
+  },
+  {
+   "id": "M02",
+   "desc": "v1.30 模板清单（资产未填）",
+   "expect": "error",
+   "input": "{\n \"version\": \"1.30\",\n \"date\": \"\",\n \"notes\": \"\",\n \"url\": \"https://github.com/RintoTan/QYing-Local/releases/latest\",\n \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases\",\n \"patches\": [],\n \"require_full\": true,\n \"zip\": {\n  \"url\": \"\",\n  \"size\": 0,\n  \"sha256\": \"\",\n  \"url_gitee\": \"\"\n },\n \"macos\": {\n  \"file\": \"\",\n  \"url\": \"\",\n  \"url_gitee\": \"\",\n  \"size\": 0,\n  \"sha256\": \"\"\n }\n}\n",
+   "contains": "zip.url 为空"
+  },
+  {
+   "id": "M03",
+   "desc": "v1.30 完整有效清单（含补丁与空备用地址省略）",
+   "expect": "ok",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [{\"from\": \"1.26\", \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\", \"size\": 2670503, \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\"}], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "version": "1.30",
+   "zip_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "zip_size": 77932404,
+   "patch_count": 1,
+   "patch_from": "1.26",
+   "patch_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "patch_missing": "1.27"
+  },
+  {
+   "id": "M04",
+   "desc": "zip.url_gitee 空字符串视为未配置",
+   "expect": "ok",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "version": "1.30"
+  },
+  {
+   "id": "M05",
+   "desc": "zip.url 为 http",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": true, \"zip\": {\"url\": \"http://github.com/a.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "https"
+  },
+  {
+   "id": "M06",
+   "desc": "zip.url 主机伪造",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": true, \"zip\": {\"url\": \"https://github.com.evil.com/a.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "主机不在允许列表"
+  },
+  {
+   "id": "M07",
+   "desc": "zip.url 非默认端口",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": true, \"zip\": {\"url\": \"https://github.com:8443/a.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "端口"
+  },
+  {
+   "id": "M08",
+   "desc": "zip.url 带用户信息",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": true, \"zip\": {\"url\": \"https://user@github.com/a.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "用户信息"
+  },
+  {
+   "id": "M09",
+   "desc": "patch.url 为 ftp",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [{\"from\": \"1.26\", \"url\": \"ftp://github.com/p.zip\", \"size\": 2670503, \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\"}], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "https"
+  },
+  {
+   "id": "M10",
+   "desc": "zip.sha256 长度 63",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "64 位十六进制"
+  },
+  {
+   "id": "M11",
+   "desc": "zip.sha256 非十六进制",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\"}}",
+   "contains": "64 位十六进制"
+  },
+  {
+   "id": "M12",
+   "desc": "zip.size 缺失",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "size 缺失"
+  },
+  {
+   "id": "M13",
+   "desc": "zip.size 为 0",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 0, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "size 必须是正整数"
+  },
+  {
+   "id": "M14",
+   "desc": "zip.size 为字符串",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": \"77932404\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "必须是整数"
+  },
+  {
+   "id": "M15",
+   "desc": "zip.size 为小数",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 1.5, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "必须是整数"
+  },
+  {
+   "id": "M16",
+   "desc": "patches[].from 重复",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [{\"from\": \"1.26\", \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\", \"size\": 2670503, \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\"}, {\"from\": \"1.26\", \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\", \"size\": 2670503, \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\"}], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "重复的 from"
+  },
+  {
+   "id": "M17",
+   "desc": "patches[].from 非法",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [{\"from\": \"v1.26\", \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\", \"size\": 2670503, \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\"}], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "from 格式非法"
+  },
+  {
+   "id": "M18",
+   "desc": "patches[].url_gitee 为 http",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [{\"from\": \"1.26\", \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\", \"size\": 2670503, \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"url_gitee\": \"http://gitee.com/p.zip\"}], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "https"
+  },
+  {
+   "id": "M19",
+   "desc": "patches[].sha256 缺失",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [{\"from\": \"1.26\", \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\", \"size\": 1}], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "缺少字段: sha256"
+  },
+  {
+   "id": "M20",
+   "desc": "X6：补丁条目内含嵌套对象仍有效",
+   "expect": "ok",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [{\"from\": \"1.26\", \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\", \"size\": 2670503, \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\", \"meta\": {\"note\": \"nested\", \"tags\": [\"a\", \"b\"]}}], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "version": "1.30",
+   "patch_count": 1,
+   "patch_from": "1.26",
+   "patch_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  {
+   "id": "M21",
+   "desc": "X5 相关：补丁 URL 含转义方括号与查询串 (&,=,%)",
+   "expect": "ok",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [{\"from\": \"1.26\", \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/a%5Db-patch.zip?token=abc&x=1\", \"size\": 2670503, \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\"}], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "version": "1.30",
+   "patch_count": 1,
+   "patch_from": "1.26"
+  },
+  {
+   "id": "M22",
+   "desc": "仅顶层 patch（旧协议兼容）",
+   "expect": "ok",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"patch\": {\"from\": \"1.20\", \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\", \"size\": 2670503, \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\"}}",
+   "version": "1.30",
+   "patch_count": 0,
+   "patch_from": "1.20",
+   "patch_missing": "1.26"
+  },
+  {
+   "id": "M23",
+   "desc": "patches 无匹配时回退顶层 patch",
+   "expect": "ok",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [{\"from\": \"1.25\", \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\", \"size\": 2670503, \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\"}], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"patch\": {\"from\": \"1.24\", \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\", \"size\": 2670503, \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\"}}",
+   "version": "1.30",
+   "patch_count": 1,
+   "patch_from": "1.24"
+  },
+  {
+   "id": "M24",
+   "desc": "require_full 类型不符",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": \"true\", \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "布尔"
+  },
+  {
+   "id": "M25",
+   "desc": "顶层是数组",
+   "expect": "error",
+   "input": "[]",
+   "contains": "必须是 JSON 对象"
+  },
+  {
+   "id": "M26",
+   "desc": "version 格式非法",
+   "expect": "error",
+   "input": "{\"version\":\"v1.30\",\"zip\":{\"url\":\"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\",\"size\":1,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "version 缺失或格式非法"
+  },
+  {
+   "id": "M27",
+   "desc": "缺少 zip 对象",
+   "expect": "error",
+   "input": "{\"version\":\"1.30\",\"patches\":[]}",
+   "contains": "缺少字段: zip"
+  },
+  {
+   "id": "M28",
+   "desc": "notes 伪造 JSON 不影响真实字段",
+   "expect": "ok",
+   "input": "{\"notes\":\"{\\\"version\\\":\\\"9.99\\\",\\\"zip\\\":{\\\"url\\\":\\\"https://evil.example/x.zip\\\",\\\"size\\\":1,\\\"sha256\\\":\\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\"}}\",\"version\":\"1.30\",\"zip\":{\"url\":\"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\",\"size\":1,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "version": "1.30",
+   "zip_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "id": "M29",
+   "desc": "旧补丁条目允许缺少 size（仍强制 sha256）",
+   "expect": "ok",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [{\"from\": \"1.26\", \"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip\", \"sha256\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"}], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "version": "1.30",
+   "patch_from": "1.26",
+   "patch_sha": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  {
+   "id": "M30",
+   "desc": "zip.url 含 .. 上级目录",
+   "expect": "error",
+   "input": "{\"version\": \"1.30\", \"date\": \"2026-12-31\", \"notes\": \"test\", \"patches\": [], \"require_full\": true, \"zip\": {\"url\": \"https://github.com/../a.zip\", \"url_gitee\": \"https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\", \"size\": 77932404, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "contains": "上级目录"
+  },
+  {
+   "id": "M31",
+   "desc": "字段顺序变化（zip 在前）",
+   "expect": "ok",
+   "input": "{\"zip\":{\"url\":\"https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip\",\"size\":1,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"version\":\"1.30\",\"patches\":[]}",
+   "version": "1.30",
+   "zip_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+ ],
+ "envelope_cases": [
+  {
+   "id": "E01",
+   "desc": "Gitee API base64 信封解码后为有效 v1.27 清单",
+   "input": "{\"name\": \"version.json\", \"encoding\": \"base64\", \"content\": \"ewogICJ2ZXJzaW9uIjogIjEuMjciLAogICJkYXRlIjogIjIwMjYtMTItMzAiLAogICJub3RlcyI6ICLmibnph4/kuIvovb3mlLnniYjvvIjpgJDmnaHljaHniYfvvJrmuIXmmbDluqYgLyDnsbvlnosgLyDnm7TmjqXkuIvovb0gKyDmibnph4/orr7nva4gKyDlhajpg6jkuIvovb0gKyDmlrDkuIvovb3pmJ/liJfvvInvvJvlhbPkuo7pnaLmnb/mlrDlop4gUSZB44CB55m75b2V5oCB6aG15YeP6LSf44CB5rWP6KeI5Zmo5omp5bGV54us56uL5oiQ6aG15LiO55yf5a6e55WM6Z2i5oyH5byV77yb5LiL6L296K6w5b2V54us56uL5oiQ6aG177yb5LiJ6aG15aS06YOoL+WuveW6pi/lvLnnqpfnu5/kuIDvvJttYWNPUyDlkK/liqjlmaggdjEuOC40IiwKICAidXJsIjogImh0dHBzOi8vZ2l0aHViLmNvbS9SaW50b1Rhbi9RWWluZy1Mb2NhbC9yZWxlYXNlcy9sYXRlc3QiLAogICJ1cmxfZ2l0ZWUiOiAiaHR0cHM6Ly9naXRlZS5jb20vcmludG8tdGFuL3F5aW5nLWxvY2FsL3JlbGVhc2VzIiwKICAibWlycm9yIjogImh0dHBzOi8vZ2l0ZWUuY29tL3JpbnRvLXRhbi9xeWluZy1sb2NhbC9yYXcvbWFpbi92ZXJzaW9uLmpzb24iLAogICJwYXRjaGVzIjogWwogICAgewogICAgICAiZnJvbSI6ICIxLjIxIiwKICAgICAgInVybCI6ICJodHRwczovL2dpdGh1Yi5jb20vUmludG9UYW4vUVlpbmctTG9jYWwvcmVsZWFzZXMvZG93bmxvYWQvdjEuMjcvUVlpbmctTG9jYWwtdjEuMjctZnJvbS0xLjIxLXBhdGNoLnppcCIsCiAgICAgICJzaXplIjogMjY3MDUwMywKICAgICAgInNoYTI1NiI6ICJmYjBhZjAzZWE2MDI4OWQyMDk2ZjFmNmI0ZWYzY2Y2ZmFkMmU1ODkwNzM5ODZkN2QzNWZkZjk2ZmE4OTlkYTE4IiwKICAgICAgInVybF9naXRlZSI6ICJodHRwczovL2dpdGVlLmNvbS9yaW50by10YW4vcXlpbmctbG9jYWwvcmVsZWFzZXMvZG93bmxvYWQvdjEuMjcvUVlpbmctTG9jYWwtdjEuMjctZnJvbS0xLjIxLXBhdGNoLnppcCIKICAgIH0sCiAgICB7CiAgICAgICJmcm9tIjogIjEuMjIiLAogICAgICAidXJsIjogImh0dHBzOi8vZ2l0aHViLmNvbS9SaW50b1Rhbi9RWWluZy1Mb2NhbC9yZWxlYXNlcy9kb3dubG9hZC92MS4yNy9RWWluZy1Mb2NhbC12MS4yNy1mcm9tLTEuMjItcGF0Y2guemlwIiwKICAgICAgInNpemUiOiAyNjcwNTAzLAogICAgICAic2hhMjU2IjogIjY2OGQwZTBiZDgxOTIyY2E0NDQyM2FmNDY2ODI0ZjAyMTJlODc4MTBjMTc3MDhjMTBlNDEzMmFmNjhmMDRiMjEiLAogICAgICAidXJsX2dpdGVlIjogImh0dHBzOi8vZ2l0ZWUuY29tL3JpbnRvLXRhbi9xeWluZy1sb2NhbC9yZWxlYXNlcy9kb3dubG9hZC92MS4yNy9RWWluZy1Mb2NhbC12MS4yNy1mcm9tLTEuMjItcGF0Y2guemlwIgogICAgfSwKICAgIHsKICAgICAgImZyb20iOiAiMS4yMyIsCiAgICAgICJ1cmwiOiAiaHR0cHM6Ly9naXRodWIuY29tL1JpbnRvVGFuL1FZaW5nLUxvY2FsL3JlbGVhc2VzL2Rvd25sb2FkL3YxLjI3L1FZaW5nLUxvY2FsLXYxLjI3LWZyb20tMS4yMy1wYXRjaC56aXAiLAogICAgICAic2l6ZSI6IDI2NzA1MDMsCiAgICAgICJzaGEyNTYiOiAiMmU3ZTdjYmNmZGE0NWE0YTI3MWNlN2JjNmI3OTRiZTQyYzA3MGU1NTc4YzVhY2Q4YzIyOTI0ODhlMTBjN2Q5ZiIsCiAgICAgICJ1cmxfZ2l0ZWUiOiAiaHR0cHM6Ly9naXRlZS5jb20vcmludG8tdGFuL3F5aW5nLWxvY2FsL3JlbGVhc2VzL2Rvd25sb2FkL3YxLjI3L1FZaW5nLUxvY2FsLXYxLjI3LWZyb20tMS4yMy1wYXRjaC56aXAiCiAgICB9LAogICAgewogICAgICAiZnJvbSI6ICIxLjI0IiwKICAgICAgInVybCI6ICJodHRwczovL2dpdGh1Yi5jb20vUmludG9UYW4vUVlpbmctTG9jYWwvcmVsZWFzZXMvZG93bmxvYWQvdjEuMjcvUVlpbmctTG9jYWwtdjEuMjctZnJvbS0xLjI0LXBhdGNoLnppcCIsCiAgICAgICJzaXplIjogMjY3MDUwMywKICAgICAgInNoYTI1NiI6ICJhZWM5MzE0M2Y2OTI1YTU4NGNhNGVhZjZlMmI2NDVkNmE4OGY4ZWFjOWI2OWJiNzliMWViOTE2OGFjY2IxYmI4IiwKICAgICAgInVybF9naXRlZSI6ICJodHRwczovL2dpdGVlLmNvbS9yaW50by10YW4vcXlpbmctbG9jYWwvcmVsZWFzZXMvZG93bmxvYWQvdjEuMjcvUVlpbmctTG9jYWwtdjEuMjctZnJvbS0xLjI0LXBhdGNoLnppcCIKICAgIH0sCiAgICB7CiAgICAgICJmcm9tIjogIjEuMjUiLAogICAgICAidXJsIjogImh0dHBzOi8vZ2l0aHViLmNvbS9SaW50b1Rhbi9RWWluZy1Mb2NhbC9yZWxlYXNlcy9kb3dubG9hZC92MS4yNy9RWWluZy1Mb2NhbC12MS4yNy1mcm9tLTEuMjUtcGF0Y2guemlwIiwKICAgICAgInNpemUiOiAyNjcwNTAzLAogICAgICAic2hhMjU2IjogImVlNjA5ZmU1NDk2OGUzNDhmZGE1ZGRlZDJhYjQxNGI2YzJkZmI3NTAyMzY1N2I5MTA2ZjY0ZTM4Y2VjOTQ3NDgiLAogICAgICAidXJsX2dpdGVlIjogImh0dHBzOi8vZ2l0ZWUuY29tL3JpbnRvLXRhbi9xeWluZy1sb2NhbC9yZWxlYXNlcy9kb3dubG9hZC92MS4yNy9RWWluZy1Mb2NhbC12MS4yNy1mcm9tLTEuMjUtcGF0Y2guemlwIgogICAgfSwKICAgIHsKICAgICAgImZyb20iOiAiMS4yNiIsCiAgICAgICJ1cmwiOiAiaHR0cHM6Ly9naXRodWIuY29tL1JpbnRvVGFuL1FZaW5nLUxvY2FsL3JlbGVhc2VzL2Rvd25sb2FkL3YxLjI3L1FZaW5nLUxvY2FsLXYxLjI3LWZyb20tMS4yNi1wYXRjaC56aXAiLAogICAgICAic2l6ZSI6IDI2NzA1MDMsCiAgICAgICJzaGEyNTYiOiAiMTAzYmI0Njg4N2IxMDAyYjg2MjhjOGQxMGViMTFlNmMxZjI5OWU0YTQ0ODE3MDM0OGMxODA3MDNmYzAyMTUzOCIsCiAgICAgICJ1cmxfZ2l0ZWUiOiAiaHR0cHM6Ly9naXRlZS5jb20vcmludG8tdGFuL3F5aW5nLWxvY2FsL3JlbGVhc2VzL2Rvd25sb2FkL3YxLjI3L1FZaW5nLUxvY2FsLXYxLjI3LWZyb20tMS4yNi1wYXRjaC56aXAiCiAgICB9CiAgXSwKICAicmVxdWlyZV9mdWxsIjogZmFsc2UsCiAgIm1heF9nYXAiOiA1LAogICJydW50aW1lIjogInJ0LWIwYzQyNzk2YTE5ZiIsCiAgInByb3RvIjogMiwKICAiemlwIjogewogICAgInVybCI6ICJodHRwczovL2dpdGh1Yi5jb20vUmludG9UYW4vUVlpbmctTG9jYWwvcmVsZWFzZXMvZG93bmxvYWQvdjEuMjcvUVlpbmctTG9jYWwtdjEuMjctd2luZG93cy1wb3J0YWJsZS56aXAiLAogICAgInNpemUiOiA3NzkzMjQwNCwKICAgICJzaGEyNTYiOiAiMTlmMzNkNTBmMTI3MjM5NjhhMGQzYzA0MzI4YzJkOTE0ZTk1NjY1YTczYjllMjU2ZGRmZmQ2OTRkZDYwOWNkMCIsCiAgICAidXJsX2dpdGVlIjogImh0dHBzOi8vZ2l0ZWUuY29tL3JpbnRvLXRhbi9xeWluZy1sb2NhbC9yZWxlYXNlcy9kb3dubG9hZC92MS4yNy9RWWluZy1Mb2NhbC12MS4yNy13aW5kb3dzLXBvcnRhYmxlLnppcCIKICB9Cn0K\"}",
+   "expect": "ok",
+   "version": "1.27"
+  },
+  {
+   "id": "E02",
+   "desc": "Gitee API content 带换行仍可解码",
+   "input": "{\"encoding\": \"base64\", \"content\": \"ewogICJ2ZXJzaW9uIjogIjEuMjciLAogICJkYXRlIjogIjIwMjYtMTItMzAi\\nLAogICJub3RlcyI6ICLmibnph4/kuIvovb3mlLnniYjvvIjpgJDmnaHljaHn\\niYfvvJrmuIXmmbDluqYgLyDnsbvlnosgLyDnm7TmjqXkuIvovb0gKyDmibnp\\nh4/orr7nva4gKyDlhajpg6jkuIvovb0gKyDmlrDkuIvovb3pmJ/liJfvvInv\\nvJvlhbPkuo7pnaLmnb/mlrDlop4gUSZB44CB55m75b2V5oCB6aG15YeP6LSf\\n44CB5rWP6KeI5Zmo5omp5bGV54us56uL5oiQ6aG15LiO55yf5a6e55WM6Z2i\\n5oyH5byV77yb5LiL6L296K6w5b2V54us56uL5oiQ6aG177yb5LiJ6aG15aS0\\n6YOoL+WuveW6pi/lvLnnqpfnu5/kuIDvvJttYWNPUyDlkK/liqjlmaggdjEu\\nOC40IiwKICAidXJsIjogImh0dHBzOi8vZ2l0aHViLmNvbS9SaW50b1Rhbi9R\\nWWluZy1Mb2NhbC9yZWxlYXNlcy9sYXRlc3QiLAogICJ1cmxfZ2l0ZWUiOiAi\\naHR0cHM6Ly9naXRlZS5jb20vcmludG8tdGFuL3F5aW5nLWxvY2FsL3JlbGVh\\nc2VzIiwKICAibWlycm9yIjogImh0dHBzOi8vZ2l0ZWUuY29tL3JpbnRvLXRh\\nbi9xeWluZy1sb2NhbC9yYXcvbWFpbi92ZXJzaW9uLmpzb24iLAogICJwYXRj\\naGVzIjogWwogICAgewogICAgICAiZnJvbSI6ICIxLjIxIiwKICAgICAgInVy\\nbCI6ICJodHRwczovL2dpdGh1Yi5jb20vUmludG9UYW4vUVlpbmctTG9jYWwv\\ncmVsZWFzZXMvZG93bmxvYWQvdjEuMjcvUVlpbmctTG9jYWwtdjEuMjctZnJv\\nbS0xLjIxLXBhdGNoLnppcCIsCiAgICAgICJzaXplIjogMjY3MDUwMywKICAg\\nICAgInNoYTI1NiI6ICJmYjBhZjAzZWE2MDI4OWQyMDk2ZjFmNmI0ZWYzY2Y2\\nZmFkMmU1ODkwNzM5ODZkN2QzNWZkZjk2ZmE4OTlkYTE4IiwKICAgICAgInVy\\nbF9naXRlZSI6ICJodHRwczovL2dpdGVlLmNvbS9yaW50by10YW4vcXlpbmct\\nbG9jYWwvcmVsZWFzZXMvZG93bmxvYWQvdjEuMjcvUVlpbmctTG9jYWwtdjEu\\nMjctZnJvbS0xLjIxLXBhdGNoLnppcCIKICAgIH0sCiAgICB7CiAgICAgICJm\\ncm9tIjogIjEuMjIiLAogICAgICAidXJsIjogImh0dHBzOi8vZ2l0aHViLmNv\\nbS9SaW50b1Rhbi9RWWluZy1Mb2NhbC9yZWxlYXNlcy9kb3dubG9hZC92MS4y\\nNy9RWWluZy1Mb2NhbC12MS4yNy1mcm9tLTEuMjItcGF0Y2guemlwIiwKICAg\\nICAgInNpemUiOiAyNjcwNTAzLAogICAgICAic2hhMjU2IjogIjY2OGQwZTBi\\nZDgxOTIyY2E0NDQyM2FmNDY2ODI0ZjAyMTJlODc4MTBjMTc3MDhjMTBlNDEz\\nMmFmNjhmMDRiMjEiLAogICAgICAidXJsX2dpdGVlIjogImh0dHBzOi8vZ2l0\\nZWUuY29tL3JpbnRvLXRhbi9xeWluZy1sb2NhbC9yZWxlYXNlcy9kb3dubG9h\\nZC92MS4yNy9RWWluZy1Mb2NhbC12MS4yNy1mcm9tLTEuMjItcGF0Y2guemlw\\nIgogICAgfSwKICAgIHsKICAgICAgImZyb20iOiAiMS4yMyIsCiAgICAgICJ1\\ncmwiOiAiaHR0cHM6Ly9naXRodWIuY29tL1JpbnRvVGFuL1FZaW5nLUxvY2Fs\\nL3JlbGVhc2VzL2Rvd25sb2FkL3YxLjI3L1FZaW5nLUxvY2FsLXYxLjI3LWZy\\nb20tMS4yMy1wYXRjaC56aXAiLAogICAgICAic2l6ZSI6IDI2NzA1MDMsCiAg\\nICAgICJzaGEyNTYiOiAiMmU3ZTdjYmNmZGE0NWE0YTI3MWNlN2JjNmI3OTRi\\nZTQyYzA3MGU1NTc4YzVhY2Q4YzIyOTI0ODhlMTBjN2Q5ZiIsCiAgICAgICJ1\\ncmxfZ2l0ZWUiOiAiaHR0cHM6Ly9naXRlZS5jb20vcmludG8tdGFuL3F5aW5n\\nLWxvY2FsL3JlbGVhc2VzL2Rvd25sb2FkL3YxLjI3L1FZaW5nLUxvY2FsLXYx\\nLjI3LWZyb20tMS4yMy1wYXRjaC56aXAiCiAgICB9LAogICAgewogICAgICAi\\nZnJvbSI6ICIxLjI0IiwKICAgICAgInVybCI6ICJodHRwczovL2dpdGh1Yi5j\\nb20vUmludG9UYW4vUVlpbmctTG9jYWwvcmVsZWFzZXMvZG93bmxvYWQvdjEu\\nMjcvUVlpbmctTG9jYWwtdjEuMjctZnJvbS0xLjI0LXBhdGNoLnppcCIsCiAg\\nICAgICJzaXplIjogMjY3MDUwMywKICAgICAgInNoYTI1NiI6ICJhZWM5MzE0\\nM2Y2OTI1YTU4NGNhNGVhZjZlMmI2NDVkNmE4OGY4ZWFjOWI2OWJiNzliMWVi\\nOTE2OGFjY2IxYmI4IiwKICAgICAgInVybF9naXRlZSI6ICJodHRwczovL2dp\\ndGVlLmNvbS9yaW50by10YW4vcXlpbmctbG9jYWwvcmVsZWFzZXMvZG93bmxv\\nYWQvdjEuMjcvUVlpbmctTG9jYWwtdjEuMjctZnJvbS0xLjI0LXBhdGNoLnpp\\ncCIKICAgIH0sCiAgICB7CiAgICAgICJmcm9tIjogIjEuMjUiLAogICAgICAi\\ndXJsIjogImh0dHBzOi8vZ2l0aHViLmNvbS9SaW50b1Rhbi9RWWluZy1Mb2Nh\\nbC9yZWxlYXNlcy9kb3dubG9hZC92MS4yNy9RWWluZy1Mb2NhbC12MS4yNy1m\\ncm9tLTEuMjUtcGF0Y2guemlwIiwKICAgICAgInNpemUiOiAyNjcwNTAzLAog\\nICAgICAic2hhMjU2IjogImVlNjA5ZmU1NDk2OGUzNDhmZGE1ZGRlZDJhYjQx\\nNGI2YzJkZmI3NTAyMzY1N2I5MTA2ZjY0ZTM4Y2VjOTQ3NDgiLAogICAgICAi\\ndXJsX2dpdGVlIjogImh0dHBzOi8vZ2l0ZWUuY29tL3JpbnRvLXRhbi9xeWlu\\nZy1sb2NhbC9yZWxlYXNlcy9kb3dubG9hZC92MS4yNy9RWWluZy1Mb2NhbC12\\nMS4yNy1mcm9tLTEuMjUtcGF0Y2guemlwIgogICAgfSwKICAgIHsKICAgICAg\\nImZyb20iOiAiMS4yNiIsCiAgICAgICJ1cmwiOiAiaHR0cHM6Ly9naXRodWIu\\nY29tL1JpbnRvVGFuL1FZaW5nLUxvY2FsL3JlbGVhc2VzL2Rvd25sb2FkL3Yx\\nLjI3L1FZaW5nLUxvY2FsLXYxLjI3LWZyb20tMS4yNi1wYXRjaC56aXAiLAog\\nICAgICAic2l6ZSI6IDI2NzA1MDMsCiAgICAgICJzaGEyNTYiOiAiMTAzYmI0\\nNjg4N2IxMDAyYjg2MjhjOGQxMGViMTFlNmMxZjI5OWU0YTQ0ODE3MDM0OGMx\\nODA3MDNmYzAyMTUzOCIsCiAgICAgICJ1cmxfZ2l0ZWUiOiAiaHR0cHM6Ly9n\\naXRlZS5jb20vcmludG8tdGFuL3F5aW5nLWxvY2FsL3JlbGVhc2VzL2Rvd25s\\nb2FkL3YxLjI3L1FZaW5nLUxvY2FsLXYxLjI3LWZyb20tMS4yNi1wYXRjaC56\\naXAiCiAgICB9CiAgXSwKICAicmVxdWlyZV9mdWxsIjogZmFsc2UsCiAgIm1h\\neF9nYXAiOiA1LAogICJydW50aW1lIjogInJ0LWIwYzQyNzk2YTE5ZiIsCiAg\\nInByb3RvIjogMiwKICAiemlwIjogewogICAgInVybCI6ICJodHRwczovL2dp\\ndGh1Yi5jb20vUmludG9UYW4vUVlpbmctTG9jYWwvcmVsZWFzZXMvZG93bmxv\\nYWQvdjEuMjcvUVlpbmctTG9jYWwtdjEuMjctd2luZG93cy1wb3J0YWJsZS56\\naXAiLAogICAgInNpemUiOiA3NzkzMjQwNCwKICAgICJzaGEyNTYiOiAiMTlm\\nMzNkNTBmMTI3MjM5NjhhMGQzYzA0MzI4YzJkOTE0ZTk1NjY1YTczYjllMjU2\\nZGRmZmQ2OTRkZDYwOWNkMCIsCiAgICAidXJsX2dpdGVlIjogImh0dHBzOi8v\\nZ2l0ZWUuY29tL3JpbnRvLXRhbi9xeWluZy1sb2NhbC9yZWxlYXNlcy9kb3du\\nbG9hZC92MS4yNy9RWWluZy1Mb2NhbC12MS4yNy13aW5kb3dzLXBvcnRhYmxl\\nLnppcCIKICB9Cn0K\"}",
+   "expect": "ok",
+   "version": "1.27"
+  },
+  {
+   "id": "E03",
+   "desc": "Gitee API encoding 不是 base64",
+   "input": "{\"encoding\": \"utf-8\", \"content\": \"e30=\"}",
+   "expect": "error",
+   "contains": "base64"
+  },
+  {
+   "id": "E04",
+   "desc": "Gitee API content 非法 base64",
+   "input": "{\"encoding\": \"base64\", \"content\": \"@@@\"}",
+   "expect": "error",
+   "contains": "base64"
+  },
+  {
+   "id": "E05",
+   "desc": "Gitee API 缺少 content",
+   "input": "{\"encoding\": \"base64\"}",
+   "expect": "error",
+   "contains": "content"
+  },
+  {
+   "id": "E06",
+   "desc": "Gitee API 返回不是 JSON",
+   "input": "<html>rate limited</html>",
+   "expect": "error",
+   "contains": "合法 JSON"
+  }
+ ]
+}

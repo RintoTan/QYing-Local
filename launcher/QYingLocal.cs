@@ -13,6 +13,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.IO;
 using Microsoft.Win32;
 using System.Net;
@@ -528,7 +529,7 @@ namespace QYingLocal
         private static readonly string[] AllowFiles = { "qingying_web.py", "qingying_run.py", "使用说明.txt", "start.bat", "stop.bat" };
         private static readonly string[] DenyParts = { "vendor-media-parser/data/", "vendor-media-parser/logs/", "vendor-media-parser/.env", "vendor-media-parser/cookies.txt", "__pycache__/", ".env" };
 
-        private static bool IsAllowed(string rel)
+        public static bool IsAllowed(string rel)
         {
             rel = rel.Replace('\\', '/');
             if (rel.Length == 0 || rel.StartsWith("/")) return false;
@@ -552,8 +553,128 @@ namespace QYingLocal
             try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
         }
 
-        /// <summary>v1.12：全量更新 —— 用解压好的完整包覆盖程序文件；保留用户数据（data / cookies.txt / .env / logs / update）；
-        /// 备份将被覆盖的非 runtime 文件，失败可逐个写回。QYingLocal.exe 同样只暂存，由自检通过后改名让位替换。</summary>
+        private const string NewFilesRecord = "_qy_new_files.txt";
+
+        /// <summary>用户数据与更新器自身目录：完整包覆盖与回滚清理都绝不触碰。</summary>
+        private static bool IsPreservedPath(string rel)
+        {
+            string low = (rel ?? "").Replace('\\', '/').ToLowerInvariant();
+            string[] preserved = new string[] { "vendor-media-parser/data/", "vendor-media-parser/logs/", "vendor-media-parser/.env",
+                                                "vendor-media-parser/cookies.txt", ".env", "cookies.txt", "update/" };
+            foreach (string pat in preserved)
+            {
+                if (low == pat || low.StartsWith(pat)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>记录“安装前不存在”的新增文件（相对路径，逐行落盘），供失败回滚时删除。仅写入备份目录内部。</summary>
+        private static void AppendNewFileRecord(string backupDir, string rel)
+        {
+            try
+            {
+                string p = Path.Combine(backupDir, NewFilesRecord);
+                byte[] b = new UTF8Encoding(false).GetBytes(rel.Replace('\\', '/') + "\n");
+                using (FileStream fs = new FileStream(p, FileMode.Append, FileAccess.Write, FileShare.Read))
+                {
+                    fs.Write(b, 0, b.Length);
+                    fs.Flush();
+                }
+            }
+            catch (Exception ex) { LauncherLog.Write("记录新增文件失败: " + rel + " · " + ex.Message); }
+        }
+
+        private static List<string> ReadNewFileRecords(string backupDir)
+        {
+            List<string> list = new List<string>();
+            try
+            {
+                string p = Path.Combine(backupDir, NewFilesRecord);
+                if (!File.Exists(p)) return list;
+                foreach (string line in File.ReadAllLines(p, Encoding.UTF8))
+                {
+                    string rel = line.Trim();
+                    if (rel.Length > 0) list.Add(rel);
+                }
+            }
+            catch (Exception) { }
+            return list;
+        }
+
+        /// <summary>删除本次安装新增的文件（限定在 baseDir 内，跳过用户数据与 update 目录）。</summary>
+        private static int DeleteInstalledNewFiles(string baseDir, string backupDir, Action<string> log)
+        {
+            int n = 0;
+            string baseFull = Path.GetFullPath(baseDir).TrimEnd('\\') + "\\";
+            List<string> recs = ReadNewFileRecords(backupDir);
+            foreach (string raw in recs)
+            {
+                string rel = raw.Replace('\\', '/');
+                if (rel.Length == 0) continue;
+                string low = rel.ToLowerInvariant();
+                if (low.StartsWith("update/") || IsPreservedPath(rel)) continue;
+                string full;
+                try { full = Path.GetFullPath(Path.Combine(baseDir, rel.Replace('/', '\\'))); }
+                catch (Exception) { continue; }
+                if (!full.StartsWith(baseFull, StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    if (File.Exists(full)) { File.Delete(full); n++; log("回滚清理新增文件: " + rel); }
+                }
+                catch (Exception ex) { log("清理新增文件失败: " + rel + " · " + ex.Message); }
+            }
+            return n;
+        }
+
+        private static void RestoreCopiedFiles(string baseDir, string backupDir, List<string> done, Action<string> log)
+        {
+            foreach (string rel in done)
+            {
+                try
+                {
+                    string bak = Path.Combine(backupDir, rel);
+                    string dst = Path.Combine(baseDir, rel);
+                    if (File.Exists(bak)) File.Copy(bak, dst, true);
+                    else if (File.Exists(dst)) File.Delete(dst);
+                }
+                catch (Exception ex2) { log("回滚失败: " + rel + " · " + ex2.Message); }
+            }
+        }
+
+        /// <summary>
+        /// runtime 目录回滚：把 update\backup\runtime 移回 baseDir\runtime（目标若为半覆盖的新 runtime 先整目录删除）。
+        /// movedOut=false 表示本次并未移动旧 runtime（旧版本没有 runtime 或包内无 runtime）。
+        /// 失败时保留备份目录并返回 false，由调用方明确报告，绝不宣称已恢复。
+        /// </summary>
+        private static bool RestoreRuntimeDir(string baseDir, string backupDir, bool movedOut, bool hadOld, Action<string> log)
+        {
+            string runtimeDir = Path.Combine(baseDir, "runtime");
+            string runtimeBak = Path.Combine(backupDir, "runtime");
+            if (movedOut && Directory.Exists(runtimeBak))
+            {
+                try
+                {
+                    if (Directory.Exists(runtimeDir)) Directory.Delete(runtimeDir, true);
+                    Directory.Move(runtimeBak, runtimeDir);
+                    log("已恢复旧 runtime 目录");
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    log("恢复旧 runtime 失败: " + ex.Message + "（备份保留在 " + runtimeBak + "）");
+                    return false;
+                }
+            }
+            if (!movedOut && !hadOld && Directory.Exists(runtimeDir))
+            {
+                try { Directory.Delete(runtimeDir, true); log("已清理新增的 runtime 目录"); }
+                catch (Exception ex) { log("清理新增 runtime 失败: " + ex.Message); return false; }
+            }
+            return true;
+        }
+
+        /// <summary>v1.12/v1.28：全量更新 —— 先备份旧 runtime（整目录同卷移动），再覆盖程序文件；保留用户数据；
+        /// 备份失败立即终止；失败时恢复旧文件、删除新增文件、移回旧 runtime。QYingLocal.exe 只暂存，自检通过后替换。</summary>
         public static bool ApplyFull(string baseDir, string srcDir, Action<string> log, bool keepBackup)
         {
             if (log == null) log = LauncherLog.Write;
@@ -562,21 +683,44 @@ namespace QYingLocal
             string srcFull = Path.GetFullPath(srcDir).TrimEnd('\\') + "\\";
             if (!Directory.Exists(srcDir)) { log("完整包目录不存在: " + srcDir); return false; }
             string backupDir = Path.Combine(baseDir, @"update\backup");
-            string[] preserved = new string[] { "vendor-media-parser/data/", "vendor-media-parser/logs/", "vendor-media-parser/.env",
-                                                "vendor-media-parser/cookies.txt", ".env", "cookies.txt", "update/" };
+            string runtimeDir = Path.Combine(baseDir, "runtime");
+            string runtimeBak = Path.Combine(backupDir, "runtime");
+            bool runtimeHadOld = Directory.Exists(runtimeDir);
+            bool runtimeMovedOut = false;
             List<string> done = new List<string>();
             int copied = 0, backed = 0, skipped = 0;
             try
             {
                 if (Directory.Exists(backupDir)) Directory.Delete(backupDir, true);
                 Directory.CreateDirectory(backupDir);
+            }
+            catch (Exception ex)
+            {
+                log("准备备份目录失败，已终止更新（未改动任何程序文件）: " + ex.Message);
+                return false;
+            }
+            // v1.28：旧 runtime 必须先成功移动进备份目录，才允许覆盖任何文件
+            if (runtimeHadOld && Directory.Exists(Path.Combine(srcDir, "runtime")))
+            {
+                try
+                {
+                    Directory.Move(runtimeDir, runtimeBak);
+                    runtimeMovedOut = true;
+                    log("已备份旧 runtime → update\\backup\\runtime");
+                }
+                catch (Exception ex)
+                {
+                    log("备份旧 runtime 失败，已终止更新（未覆盖任何程序文件）: " + ex.Message);
+                    return false;
+                }
+            }
+            try
+            {
                 foreach (string f in Directory.GetFiles(srcDir, "*", SearchOption.AllDirectories))
                 {
                     string rel = f.Substring(srcFull.Length).Replace('\\', '/');
                     string low = rel.ToLowerInvariant();
-                    bool skip = false;
-                    foreach (string pat in preserved) { if (low == pat || low.StartsWith(pat)) { skip = true; break; } }
-                    if (skip) { skipped++; continue; }
+                    if (IsPreservedPath(rel)) { skipped++; continue; }
                     string dst = Path.GetFullPath(Path.Combine(baseDir, rel.Replace('/', '\\')));
                     if (!dst.StartsWith(baseFull, StringComparison.OrdinalIgnoreCase)) continue;
                     if (string.Equals(rel, "QYingLocal.exe", StringComparison.OrdinalIgnoreCase))
@@ -591,7 +735,8 @@ namespace QYingLocal
                         continue;
                     }
                     bool isRuntime = low.StartsWith("runtime/");
-                    if (File.Exists(dst) && !isRuntime)
+                    bool existed = File.Exists(dst);
+                    if (existed && !isRuntime)
                     {
                         string bak = Path.Combine(backupDir, rel.Replace('/', '\\'));
                         Directory.CreateDirectory(Path.GetDirectoryName(bak));
@@ -600,7 +745,11 @@ namespace QYingLocal
                     }
                     Directory.CreateDirectory(Path.GetDirectoryName(dst));
                     File.Copy(f, dst, true);
-                    if (!isRuntime) done.Add(rel.Replace('/', '\\'));
+                    if (!isRuntime)
+                    {
+                        done.Add(rel.Replace('/', '\\'));
+                        if (!existed) AppendNewFileRecord(backupDir, rel);
+                    }
                     copied++;
                 }
                 log("完整包已应用：覆盖 " + copied + " 个文件（备份 " + backed + " 个，保留用户数据跳过 " + skipped + " 个）");
@@ -610,21 +759,15 @@ namespace QYingLocal
             catch (Exception ex)
             {
                 log("完整包应用失败，开始回滚: " + ex.Message);
-                foreach (string rel in done)
-                {
-                    try
-                    {
-                        string bak = Path.Combine(backupDir, rel);
-                        string dst = Path.Combine(baseDir, rel);
-                        if (File.Exists(bak)) File.Copy(bak, dst, true);
-                    }
-                    catch (Exception ex2) { log("回滚失败: " + rel + " · " + ex2.Message); }
-                }
+                RestoreCopiedFiles(baseDir, backupDir, done, log);
+                DeleteInstalledNewFiles(baseDir, backupDir, log);
+                bool rbOk = RestoreRuntimeDir(baseDir, backupDir, runtimeMovedOut, runtimeHadOld, log);
+                if (!rbOk) log("警告：完整包回滚不完整，旧 runtime 或文件未完全恢复，请保留 update\\backup 并人工处理");
                 return false;
             }
         }
 
-        /// <summary>用上一次 Apply 留下的备份目录把文件逐个写回（启动自检失败时回滚）。</summary>
+        /// <summary>用备份目录恢复：备份文件逐个写回、删除本次新增文件、旧 runtime 整目录移回。返回 false 表示至少一项失败。</summary>
         public static bool Restore(string baseDir, string backupDir, Action<string> log)
         {
             if (log == null) log = LauncherLog.Write;
@@ -632,16 +775,26 @@ namespace QYingLocal
             {
                 if (!Directory.Exists(backupDir)) { log("没有可回滚的备份目录: " + backupDir); return false; }
                 string full = Path.GetFullPath(backupDir).TrimEnd('\\') + "\\";
+                string baseFull = Path.GetFullPath(baseDir).TrimEnd('\\') + "\\";
                 int n = 0;
                 foreach (string f in Directory.GetFiles(backupDir, "*", SearchOption.AllDirectories))
                 {
                     string rel = f.Substring(full.Length);
+                    string low = rel.Replace('\\', '/').ToLowerInvariant();
+                    if (low == NewFilesRecord) continue;
+                    if (low == "runtime" || low.StartsWith("runtime\\") || low.StartsWith("runtime/")) continue;   // 目录单独移动
+                    if (IsPreservedPath(rel)) continue;
                     string dst = Path.Combine(baseDir, rel);
+                    string dstFull = Path.GetFullPath(dst);
+                    if (!dstFull.StartsWith(baseFull, StringComparison.OrdinalIgnoreCase)) continue;
                     Directory.CreateDirectory(Path.GetDirectoryName(dst));
                     File.Copy(f, dst, true);
                     n++;
                 }
-                log("已回滚 " + n + " 个文件");
+                int removed = DeleteInstalledNewFiles(baseDir, backupDir, log);
+                bool runtimeOk = RestoreRuntimeDir(baseDir, backupDir, true, true, log);
+                if (!runtimeOk) return false;
+                log("已回滚 " + n + " 个文件" + (removed > 0 ? "，清理 " + removed + " 个新增文件" : ""));
                 return true;
             }
             catch (Exception ex)
@@ -729,9 +882,11 @@ namespace QYingLocal
                         continue;
                     }
                     string dst = Path.Combine(baseDir, rel);
+                    bool existed = File.Exists(dst);
                     Directory.CreateDirectory(Path.GetDirectoryName(dst));
                     File.Copy(src, dst, true);
                     done.Add(rel);
+                    if (!existed) AppendNewFileRecord(backupDir, rel);
                     copied++;
                 }
                 log("补丁已应用：覆盖 " + copied + " 个文件" + (stagedExe > 0 ? "；已暂存新启动器，自检通过后替换" : ""));
@@ -746,18 +901,885 @@ namespace QYingLocal
             catch (Exception ex)
             {
                 log("应用补丁失败，开始回滚: " + ex.Message);
-                foreach (string rel in done)
-                {
-                    try
-                    {
-                        string bak = Path.Combine(backupDir, rel);
-                        string dst = Path.Combine(baseDir, rel);
-                        if (File.Exists(bak)) File.Copy(bak, dst, true);
-                    }
-                    catch (Exception ex2) { log("回滚失败: " + rel + " · " + ex2.Message); }
-                }
+                RestoreCopiedFiles(baseDir, backupDir, done, log);
+                DeleteInstalledNewFiles(baseDir, backupDir, log);
+                TryDelete(Path.Combine(baseDir, @"update\QYingLocal.new.exe"));
                 return false;
             }
+        }
+    }
+
+    // ===================== INT-02B-11-A：严格 JSON 解析器（无第三方依赖，C# 5 / .NET 4.8） =====================
+
+    /// <summary>更新阶段判定（纯函数，供崩溃恢复与 C# 测试共用）。</summary>
+    internal static class QyUpdatePolicy
+    {
+        /// <summary>这些阶段代表“更新已经开始并可能改动文件”，启动时发现即视为上次更新未完成。</summary>
+        public static bool IsIncompletePhase(string phase)
+        {
+            return phase == "check" || phase == "download" || phase == "verify" || phase == "stop"
+                || phase == "apply" || phase == "start" || phase == "rollback";
+        }
+
+        /// <summary>终止阶段：done / failed / interrupted / restart（启动器已重载成功并退出旧进程）。</summary>
+        public static bool IsTerminalPhase(string phase)
+        {
+            return phase == "done" || phase == "failed" || phase == "interrupted" || phase == "restart";
+        }
+    }
+
+    internal sealed class QyJsonException : Exception
+    {
+        public QyJsonException(string message) : base(message) { }
+    }
+
+    /// <summary>严格 JSON 解析：拒绝重复键、尾随内容、非法转义、控制字符、越界整数、过深嵌套；字段名区分大小写。</summary>
+    internal static class QyJson
+    {
+        public const int MaxDepth = 32;
+        public const int MaxInputLength = 4 * 1024 * 1024;
+
+        public static object Parse(string text)
+        {
+            if (text == null) throw new QyJsonException("内容为空");
+            if (text.Length > MaxInputLength) throw new QyJsonException("JSON 内容过长");
+            if (text.Length > 0 && text[0] == '\uFEFF') text = text.Substring(1);
+            Parser p = new Parser(text);
+            return p.ParseRoot();
+        }
+
+        public static bool TryParse(string text, out object value, out string error)
+        {
+            value = null; error = "";
+            try { value = Parse(text); return true; }
+            catch (QyJsonException ex) { error = ex.Message; return false; }
+        }
+
+        private static object Require(Dictionary<string, object> obj, string key)
+        {
+            if (obj == null) throw new QyJsonException("对象为空");
+            object v;
+            if (!obj.TryGetValue(key, out v)) throw new QyJsonException("缺少字段: " + key);
+            return v;
+        }
+
+        public static bool HasKey(Dictionary<string, object> obj, string key)
+        {
+            return obj != null && obj.ContainsKey(key);
+        }
+
+        public static string GetStr(Dictionary<string, object> obj, string key)
+        {
+            object v = Require(obj, key);
+            string s = v as string;
+            if (s == null) throw new QyJsonException("字段 " + key + " 必须是字符串");
+            return s;
+        }
+
+        public static string OptStr(Dictionary<string, object> obj, string key)
+        {
+            object v;
+            if (obj == null || !obj.TryGetValue(key, out v)) return null;
+            string s = v as string;
+            if (s == null) throw new QyJsonException("字段 " + key + " 必须是字符串");
+            return s;
+        }
+
+        public static long GetLong(Dictionary<string, object> obj, string key)
+        {
+            object v = Require(obj, key);
+            if (!(v is long)) throw new QyJsonException("字段 " + key + " 必须是整数");
+            return (long)v;
+        }
+
+        /// <summary>可选整数字段：不存在返回 false；存在但不是整数（含越界、小数、字符串）抛异常。</summary>
+        public static bool TryGetOptLong(Dictionary<string, object> obj, string key, out long value)
+        {
+            value = 0;
+            object v;
+            if (obj == null || !obj.TryGetValue(key, out v)) return false;
+            if (v is long) { value = (long)v; return true; }
+            throw new QyJsonException("字段 " + key + " 必须是整数");
+        }
+
+        public static bool GetBool(Dictionary<string, object> obj, string key)
+        {
+            object v = Require(obj, key);
+            if (!(v is bool)) throw new QyJsonException("字段 " + key + " 必须是布尔值");
+            return (bool)v;
+        }
+
+        public static Dictionary<string, object> GetObj(Dictionary<string, object> obj, string key)
+        {
+            object v = Require(obj, key);
+            Dictionary<string, object> d = v as Dictionary<string, object>;
+            if (d == null) throw new QyJsonException("字段 " + key + " 必须是对象");
+            return d;
+        }
+
+        public static Dictionary<string, object> OptObj(Dictionary<string, object> obj, string key)
+        {
+            object v;
+            if (obj == null || !obj.TryGetValue(key, out v)) return null;
+            Dictionary<string, object> d = v as Dictionary<string, object>;
+            if (d == null) throw new QyJsonException("字段 " + key + " 必须是对象");
+            return d;
+        }
+
+        public static List<object> OptArr(Dictionary<string, object> obj, string key)
+        {
+            object v;
+            if (obj == null || !obj.TryGetValue(key, out v)) return null;
+            List<object> l = v as List<object>;
+            if (l == null) throw new QyJsonException("字段 " + key + " 必须是数组");
+            return l;
+        }
+
+        private sealed class Parser
+        {
+            private readonly string _s;
+            private int _i;
+            private int _depth;
+
+            public Parser(string s) { _s = s; _i = 0; _depth = 0; }
+
+            public object ParseRoot()
+            {
+                SkipWs();
+                object v = ParseValue();
+                SkipWs();
+                if (_i != _s.Length) throw new QyJsonException("JSON 末尾存在多余内容（位置 " + _i + "）");
+                return v;
+            }
+
+            private void SkipWs()
+            {
+                while (_i < _s.Length)
+                {
+                    char c = _s[_i];
+                    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') { _i++; continue; }
+                    break;
+                }
+            }
+
+            private object ParseValue()
+            {
+                if (_i >= _s.Length) throw new QyJsonException("JSON 意外结束");
+                char c = _s[_i];
+                if (c == '{') return ParseObject();
+                if (c == '[') return ParseArray();
+                if (c == '"') return ParseString();
+                if (c == 't') return ParseLiteral("true", true);
+                if (c == 'f') return ParseLiteral("false", false);
+                if (c == 'n') return ParseLiteral("null", null);
+                if (c == '-' || (c >= '0' && c <= '9')) return ParseNumber();
+                throw new QyJsonException("JSON 出现非法字符 '" + c + "'（位置 " + _i + "）");
+            }
+
+            private object ParseLiteral(string lit, object val)
+            {
+                if (_i + lit.Length > _s.Length || string.CompareOrdinal(_s, _i, lit, 0, lit.Length) != 0)
+                    throw new QyJsonException("非法字面量（位置 " + _i + "）");
+                _i += lit.Length;
+                return val;
+            }
+
+            private Dictionary<string, object> ParseObject()
+            {
+                _depth++;
+                if (_depth > MaxDepth) throw new QyJsonException("JSON 嵌套层级过深");
+                Dictionary<string, object> d = new Dictionary<string, object>(StringComparer.Ordinal);
+                _i++;
+                SkipWs();
+                if (_i < _s.Length && _s[_i] == '}') { _i++; _depth--; return d; }
+                while (true)
+                {
+                    SkipWs();
+                    if (_i >= _s.Length || _s[_i] != '"') throw new QyJsonException("对象的键必须是字符串（位置 " + _i + "）");
+                    string key = ParseString();
+                    if (d.ContainsKey(key)) throw new QyJsonException("JSON 存在重复的键: " + key);
+                    SkipWs();
+                    if (_i >= _s.Length || _s[_i] != ':') throw new QyJsonException("键后缺少冒号（位置 " + _i + "）");
+                    _i++;
+                    SkipWs();
+                    object val = ParseValue();
+                    d[key] = val;
+                    SkipWs();
+                    if (_i >= _s.Length) throw new QyJsonException("JSON 对象未闭合");
+                    char c = _s[_i];
+                    if (c == ',') { _i++; continue; }
+                    if (c == '}') { _i++; _depth--; return d; }
+                    throw new QyJsonException("JSON 对象中出现意外字符（位置 " + _i + "）");
+                }
+            }
+
+            private List<object> ParseArray()
+            {
+                _depth++;
+                if (_depth > MaxDepth) throw new QyJsonException("JSON 嵌套层级过深");
+                List<object> list = new List<object>();
+                _i++;
+                SkipWs();
+                if (_i < _s.Length && _s[_i] == ']') { _i++; _depth--; return list; }
+                while (true)
+                {
+                    SkipWs();
+                    list.Add(ParseValue());
+                    SkipWs();
+                    if (_i >= _s.Length) throw new QyJsonException("JSON 数组未闭合");
+                    char c = _s[_i];
+                    if (c == ',') { _i++; continue; }
+                    if (c == ']') { _i++; _depth--; return list; }
+                    throw new QyJsonException("JSON 数组中出现意外字符（位置 " + _i + "）");
+                }
+            }
+
+            private string ParseString()
+            {
+                _i++;
+                StringBuilder sb = new StringBuilder();
+                while (true)
+                {
+                    if (_i >= _s.Length) throw new QyJsonException("JSON 字符串未闭合");
+                    char c = _s[_i++];
+                    if (c == '"') return sb.ToString();
+                    if (c < ' ') throw new QyJsonException("字符串中包含未转义的控制字符");
+                    if (c != '\\') { sb.Append(c); continue; }
+                    if (_i >= _s.Length) throw new QyJsonException("字符串转义不完整");
+                    char e = _s[_i++];
+                    if (e == '"') sb.Append('"');
+                    else if (e == '\\') sb.Append('\\');
+                    else if (e == '/') sb.Append('/');
+                    else if (e == 'b') sb.Append('\b');
+                    else if (e == 'f') sb.Append('\f');
+                    else if (e == 'n') sb.Append('\n');
+                    else if (e == 'r') sb.Append('\r');
+                    else if (e == 't') sb.Append('\t');
+                    else if (e == 'u')
+                    {
+                        int cp = ReadHex4();
+                        if (cp >= 0xD800 && cp <= 0xDBFF)
+                        {
+                            if (_i + 1 >= _s.Length || _s[_i] != '\\' || _s[_i + 1] != 'u')
+                                throw new QyJsonException("字符串中存在未配对的高位代理项");
+                            _i += 2;
+                            int lo = ReadHex4();
+                            if (lo < 0xDC00 || lo > 0xDFFF) throw new QyJsonException("字符串中存在非法代理项对");
+                            int full = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                            sb.Append(char.ConvertFromUtf32(full));
+                        }
+                        else if (cp >= 0xDC00 && cp <= 0xDFFF)
+                        {
+                            throw new QyJsonException("字符串中存在孤立的低位代理项");
+                        }
+                        else
+                        {
+                            sb.Append((char)cp);
+                        }
+                    }
+                    else throw new QyJsonException("字符串中存在非法转义");
+                }
+            }
+
+            private int ReadHex4()
+            {
+                if (_i + 4 > _s.Length) throw new QyJsonException("\\u 转义不完整");
+                int v = 0;
+                for (int k = 0; k < 4; k++)
+                {
+                    char h = _s[_i + k];
+                    int d;
+                    if (h >= '0' && h <= '9') d = h - '0';
+                    else if (h >= 'a' && h <= 'f') d = h - 'a' + 10;
+                    else if (h >= 'A' && h <= 'F') d = h - 'A' + 10;
+                    else throw new QyJsonException("\\u 转义包含非法十六进制字符");
+                    v = (v << 4) | d;
+                }
+                _i += 4;
+                return v;
+            }
+
+            private object ParseNumber()
+            {
+                int start = _i;
+                if (_s[_i] == '-') _i++;
+                if (_i >= _s.Length) throw new QyJsonException("数字不完整");
+                if (_s[_i] == '0')
+                {
+                    _i++;
+                    if (_i < _s.Length && _s[_i] >= '0' && _s[_i] <= '9') throw new QyJsonException("数字存在前导零");
+                }
+                else if (_s[_i] >= '1' && _s[_i] <= '9')
+                {
+                    while (_i < _s.Length && _s[_i] >= '0' && _s[_i] <= '9') _i++;
+                }
+                else throw new QyJsonException("非法数字");
+                bool isFloat = false;
+                if (_i < _s.Length && _s[_i] == '.')
+                {
+                    isFloat = true;
+                    _i++;
+                    int ds = _i;
+                    while (_i < _s.Length && _s[_i] >= '0' && _s[_i] <= '9') _i++;
+                    if (_i == ds) throw new QyJsonException("小数点后缺少数字");
+                }
+                if (_i < _s.Length && (_s[_i] == 'e' || _s[_i] == 'E'))
+                {
+                    isFloat = true;
+                    _i++;
+                    if (_i < _s.Length && (_s[_i] == '+' || _s[_i] == '-')) _i++;
+                    int ds = _i;
+                    while (_i < _s.Length && _s[_i] >= '0' && _s[_i] <= '9') _i++;
+                    if (_i == ds) throw new QyJsonException("指数部分缺少数字");
+                }
+                string tok = _s.Substring(start, _i - start);
+                if (!isFloat)
+                {
+                    long lv;
+                    if (long.TryParse(tok, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out lv)) return lv;
+                    throw new QyJsonException("整数超出可表示范围: " + tok);
+                }
+                double dv;
+                if (!double.TryParse(tok, NumberStyles.Float, CultureInfo.InvariantCulture, out dv))
+                    throw new QyJsonException("数字格式非法: " + tok);
+                if (double.IsNaN(dv) || double.IsInfinity(dv)) throw new QyJsonException("数字超出范围: " + tok);
+                return dv;
+            }
+        }
+    }
+
+    // ===================== INT-02B-11-A：更新 URL 安全校验（仅 https + 明确主机白名单 + 默认端口） =====================
+
+    internal enum QyUrlKind { ManifestSource = 0, Asset = 1 }
+
+    internal static class QyUrl
+    {
+        public const int MaxRedirects = 3;
+
+        // 清单来源：GitHub raw / GitHub API / Gitee（raw 与 API 同域）
+        private static readonly string[] ManifestHosts = new string[]
+        {
+            "raw.githubusercontent.com",
+            "api.github.com",
+            "gitee.com"
+        };
+
+        // 资产下载：GitHub Release 入口与重定向落点 + Gitee 发布附件
+        // 说明：objects.githubusercontent.com / release-assets.githubusercontent.com 为 GitHub Release 302 落点；
+        // 需要 Windows 实机轮（11-06）用真实重定向逐跳确认最终主机清单是否有新增。
+        private static readonly string[] AssetHosts = new string[]
+        {
+            "github.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+            "gitee.com"
+        };
+
+        public static bool Validate(string url, QyUrlKind kind, out Uri uri, out string error)
+        {
+            uri = null; error = "";
+            if (string.IsNullOrEmpty(url)) { error = "URL 为空"; return false; }
+            if (url.Length > 2048) { error = "URL 过长"; return false; }
+            for (int i = 0; i < url.Length; i++)
+            {
+                char c = url[i];
+                if (c <= ' ' || c == '\\' || c == '\u007f') { error = "URL 包含空白、控制字符或反斜杠"; return false; }
+            }
+            Uri u;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out u)) { error = "URL 不是绝对地址"; return false; }
+            if (!string.Equals(u.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal))
+            {
+                error = "只允许 https 协议（实际为 " + u.Scheme + "）";
+                return false;
+            }
+            if (!string.IsNullOrEmpty(u.UserInfo)) { error = "URL 不允许携带用户信息"; return false; }
+            if (!u.IsDefaultPort || u.Port != 443) { error = "URL 不允许使用非标准端口（" + u.Port + "）"; return false; }
+            string host = (u.Host ?? "").ToLowerInvariant();
+            string[] allow = kind == QyUrlKind.ManifestSource ? ManifestHosts : AssetHosts;
+            bool ok = false;
+            for (int i = 0; i < allow.Length; i++)
+            {
+                if (string.Equals(host, allow[i], StringComparison.Ordinal)) { ok = true; break; }
+            }
+            if (!ok) { error = "URL 主机不在允许列表: " + host; return false; }
+            string path = u.AbsolutePath ?? "";
+            if (path.IndexOf("/../", StringComparison.Ordinal) >= 0 || path.EndsWith("/..", StringComparison.Ordinal))
+            {
+                error = "URL 路径包含上级目录跳转";
+                return false;
+            }
+            uri = u;
+            return true;
+        }
+
+        /// <summary>重定向单跳校验：解析 Location、检查次数上限、对目标地址复用同一 Validate。</summary>
+        public static bool ValidateRedirect(string currentUrl, string location, QyUrlKind kind, int redirectsSoFar, out Uri next, out string error)
+        {
+            next = null; error = "";
+            if (redirectsSoFar >= MaxRedirects) { error = "重定向次数超过 " + MaxRedirects + " 次"; return false; }
+            if (string.IsNullOrEmpty(location)) { error = "重定向缺少 Location"; return false; }
+            Uri cur;
+            if (!Uri.TryCreate(currentUrl, UriKind.Absolute, out cur)) { error = "当前地址非法"; return false; }
+            Uri cand;
+            if (!Uri.TryCreate(cur, location, out cand)) { error = "重定向地址非法"; return false; }
+            Uri ok;
+            if (!Validate(cand.AbsoluteUri, kind, out ok, out error))
+            {
+                error = "重定向目标被拒绝: " + error;
+                return false;
+            }
+            next = ok;
+            return true;
+        }
+    }
+
+    // ===================== INT-02B-11-A：受控重定向 HTTP 与下载校验 =====================
+
+    internal enum QyFetchStatus { Ok = 0, UnsafeUrl = 1, NetworkError = 2, HttpError = 3, TooManyRedirects = 4, TooLarge = 5 }
+    internal enum QyDownloadStatus { Ok = 0, NetworkError = 1, HttpError = 2, SizeMismatch = 3, ShaMismatch = 4, Security = 5, IoError = 6 }
+
+    internal delegate void QyDownloadProgress(int percent, long got, long total);
+
+    internal static class QyHttp
+    {
+        public const int MaxManifestBytes = 2 * 1024 * 1024;
+
+        public static string Sha256File(string path)
+        {
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            using (FileStream fs = File.OpenRead(path))
+            {
+                byte[] h = sha.ComputeHash(fs);
+                StringBuilder sb = new StringBuilder(64);
+                foreach (byte x in h) sb.Append(x.ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
+        private static void TryDelete(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
+        }
+
+        /// <summary>打开经过逐跳安全校验的响应：关闭自动重定向，最多 3 跳，每跳重新验证 https 与主机白名单。</summary>
+        private static HttpWebResponse OpenValidated(string url, QyUrlKind kind, string accept, int timeoutMs, IWebProxy proxy,
+            out int httpStatus, out QyFetchStatus fst, out string error)
+        {
+            httpStatus = 0; fst = QyFetchStatus.NetworkError; error = "";
+            Uri cur;
+            if (!QyUrl.Validate(url, kind, out cur, out error)) { fst = QyFetchStatus.UnsafeUrl; return null; }
+            for (int redirects = 0; redirects <= QyUrl.MaxRedirects; redirects++)
+            {
+                HttpWebRequest req;
+                try
+                {
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+                    req = (HttpWebRequest)WebRequest.Create(cur);
+                    req.AllowAutoRedirect = false;
+                    req.UserAgent = "QYingLocal/1.13";
+                    if (!string.IsNullOrEmpty(accept)) req.Accept = accept;
+                    req.Timeout = timeoutMs;
+                    req.ReadWriteTimeout = timeoutMs;
+                    req.KeepAlive = false;
+                    if (proxy != null) req.Proxy = proxy;
+                }
+                catch (Exception ex) { error = "创建请求失败: " + ex.Message; fst = QyFetchStatus.NetworkError; return null; }
+
+                HttpWebResponse resp = null;
+                try { resp = (HttpWebResponse)req.GetResponse(); }
+                catch (WebException we)
+                {
+                    HttpWebResponse wr = we.Response as HttpWebResponse;
+                    if (wr != null)
+                    {
+                        httpStatus = (int)wr.StatusCode;
+                        try { wr.Close(); } catch (Exception) { }
+                        error = "HTTP " + httpStatus + "（" + cur.Host + "）";
+                        fst = QyFetchStatus.HttpError;
+                        return null;
+                    }
+                    error = "网络错误: " + we.Message;
+                    fst = QyFetchStatus.NetworkError;
+                    return null;
+                }
+                catch (Exception ex) { error = "请求失败: " + ex.Message; fst = QyFetchStatus.NetworkError; return null; }
+
+                httpStatus = (int)resp.StatusCode;
+                int code = httpStatus;
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308)
+                {
+                    string loc = resp.Headers["Location"];
+                    try { resp.Close(); } catch (Exception) { }
+                    if (redirects >= QyUrl.MaxRedirects)
+                    {
+                        error = "重定向次数超过 " + QyUrl.MaxRedirects + " 次";
+                        fst = QyFetchStatus.TooManyRedirects;
+                        return null;
+                    }
+                    Uri next;
+                    string rerr;
+                    if (!QyUrl.ValidateRedirect(cur.AbsoluteUri, loc, kind, redirects, out next, out rerr))
+                    {
+                        error = rerr;
+                        fst = QyFetchStatus.UnsafeUrl;
+                        return null;
+                    }
+                    cur = next;
+                    continue;
+                }
+                if (code != 200)
+                {
+                    try { resp.Close(); } catch (Exception) { }
+                    error = "HTTP " + code + "（" + cur.Host + "）";
+                    fst = QyFetchStatus.HttpError;
+                    return null;
+                }
+                fst = QyFetchStatus.Ok;
+                return resp;
+            }
+            error = "重定向次数超过 " + QyUrl.MaxRedirects + " 次";
+            fst = QyFetchStatus.TooManyRedirects;
+            return null;
+        }
+
+        public static string GetString(string url, QyUrlKind kind, string accept, int timeoutMs, IWebProxy proxy, int maxBytes,
+            out QyFetchStatus status, out string error)
+        {
+            status = QyFetchStatus.Ok; error = "";
+            int hs;
+            QyFetchStatus fst;
+            using (HttpWebResponse resp = OpenValidated(url, kind, accept, timeoutMs, proxy, out hs, out fst, out error))
+            {
+                if (resp == null) { status = fst; return null; }
+                try
+                {
+                    using (Stream s = resp.GetResponseStream())
+                    using (MemoryStream ms = new MemoryStream())
+                    {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = s.Read(buf, 0, buf.Length)) > 0)
+                        {
+                            if (ms.Length + n > maxBytes)
+                            {
+                                status = QyFetchStatus.TooLarge;
+                                error = "响应内容超过大小上限";
+                                return null;
+                            }
+                            ms.Write(buf, 0, n);
+                        }
+                        string text = new UTF8Encoding(false).GetString(ms.ToArray());
+                        if (text.Length > 0 && text[0] == '\uFEFF') text = text.Substring(1);
+                        return text;
+                    }
+                }
+                catch (Exception ex) { status = QyFetchStatus.NetworkError; error = "读取响应失败: " + ex.Message; return null; }
+            }
+        }
+
+        /// <summary>下载到 dest：先写 dest.part，校验 size 与 sha256 全部通过后才改名为 dest；任何失败都清理 .part。</summary>
+        public static QyDownloadStatus Download(string url, QyUrlKind kind, string dest, long expectedSize, string expectedSha,
+            IWebProxy proxy, QyDownloadProgress progress, out string error)
+        {
+            error = "";
+            string part = dest + ".part";
+            TryDelete(part);
+            int hs;
+            QyFetchStatus fst;
+            HttpWebResponse resp = OpenValidated(url, kind, null, 30000, proxy, out hs, out fst, out error);
+            if (resp == null)
+            {
+                TryDelete(part);
+                if (fst == QyFetchStatus.UnsafeUrl || fst == QyFetchStatus.TooManyRedirects) return QyDownloadStatus.Security;
+                if (fst == QyFetchStatus.HttpError) return QyDownloadStatus.HttpError;
+                return QyDownloadStatus.NetworkError;
+            }
+            bool oversizeFlag = false;
+            try
+            {
+                using (resp)
+                using (Stream s = resp.GetResponseStream())
+                using (FileStream fs = new FileStream(part, FileMode.Create, FileAccess.Write))
+                {
+                    long total = expectedSize > 0 ? expectedSize : resp.ContentLength;
+                    byte[] buf = new byte[65536];
+                    int n;
+                    long got = 0;
+                    int last = -1;
+                    while ((n = s.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        got += n;
+                        if (expectedSize > 0 && got > expectedSize)
+                        {
+                            oversizeFlag = true;
+                            break;
+                        }
+                        fs.Write(buf, 0, n);
+                        if (progress != null)
+                        {
+                            int pct = total > 0 ? (int)(got * 100 / total) : 0;
+                            if (pct != last)
+                            {
+                                last = pct;
+                                try { progress(pct, got, total); } catch (Exception) { }
+                            }
+                        }
+                    }
+                    fs.Flush();
+                }
+            }
+            catch (Exception ex)
+            {
+                error = "下载中断: " + ex.Message;
+                TryDelete(part);
+                return QyDownloadStatus.NetworkError;
+            }
+            if (oversizeFlag)
+            {
+                error = "下载内容超过清单声明的 size";
+                TryDelete(part);
+                return QyDownloadStatus.SizeMismatch;
+            }
+            try
+            {
+                long len = new FileInfo(part).Length;
+                if (expectedSize > 0 && len != expectedSize)
+                {
+                    error = "文件大小不一致（清单 " + expectedSize + "，实际 " + len + "）";
+                    TryDelete(part);
+                    return QyDownloadStatus.SizeMismatch;
+                }
+                if (expectedSha == null || expectedSha.Length != 64)
+                {
+                    error = "清单缺少有效 sha256";
+                    TryDelete(part);
+                    return QyDownloadStatus.ShaMismatch;
+                }
+                string actual = Sha256File(part);
+                if (!string.Equals(actual, expectedSha.ToLowerInvariant(), StringComparison.Ordinal))
+                {
+                    error = "sha256 不一致（清单 " + expectedSha.ToLowerInvariant().Substring(0, 12) + "…，实际 " + actual.Substring(0, 12) + "…）";
+                    TryDelete(part);
+                    return QyDownloadStatus.ShaMismatch;
+                }
+                if (File.Exists(dest)) File.Delete(dest);
+                File.Move(part, dest);
+                return QyDownloadStatus.Ok;
+            }
+            catch (Exception ex)
+            {
+                error = "保存下载文件失败: " + ex.Message;
+                TryDelete(part);
+                return QyDownloadStatus.IoError;
+            }
+        }
+    }
+
+    // ===================== INT-02B-11-A：更新清单模型与严格校验 =====================
+
+    internal sealed class QyAsset
+    {
+        public string Url;
+        public string UrlAlt;
+        public string Sha256;
+        public long Size;
+    }
+
+    internal sealed class QyPatchInfo
+    {
+        public string From;
+        public QyAsset Asset;
+    }
+
+    internal sealed class QyManifestInfo
+    {
+        public string Version;
+        public QyAsset Zip;
+        public List<QyPatchInfo> Patches = new List<QyPatchInfo>();
+        public QyPatchInfo TopPatch;
+        public string SourceName = "";
+        public string SourceUrl = "";
+    }
+
+    internal static class QyManifest
+    {
+        public static bool IsValidVersion(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s.Length > 24) return false;
+            string[] parts = s.Split('.');
+            if (parts.Length < 2 || parts.Length > 4) return false;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string p = parts[i];
+                if (p.Length == 0 || p.Length > 5) return false;
+                for (int k = 0; k < p.Length; k++)
+                {
+                    if (p[k] < '0' || p[k] > '9') return false;
+                }
+                if (p.Length > 1 && p[0] == '0') return false;
+            }
+            return true;
+        }
+
+        public static bool IsValidSha256(string s)
+        {
+            if (s == null || s.Length != 64) return false;
+            for (int i = 0; i < 64; i++)
+            {
+                char c = s[i];
+                bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!hex) return false;
+            }
+            return true;
+        }
+
+        private static QyAsset ReadAsset(Dictionary<string, object> obj, string label, bool requireSize)
+        {
+            QyAsset a = new QyAsset();
+            a.Url = QyJson.GetStr(obj, "url");
+            if (a.Url.Length == 0) throw new QyJsonException(label + ".url 为空");
+            Uri u;
+            string err;
+            if (!QyUrl.Validate(a.Url, QyUrlKind.Asset, out u, out err)) throw new QyJsonException(label + ".url 不合法: " + err);
+            string alt = QyJson.OptStr(obj, "url_gitee");
+            if (alt != null && alt.Length > 0)
+            {
+                Uri u2;
+                string err2;
+                if (!QyUrl.Validate(alt, QyUrlKind.Asset, out u2, out err2)) throw new QyJsonException(label + ".url_gitee 不合法: " + err2);
+                a.UrlAlt = alt;
+            }
+            a.Sha256 = QyJson.GetStr(obj, "sha256");
+            if (!IsValidSha256(a.Sha256)) throw new QyJsonException(label + ".sha256 不是 64 位十六进制");
+            a.Sha256 = a.Sha256.ToLowerInvariant();
+            long size;
+            bool hasSize = QyJson.TryGetOptLong(obj, "size", out size);
+            if (hasSize)
+            {
+                if (size <= 0) throw new QyJsonException(label + ".size 必须是正整数");
+                a.Size = size;
+            }
+            else
+            {
+                if (requireSize) throw new QyJsonException(label + ".size 缺失");
+                a.Size = 0;   // 旧版补丁清单可能没有 size：仍强制 sha256，仅跳过大小比对
+            }
+            return a;
+        }
+
+        /// <summary>校验完整清单。任何必需字段缺失、类型不符、地址不安全、sha 非法都抛 QyJsonException。</summary>
+        public static QyManifestInfo Validate(object root)
+        {
+            Dictionary<string, object> d = root as Dictionary<string, object>;
+            if (d == null) throw new QyJsonException("清单顶层必须是 JSON 对象");
+            string ver = QyJson.GetStr(d, "version");
+            if (ver.Length == 0 || !IsValidVersion(ver)) throw new QyJsonException("清单 version 缺失或格式非法");
+            QyJson.OptStr(d, "date");
+            QyJson.OptStr(d, "notes");
+            if (QyJson.HasKey(d, "require_full")) QyJson.GetBool(d, "require_full");
+
+            QyAsset zip = ReadAsset(QyJson.GetObj(d, "zip"), "zip", true);
+
+            List<QyPatchInfo> patches = new List<QyPatchInfo>();
+            List<object> arr = QyJson.OptArr(d, "patches");
+            if (arr != null)
+            {
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    Dictionary<string, object> po = arr[i] as Dictionary<string, object>;
+                    if (po == null) throw new QyJsonException("patches[" + i + "] 必须是对象");
+                    string from = QyJson.GetStr(po, "from");
+                    if (!IsValidVersion(from)) throw new QyJsonException("patches[" + i + "].from 格式非法");
+                    QyAsset pa = ReadAsset(po, "patches[" + i + "]", false);
+                    QyPatchInfo pi = new QyPatchInfo();
+                    pi.From = from;
+                    pi.Asset = pa;
+                    patches.Add(pi);
+                }
+                for (int i = 0; i < patches.Count; i++)
+                {
+                    for (int j = i + 1; j < patches.Count; j++)
+                    {
+                        if (string.Equals(patches[i].From, patches[j].From, StringComparison.Ordinal))
+                            throw new QyJsonException("patches 中存在重复的 from: " + patches[i].From);
+                    }
+                }
+            }
+
+            QyPatchInfo top = null;
+            Dictionary<string, object> pobj = QyJson.OptObj(d, "patch");
+            if (pobj != null)
+            {
+                string from = QyJson.GetStr(pobj, "from");
+                if (!IsValidVersion(from)) throw new QyJsonException("patch.from 格式非法");
+                QyAsset pa = ReadAsset(pobj, "patch", false);
+                top = new QyPatchInfo();
+                top.From = from;
+                top.Asset = pa;
+            }
+
+            QyManifestInfo m = new QyManifestInfo();
+            m.Version = ver;
+            m.Zip = zip;
+            m.Patches = patches;
+            m.TopPatch = top;
+            return m;
+        }
+
+        public static bool TryValidate(object root, out QyManifestInfo info, out string error)
+        {
+            info = null; error = "";
+            try { info = Validate(root); return true; }
+            catch (QyJsonException ex) { error = ex.Message; return false; }
+        }
+
+        /// <summary>patches[] 按 from 精确匹配；找不到再退回顶层 patch（须 from == cur）；都不匹配返回 null（走完整包）。</summary>
+        public static QyPatchInfo FindPatch(QyManifestInfo m, string cur)
+        {
+            if (m == null || string.IsNullOrEmpty(cur)) return null;
+            for (int i = 0; i < m.Patches.Count; i++)
+            {
+                if (string.Equals(m.Patches[i].From, cur, StringComparison.Ordinal)) return m.Patches[i];
+            }
+            if (m.TopPatch != null && string.Equals(m.TopPatch.From, cur, StringComparison.Ordinal)) return m.TopPatch;
+            return null;
+        }
+
+        /// <summary>Gitee contents API 响应信封（base64 content）→ 清单文本。</summary>
+        public static bool DecodeGiteeEnvelope(string body, out string manifestText, out string error)
+        {
+            manifestText = null; error = "";
+            object envObj;
+            string perr;
+            if (!QyJson.TryParse(body, out envObj, out perr)) { error = "Gitee API 返回不是合法 JSON: " + perr; return false; }
+            Dictionary<string, object> env = envObj as Dictionary<string, object>;
+            if (env == null) { error = "Gitee API 返回结构异常"; return false; }
+            string enc;
+            string content;
+            try
+            {
+                enc = QyJson.OptStr(env, "encoding") ?? "";
+                content = QyJson.GetStr(env, "content");
+            }
+            catch (QyJsonException ex) { error = "Gitee API 响应缺少 content: " + ex.Message; return false; }
+            if (!string.Equals(enc, "base64", StringComparison.OrdinalIgnoreCase)) { error = "Gitee API encoding 不是 base64"; return false; }
+            StringBuilder sb = new StringBuilder(content.Length);
+            for (int i = 0; i < content.Length; i++)
+            {
+                char c = content[i];
+                if (c == '\n' || c == '\r' || c == ' ' || c == '\t') continue;
+                sb.Append(c);
+            }
+            try
+            {
+                byte[] bytes = Convert.FromBase64String(sb.ToString());
+                if (bytes.Length > QyHttp.MaxManifestBytes) { error = "Gitee 清单超过大小上限"; return false; }
+                string text = new UTF8Encoding(false).GetString(bytes);
+                if (text.Length > 0 && text[0] == '\uFEFF') text = text.Substring(1);
+                manifestText = text;
+                return true;
+            }
+            catch (Exception) { error = "Gitee API content 不是合法 base64"; return false; }
         }
     }
 
@@ -1506,6 +2528,8 @@ namespace QYingLocal
         private ToolStripMenuItem _batchItem;
         private UpdForm _updForm;
         private bool _nativeBusy;
+        private readonly object _updateGate = new object();
+        private string _recoveryNote = "";
         private string _targetVer = "";
         private const string DefaultUpdateUrl = "https://raw.githubusercontent.com/RintoTan/QYing-Local/refs/heads/main/version.json";
         private ToolStripMenuItem _aboutItem;
@@ -1540,6 +2564,7 @@ namespace QYingLocal
 
             LauncherLog.Write("========== QYingLocal 启动 ==========");
             LauncherLog.Write("模式: " + rt.ModeName + " | Python: " + rt.PythonPath);
+            _recoveryNote = CheckIncompleteUpdate(rt.BaseDir);
 
             // 隐藏的 UI 线程消息宿主（用于后台线程回到界面线程）
             _ui = new Form();
@@ -1564,6 +2589,10 @@ namespace QYingLocal
             {
                 if (_state == "running") OpenBrowserNow();
             };
+            if (!string.IsNullOrEmpty(_recoveryNote))
+            {
+                try { ShowBalloon("上次更新未完成", _recoveryNote); } catch (Exception) { }
+            }
 
             _timer = new System.Windows.Forms.Timer();
             _timer.Interval = 2500;
@@ -1887,6 +2916,8 @@ namespace QYingLocal
                 _actionItem.Text = "重启清影";
                 _actionItem.Enabled = true;
                 _stopExitItem.Enabled = true;
+                _updateItem.Enabled = true;
+                TryCleanupOldLauncher();
             }
             else if (state == "starting")
             {
@@ -1896,6 +2927,8 @@ namespace QYingLocal
                 _openItem.Enabled = false;
                 _actionItem.Text = "重启清影";
                 _actionItem.Enabled = false;
+                _stopExitItem.Enabled = false;
+                _updateItem.Enabled = false;
             }
             else if (state == "stopping")
             {
@@ -1905,6 +2938,17 @@ namespace QYingLocal
                 _openItem.Enabled = false;
                 _actionItem.Enabled = false;
                 _stopExitItem.Enabled = false;
+                _updateItem.Enabled = false;
+            }
+            else if (state == "updating")
+            {
+                _tray.Text = "清影 · 正在更新…";
+                _statusItem.Text = string.IsNullOrEmpty(extra) ? "正在更新…" : extra;
+                _statusItem.Tag = StateDot("updating");
+                _openItem.Enabled = false;
+                _actionItem.Enabled = false;
+                _stopExitItem.Enabled = false;
+                _updateItem.Enabled = false;
             }
             else
             {
@@ -1915,6 +2959,7 @@ namespace QYingLocal
                 _actionItem.Text = "启动清影";
                 _actionItem.Enabled = true;
                 _stopExitItem.Enabled = true;
+                _updateItem.Enabled = true;
             }
         }
 
@@ -2057,7 +3102,7 @@ namespace QYingLocal
         private void CheckStatusAsync()
         {
             if (_pinging || _disposed) return;
-            if (_state == "starting" || _state == "stopping" || _state == "restarting") return;
+            if (_state == "starting" || _state == "stopping" || _state == "restarting" || _state == "updating") return;
             _pinging = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -2108,7 +3153,7 @@ namespace QYingLocal
 
         private void Restart()
         {
-            if (_state == "starting" || _state == "stopping" || _state == "restarting") return;
+            if (_state == "starting" || _state == "stopping" || _state == "restarting" || _state == "updating") return;
             _state = "restarting";
             _statusItem.Text = "正在重启…";
             _statusItem.Tag = StateDot("restarting");
@@ -2142,7 +3187,98 @@ namespace QYingLocal
                 File.WriteAllText(Path.Combine(dir, "launcher.json"),
                     "{\"version\":\"" + AboutForm.LauncherVersion + "\",\"native_update\":true,\"full_update\":true,\"pid\":" + Process.GetCurrentProcess().Id + "}",
                     new UTF8Encoding(false));
-                try { string oldx = Path.Combine(baseDir, "QYingLocal.old.exe"); if (File.Exists(oldx)) File.Delete(oldx); } catch (Exception) { }
+            }
+            catch (Exception) { }
+        }
+
+        /// <summary>更新中断检查：只做安全识别与残留清理，不自动覆盖当前程序文件；旧 runtime 仅在目标目录缺失时移回。</summary>
+        private static string CheckIncompleteUpdate(string baseDir)
+        {
+            try
+            {
+                string upd = Path.Combine(baseDir, "update");
+                if (!Directory.Exists(upd)) return "";
+                try
+                {
+                    foreach (string part in Directory.GetFiles(upd, "*.part"))
+                    {
+                        try { File.Delete(part); LauncherLog.Write("清理下载残留: " + Path.GetFileName(part)); } catch (Exception) { }
+                    }
+                }
+                catch (Exception) { }
+                string phase = "";
+                string statePath = Path.Combine(upd, "state.json");
+                if (File.Exists(statePath))
+                {
+                    try
+                    {
+                        object root;
+                        string jerr;
+                        if (QyJson.TryParse(File.ReadAllText(statePath, Encoding.UTF8), out root, out jerr))
+                        {
+                            Dictionary<string, object> d = root as Dictionary<string, object>;
+                            if (d != null) phase = QyJson.OptStr(d, "phase") ?? "";
+                        }
+                    }
+                    catch (Exception) { }
+                }
+                bool active = QyUpdatePolicy.IsIncompletePhase(phase);
+                string backupDir = Path.Combine(upd, "backup");
+                string backupRuntime = Path.Combine(backupDir, "runtime");
+                string runtimeDir = Path.Combine(baseDir, "runtime");
+                string staged = Path.Combine(upd, "QYingLocal.new.exe");
+                if (active)
+                {
+                    string msg = "上次更新未完成（阶段 " + phase + "）";
+                    if (!Directory.Exists(runtimeDir) && Directory.Exists(backupRuntime))
+                    {
+                        try { Directory.Move(backupRuntime, runtimeDir); msg += "；旧 runtime 已恢复到缺失的 runtime 目录"; LauncherLog.Write("崩溃恢复：旧 runtime 已移回缺失目录"); }
+                        catch (Exception ex) { msg += "；旧 runtime 恢复失败（" + ex.Message + "）"; }
+                    }
+                    if (Directory.Exists(backupDir)) msg += "；已保留 update\\backup 供人工回滚";
+                    if (File.Exists(staged)) msg += "；保留 update\\QYingLocal.new.exe";
+                    WriteRecoveryStateFile(upd, "interrupted", msg);
+                    LauncherLog.Write("崩溃恢复：" + msg);
+                    return msg;
+                }
+                if (File.Exists(staged)) { try { File.Delete(staged); } catch (Exception) { } }
+                // 无未完成更新标记时：清理上次残留的解压目录（只限 update\full；stage / backup 保留供人工重试或回滚）
+                string staleFull = Path.Combine(upd, "full");
+                if (Directory.Exists(staleFull))
+                {
+                    try { Directory.Delete(staleFull, true); LauncherLog.Write("清理残留解压目录 update\\full"); } catch (Exception) { }
+                }
+                return "";
+            }
+            catch (Exception ex) { LauncherLog.Write("启动恢复检查异常: " + ex.Message); return ""; }
+        }
+
+        private static void WriteRecoveryStateFile(string updDir, string phase, string message)
+        {
+            try
+            {
+                string msg = (message ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
+                string json = "{\"phase\":\"" + phase + "\",\"percent\":-1,\"version\":\"\",\"message\":\"" + msg +
+                              "\",\"at\":" + (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds + "}";
+                string tmp = Path.Combine(updDir, "state.json.tmp");
+                File.WriteAllText(tmp, json, new UTF8Encoding(false));
+                string dst = Path.Combine(updDir, "state.json");
+                if (File.Exists(dst)) File.Delete(dst);
+                File.Move(tmp, dst);
+            }
+            catch (Exception) { }
+        }
+
+        /// <summary>新启动器已健康运行（服务 running）后才清理旧启动器备份与恢复副本。</summary>
+        private void TryCleanupOldLauncher()
+        {
+            try
+            {
+                string bd = (_rt != null && !string.IsNullOrEmpty(_rt.BaseDir)) ? _rt.BaseDir : AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+                string oldx = Path.Combine(bd, "QYingLocal.old.exe");
+                if (File.Exists(oldx)) { File.Delete(oldx); LauncherLog.Write("新启动器已健康运行，清理旧启动器备份"); }
+                string prevx = Path.Combine(bd, "QYingLocal.prev.exe");
+                if (File.Exists(prevx)) File.Delete(prevx);
             }
             catch (Exception) { }
         }
@@ -2153,7 +3289,7 @@ namespace QYingLocal
             {
                 string dir = Path.Combine(_rt.BaseDir, "update");
                 Directory.CreateDirectory(dir);
-                string msg = (message ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
+                string msg = (message ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " ");
                 string json = "{\"phase\":\"" + phase + "\",\"percent\":" + percent + ",\"version\":\"" + (ver ?? "") +
                               "\",\"message\":\"" + msg + "\",\"at\":" + (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds + "}";
                 string tmp = Path.Combine(dir, "state.json.tmp");
@@ -2189,52 +3325,6 @@ namespace QYingLocal
                 return null;
             }
             catch (Exception) { return null; }
-        }
-
-        /// <summary>v1.9：可指定 Accept 的 GET（GitHub contents API 用 application/vnd.github.raw 直接返回文件内容）</summary>
-        private static string HttpGetTextAccept(string url, string accept, int timeoutMs, out int status)
-        {
-            status = 0;
-            try
-            {
-                System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072;
-                System.Net.HttpWebRequest req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
-                req.UserAgent = "QYingLocal/1.9";
-                if (!string.IsNullOrEmpty(accept)) req.Accept = accept;
-                req.Timeout = timeoutMs;
-                req.ReadWriteTimeout = timeoutMs;
-                using (System.Net.HttpWebResponse resp = (System.Net.HttpWebResponse)req.GetResponse())
-                using (Stream s = resp.GetResponseStream())
-                using (StreamReader r = new StreamReader(s, Encoding.UTF8))
-                {
-                    status = (int)resp.StatusCode;
-                    return r.ReadToEnd();
-                }
-            }
-            catch (System.Net.WebException we)
-            {
-                System.Net.HttpWebResponse wr = we.Response as System.Net.HttpWebResponse;
-                if (wr != null) status = (int)wr.StatusCode;
-                return null;
-            }
-            catch (Exception) { return null; }
-        }
-
-        private static string JsonStr(string json, string key)
-        {
-            if (json == null) return null;
-            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
-                json, "\"" + System.Text.RegularExpressions.Regex.Escape(key) + "\"\\s*:\\s*\"([^\"]*)\"");
-            return m.Success ? m.Groups[1].Value : null;
-        }
-
-        private static int JsonNum(string json, string key)
-        {
-            if (json == null) return 0;
-            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
-                json, "\"" + System.Text.RegularExpressions.Regex.Escape(key) + "\"\\s*:\\s*(\\d+)");
-            int v = 0;
-            return (m.Success && int.TryParse(m.Groups[1].Value, out v)) ? v : 0;
         }
 
         private static int CompareVer(string a, string b)
@@ -2279,68 +3369,55 @@ namespace QYingLocal
             return null;
         }
 
-        private static string Sha256File(string path)
+        /// <summary>补丁文件校验（QyJson 严格解析）：files[] 不能为空；path 必须在暂存目录内且不重复；可选 size 与必填 sha256 逐一比对。</summary>
+        private static bool VerifyPatchFiles(string stage, Dictionary<string, object> pobj, out string error)
         {
-            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
-            using (FileStream fs = File.OpenRead(path))
+            error = "";
+            List<object> files;
+            try { files = QyJson.OptArr(pobj, "files"); }
+            catch (QyJsonException ex) { error = ex.Message; return false; }
+            if (files == null || files.Count == 0) { error = "patch.json 缺少 files"; return false; }
+            string stageFull = Path.GetFullPath(stage).TrimEnd('\\') + "\\";
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < files.Count; i++)
             {
-                byte[] h = sha.ComputeHash(fs);
-                StringBuilder sb = new StringBuilder(64);
-                foreach (byte x in h) sb.Append(x.ToString("x2"));
-                return sb.ToString();
-            }
-        }
-
-        private delegate void DownloadProgress(int percent, long got, long total);
-
-        private static bool DownloadPatch(string url, string dest, System.Net.IWebProxy proxy, DownloadProgress progress)
-        {
-            try
-            {
-                System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072;
-                System.Net.HttpWebRequest req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
-                req.UserAgent = "QYingLocal/1.7";
-                req.Timeout = 30000;
-                req.ReadWriteTimeout = 30000;
-                if (proxy != null) req.Proxy = proxy;
-                using (System.Net.HttpWebResponse resp = (System.Net.HttpWebResponse)req.GetResponse())
-                using (Stream s = resp.GetResponseStream())
-                using (FileStream fs = new FileStream(dest, FileMode.Create, FileAccess.Write))
+                Dictionary<string, object> f = files[i] as Dictionary<string, object>;
+                if (f == null) { error = "files[" + i + "] 不是对象"; return false; }
+                string rel;
+                string sha;
+                try
                 {
-                    long total = resp.ContentLength;
-                    byte[] buf = new byte[64 * 1024];
-                    int n; long got = 0; int last = -1;
-                    while ((n = s.Read(buf, 0, buf.Length)) > 0)
+                    rel = QyJson.GetStr(f, "path");
+                    sha = QyJson.GetStr(f, "sha256");
+                }
+                catch (QyJsonException ex) { error = "files[" + i + "]: " + ex.Message; return false; }
+                if (!QyManifest.IsValidSha256(sha)) { error = "files[" + i + "].sha256 非法"; return false; }
+                string norm = rel.Replace('\\', '/');
+                if (norm.Length == 0 || norm.StartsWith("/") || norm.IndexOf(':') >= 0) { error = "files[" + i + "].path 非法: " + rel; return false; }
+                string[] segs = norm.Split('/');
+                for (int k = 0; k < segs.Length; k++)
+                {
+                    if (segs[k].Length == 0 || segs[k] == "." || segs[k] == "..") { error = "files[" + i + "].path 越界: " + rel; return false; }
+                }
+                if (!seen.Add(norm)) { error = "files[" + i + "].path 重复: " + rel; return false; }
+                string full = Path.GetFullPath(Path.Combine(stage, norm.Replace('/', '\\')));
+                if (!full.StartsWith(stageFull, StringComparison.OrdinalIgnoreCase)) { error = "files[" + i + "].path 越出暂存目录: " + rel; return false; }
+                if (!File.Exists(full)) { error = "补丁缺少文件: " + rel; return false; }
+                long fsize;
+                try
+                {
+                    if (QyJson.TryGetOptLong(f, "size", out fsize))
                     {
-                        fs.Write(buf, 0, n);
-                        got += n;
-                        int pct = total > 0 ? (int)(got * 100 / total) : 0;
-                        if (pct != last)
-                        {
-                            last = pct;
-                            if (progress != null) progress(pct, got, total);
-                        }
+                        if (fsize < 0) { error = "files[" + i + "].size 非法"; return false; }
+                        if (new FileInfo(full).Length != fsize) { error = "文件大小不一致: " + rel; return false; }
                     }
                 }
-                return true;
-            }
-            catch (Exception ex)
-            {
-                LauncherLog.Write("补丁下载失败: " + ex.Message);
-                return false;
-            }
-        }
-
-        private static bool VerifyPatchFiles(string stage, string pjson)
-        {
-            System.Text.RegularExpressions.MatchCollection ms = System.Text.RegularExpressions.Regex.Matches(
-                pjson, "\"path\"\\s*:\\s*\"([^\"]+)\"[\\s\\S]*?\"sha256\"\\s*:\\s*\"([0-9a-f]{64})\"");
-            if (ms.Count == 0) return false;
-            foreach (System.Text.RegularExpressions.Match m in ms)
-            {
-                string full = Path.Combine(stage, m.Groups[1].Value.Replace('/', '\\'));
-                if (!File.Exists(full)) return false;
-                if (Sha256File(full) != m.Groups[2].Value.ToLowerInvariant()) return false;
+                catch (QyJsonException ex) { error = "files[" + i + "]: " + ex.Message; return false; }
+                if (!string.Equals(QyHttp.Sha256File(full), sha.ToLowerInvariant(), StringComparison.Ordinal))
+                {
+                    error = "文件 sha256 不一致: " + rel;
+                    return false;
+                }
             }
             return true;
         }
@@ -2379,9 +3456,14 @@ namespace QYingLocal
         /// <summary>v1.7：收到页面事件或点了托盘「检查更新…」→ 打开更新窗口，由启动器自己完成下载 / 校验 / 安装 / 重启</summary>
         private void ApplyUpdateAndRestart()
         {
-            if (_nativeBusy) return;
-            if (_state == "starting" || _state == "stopping" || _state == "restarting" || _state == "updating") return;
-            _nativeBusy = true;
+            lock (_updateGate)
+            {
+                if (_nativeBusy) return;
+                if (_state == "starting" || _state == "stopping" || _state == "restarting" || _state == "updating") return;
+                _nativeBusy = true;
+            }
+            LauncherLog.Write("开始检查更新（启动器原生）");
+            SetState("updating", "正在检查更新…");
             try
             {
                 if (_updForm == null || _updForm.IsDisposed) _updForm = new UpdForm();
@@ -2390,306 +3472,741 @@ namespace QYingLocal
                 _updForm.BringToFront();
             }
             catch (Exception) { }
-            LauncherLog.Write("开始检查更新（启动器原生）");
-            Thread t = new Thread(RunNativeUpdate);
+            Thread t = new Thread(delegate() { RunNativeUpdate(); });
             t.IsBackground = true;
             t.Start();
+        }
+
+        private static string HttpPostJsonLocal(string path, string jsonBody, int timeoutMs, out int status)
+        {
+            status = 0;
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:8070" + path);
+                req.Method = "POST";
+                req.ContentType = "application/json; charset=utf-8";
+                req.Proxy = null;
+                req.Timeout = timeoutMs;
+                req.ReadWriteTimeout = timeoutMs;
+                req.KeepAlive = false;
+                byte[] data = new UTF8Encoding(false).GetBytes(jsonBody ?? "{}");
+                req.ContentLength = data.Length;
+                using (Stream s = req.GetRequestStream()) { s.Write(data, 0, data.Length); }
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    status = (int)resp.StatusCode;
+                    return sr.ReadToEnd();
+                }
+            }
+            catch (WebException we)
+            {
+                HttpWebResponse wr = we.Response as HttpWebResponse;
+                if (wr != null)
+                {
+                    status = (int)wr.StatusCode;
+                    try
+                    {
+                        using (StreamReader sr = new StreamReader(wr.GetResponseStream(), Encoding.UTF8))
+                        {
+                            return sr.ReadToEnd();
+                        }
+                    }
+                    catch (Exception) { }
+                }
+                return null;
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>向 Python 服务申请更新锁（原子闸门）：成功返回 token；失败返回空字符串并给出原因。</summary>
+        private static string AcquireServerUpdateLock(out string error)
+        {
+            error = "";
+            string body = "{\"owner\":\"launcher\",\"pid\":" + Process.GetCurrentProcess().Id + "}";
+            int st;
+            string resp = HttpPostJsonLocal("/api/update/lock/acquire", body, 5000, out st);
+            if (resp == null)
+            {
+                error = (st > 0) ? ("页面服务返回 HTTP " + st) : "页面服务没有响应";
+                return "";
+            }
+            object root;
+            string perr;
+            if (!QyJson.TryParse(resp, out root, out perr)) { error = "更新锁响应不是合法 JSON"; return ""; }
+            Dictionary<string, object> d = root as Dictionary<string, object>;
+            if (d == null) { error = "更新锁响应结构异常"; return ""; }
+            bool ok = false;
+            try { ok = QyJson.GetBool(d, "ok"); }
+            catch (QyJsonException) { ok = false; }
+            if (!ok)
+            {
+                string em = "";
+                try { em = QyJson.OptStr(d, "error") ?? ""; }
+                catch (QyJsonException) { }
+                error = em.Length > 0 ? em : ("更新锁申请失败（HTTP " + st + "）");
+                return "";
+            }
+            string token = "";
+            try { token = QyJson.GetStr(d, "token"); }
+            catch (QyJsonException) { }
+            if (token.Length == 0) { error = "更新锁响应缺少 token"; return ""; }
+            return token;
+        }
+
+        private static void ReleaseServerUpdateLock(string token)
+        {
+            try
+            {
+                string body = "{\"token\":\"" + token.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"}";
+                int st;
+                string resp = HttpPostJsonLocal("/api/update/lock/release", body, 3000, out st);
+                if (resp == null)
+                {
+                    LauncherLog.Write("释放更新锁：服务端未响应（HTTP " + st + "，服务可能正在重启/已停止，锁随进程消失）");
+                    return;
+                }
+                LauncherLog.Write("释放更新锁：HTTP " + st);
+            }
+            catch (Exception ex) { LauncherLog.Write("释放更新锁异常: " + ex.Message); }
+        }
+
+        /// <summary>更新结束后按真实服务状态恢复运行/停止状态，不无条件写 running。</summary>
+        private void RestoreStateAfterUpdate()
+        {
+            bool webOk = false;
+            bool childAlive = false;
+            try { webOk = ServiceControl.PingWeb(); } catch (Exception) { }
+            try { Process p = _child; childAlive = (p != null && !p.HasExited); } catch (Exception) { childAlive = false; }
+            PostUi(delegate
+            {
+                if (_disposed) return;
+                if (_state != "updating") return;
+                _pingFails = 0;
+                if (webOk || childAlive) SetState("running", null);
+                else SetState("stopped", null);
+            });
+        }
+
+        private enum QyPatchFlowResult { Updated = 0, FallbackFull = 1, Aborted = 2 }
+
+        private sealed class QyManifestSource
+        {
+            public string Name;
+            public string Url;
+            public string Accept;
+            public bool GiteeEnvelope;
+        }
+
+        private static string ParsePingVersion(string body)
+        {
+            if (string.IsNullOrEmpty(body)) return "";
+            object root;
+            string err;
+            if (!QyJson.TryParse(body, out root, out err)) return "";
+            Dictionary<string, object> d = root as Dictionary<string, object>;
+            if (d == null) return "";
+            try { return QyJson.GetStr(d, "version"); }
+            catch (QyJsonException) { return ""; }
+        }
+
+        private static QyManifestInfo TryFetchManifest(QyManifestSource src, System.Net.IWebProxy proxy, out string error, out QyFetchStatus fetchStatus)
+        {
+            error = "";
+            fetchStatus = QyFetchStatus.Ok;
+            string body = QyHttp.GetString(src.Url, QyUrlKind.ManifestSource, src.Accept, 12000, proxy, QyHttp.MaxManifestBytes, out fetchStatus, out error);
+            if (body == null)
+            {
+                if (error.Length == 0) error = "请求失败（" + fetchStatus + "）";
+                return null;
+            }
+            string manifestText = body;
+            if (src.GiteeEnvelope)
+            {
+                string derr;
+                if (!QyManifest.DecodeGiteeEnvelope(body, out manifestText, out derr)) { error = derr; return null; }
+            }
+            object root;
+            string jerr;
+            if (!QyJson.TryParse(manifestText, out root, out jerr)) { error = "清单不是合法 JSON: " + jerr; return null; }
+            QyManifestInfo info;
+            string verr;
+            if (!QyManifest.TryValidate(root, out info, out verr)) { error = "清单校验失败: " + verr; return null; }
+            info.SourceName = src.Name;
+            info.SourceUrl = src.Url;
+            return info;
+        }
+
+        /// <summary>
+        /// 清单获取顺序：github-raw → github-api → gitee-raw → gitee-api。
+        /// 只有 HTTP 状态、URL 安全、JSON 解析、字段/版本/资产地址/sha 校验全部通过才算有效清单。
+        /// 第一个有效且版本高于当前的清单立即采纳（保留 GitHub 优先）；有效但不高于当前则继续问下一来源（规避 raw CDN 旧缓存）。
+        /// 重定向安全校验失败（非授权域名 / 超限 / 降级）直接终止，不再尝试其它来源。
+        /// </summary>
+        private QyManifestInfo ResolveManifest(string cur, System.Net.IWebProxy proxy, out string errors)
+        {
+            errors = "";
+            List<QyManifestSource> sources = new List<QyManifestSource>();
+            string envUrl = Environment.GetEnvironmentVariable("QINGYING_UPDATE_URL");
+            if (!string.IsNullOrEmpty(envUrl))
+            {
+                Uri u;
+                string uerr;
+                if (!QyUrl.Validate(envUrl, QyUrlKind.ManifestSource, out u, out uerr))
+                {
+                    errors = "QINGYING_UPDATE_URL 未通过安全校验（" + uerr + "）";
+                    return null;
+                }
+                QyManifestSource es = new QyManifestSource();
+                es.Name = "env";
+                es.Url = envUrl;
+                es.Accept = null;
+                es.GiteeEnvelope = false;
+                sources.Add(es);
+            }
+            else
+            {
+                QyManifestSource s1 = new QyManifestSource();
+                s1.Name = "github-raw";
+                s1.Url = DefaultUpdateUrl;
+                sources.Add(s1);
+                QyManifestSource s2 = new QyManifestSource();
+                s2.Name = "github-api";
+                s2.Url = "https://api.github.com/repos/RintoTan/QYing-Local/contents/version.json";
+                s2.Accept = "application/vnd.github.raw";
+                sources.Add(s2);
+                QyManifestSource s3 = new QyManifestSource();
+                s3.Name = "gitee-raw";
+                s3.Url = "https://gitee.com/rinto-tan/qying-local/raw/main/version.json";
+                sources.Add(s3);
+                QyManifestSource s4 = new QyManifestSource();
+                s4.Name = "gitee-api";
+                s4.Url = "https://gitee.com/api/v5/repos/rinto-tan/qying-local/contents/version.json?ref=main";
+                s4.GiteeEnvelope = true;
+                sources.Add(s4);
+            }
+
+            QyManifestInfo best = null;
+            List<string> errs = new List<string>();
+            for (int i = 0; i < sources.Count; i++)
+            {
+                QyManifestSource s = sources[i];
+                string e;
+                QyFetchStatus fst;
+                QyManifestInfo m = TryFetchManifest(s, proxy, out e, out fst);
+                if (m == null)
+                {
+                    LauncherLog.Write("更新源 " + s.Name + " 不可用: " + e);
+                    if (fst == QyFetchStatus.UnsafeUrl || fst == QyFetchStatus.TooManyRedirects)
+                    {
+                        errors = "更新源 " + s.Name + " 重定向安全校验失败（" + e + "）";
+                        return null;
+                    }
+                    errs.Add(s.Name + ": " + e);
+                    continue;
+                }
+                LauncherLog.Write("更新源 " + s.Name + " 有效：version=" + m.Version);
+                if (best == null || CompareVer(m.Version, best.Version) > 0) best = m;
+                if (CompareVer(m.Version, cur) > 0) return m;
+            }
+            errors = string.Join("；", errs.ToArray());
+            return best;
+        }
+
+        /// <summary>
+        /// 资产下载：主地址失败（网络 / HTTP 错误 / 传输中断）尝试备用地址（必须同 sha256 与 size）；
+        /// size / sha 不匹配、重定向安全失败立即返回，绝不换源也不降级为无校验安装。
+        /// </summary>
+        private static QyDownloadStatus DownloadAsset(QyAsset a, string label, string dest, System.Net.IWebProxy proxy, QyDownloadProgress progress, out string note)
+        {
+            note = "";
+            string err;
+            QyDownloadStatus st = QyHttp.Download(a.Url, QyUrlKind.Asset, dest, a.Size, a.Sha256, proxy, progress, out err);
+            LauncherLog.Write(label + "主地址下载结果: " + st + (err.Length > 0 ? "（" + err + "）" : ""));
+            if (st == QyDownloadStatus.Ok) return st;
+            if (st == QyDownloadStatus.SizeMismatch || st == QyDownloadStatus.ShaMismatch || st == QyDownloadStatus.Security)
+            {
+                note = err;
+                return st;
+            }
+            if (string.IsNullOrEmpty(a.UrlAlt))
+            {
+                note = err;
+                return st;
+            }
+            LauncherLog.Write(label + "主地址失败，尝试备用地址");
+            string err2;
+            QyDownloadStatus st2 = QyHttp.Download(a.UrlAlt, QyUrlKind.Asset, dest, a.Size, a.Sha256, proxy, progress, out err2);
+            LauncherLog.Write(label + "备用地址下载结果: " + st2 + (err2.Length > 0 ? "（" + err2 + "）" : ""));
+            note = st2 == QyDownloadStatus.Ok ? "" : err2;
+            return st2;
+        }
+
+        /// <summary>补丁应用失败后的回滚完整性校验：白名单内文件逐一比对备份（或确认新增文件已移除）。仅检查补丁白名单路径，不触碰用户数据。</summary>
+        private static bool VerifyPatchRollback(string baseDir, string stage)
+        {
+            try
+            {
+                if (!Directory.Exists(stage)) return false;
+                string stageFull = Path.GetFullPath(stage).TrimEnd('\\') + "\\";
+                string[] files = Directory.GetFiles(stage, "*", SearchOption.AllDirectories);
+                int checkedCount = 0;
+                foreach (string f in files)
+                {
+                    string rel = f.Substring(stageFull.Length).Replace('\\', '/');
+                    if (string.Equals(rel, "patch.json", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!PatchApplier.IsAllowed(rel)) continue;   // 越界 / 不允许路径绝不在回滚校验里删除或覆盖
+                    string dst = Path.Combine(baseDir, rel.Replace('/', '\\'));
+                    string bak = Path.Combine(baseDir, Path.Combine(Path.Combine("update", "backup"), rel.Replace('/', '\\')));
+                    if (File.Exists(bak))
+                    {
+                        if (!File.Exists(dst)) return false;
+                        if (!string.Equals(QyHttp.Sha256File(dst), QyHttp.Sha256File(bak), StringComparison.Ordinal)) return false;
+                    }
+                    else
+                    {
+                        if (File.Exists(dst))
+                        {
+                            try { File.Delete(dst); }
+                            catch (Exception) { return false; }
+                        }
+                        if (File.Exists(dst)) return false;
+                    }
+                    checkedCount++;
+                }
+                if (checkedCount == 0) return false;
+                string stagedNew = Path.Combine(baseDir, Path.Combine(Path.Combine("update", "QYingLocal.new.exe")));
+                try { if (File.Exists(stagedNew)) File.Delete(stagedNew); }
+                catch (Exception) { return false; }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LauncherLog.Write("回滚校验异常: " + ex.Message);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 安全替换启动器：先把当前 exe 复制为 QYingLocal.prev.exe 作为恢复点；当前 exe 改名为 old.exe，再放入新 exe；
+        /// 任一步失败即回退 old→cur；拉起新启动器失败同样恢复旧 exe。old.exe 只在新启动器健康运行后清理。
+        /// </summary>
+        private bool TryReplaceLauncher(string baseDir, string stagedExe, string latest, out string note)
+        {
+            note = "";
+            string curExe = "";
+            string oldExe = "";
+            try
+            {
+                curExe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                oldExe = Path.Combine(baseDir, "QYingLocal.old.exe");
+                string prevExe = Path.Combine(baseDir, "QYingLocal.prev.exe");
+                TryDeletePath(prevExe);
+                File.Copy(curExe, prevExe, true);
+                TryDeletePath(oldExe);
+                File.Move(curExe, oldExe);
+                try
+                {
+                    File.Move(stagedExe, curExe);
+                }
+                catch (Exception exMove)
+                {
+                    LauncherLog.Write("写入新启动器失败，回滚旧启动器: " + exMove.Message);
+                    try { if (!File.Exists(curExe) && File.Exists(oldExe)) File.Move(oldExe, curExe); }
+                    catch (Exception exRb) { LauncherLog.Write("恢复旧启动器失败（保留 QYingLocal.old.exe）: " + exRb.Message); }
+                    note = "写入新启动器失败，继续使用旧版";
+                    return false;
+                }
+                LauncherLog.Write("启动器已替换为新版，重新拉起");
+                UpdShow("restart", 100, "启动器已更新，正在重新载入…");
+                ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c timeout /t 2 >nul & start \"\" \"" + curExe + "\" --no-browser");
+                psi.CreateNoWindow = true;
+                psi.UseShellExecute = false;
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                try
+                {
+                    Process.Start(psi);
+                }
+                catch (Exception exStart)
+                {
+                    LauncherLog.Write("拉起新启动器失败，恢复旧启动器: " + exStart.Message);
+                    try
+                    {
+                        if (File.Exists(curExe)) File.Delete(curExe);
+                        if (File.Exists(oldExe)) File.Move(oldExe, curExe);
+                    }
+                    catch (Exception exRb2) { LauncherLog.Write("恢复旧启动器失败（保留 QYingLocal.old.exe）: " + exRb2.Message); }
+                    note = "拉起新启动器失败，已尝试恢复旧版";
+                    return false;
+                }
+                Thread.Sleep(400);
+                PostUi(delegate { try { _tray.Visible = false; if (_updForm != null && !_updForm.IsDisposed) _updForm.Close(); } catch (Exception) { } Application.Exit(); });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LauncherLog.Write("替换启动器失败（保留旧启动器）: " + ex.Message);
+                try { if (curExe.Length > 0 && oldExe.Length > 0 && !File.Exists(curExe) && File.Exists(oldExe)) File.Move(oldExe, curExe); }
+                catch (Exception) { }
+                note = ex.Message;
+                return false;
+            }
+        }
+
+        private QyPatchFlowResult RunPatchFlow(QyManifestInfo manifest, QyPatchInfo patch, string cur, out string note)
+        {
+            note = "";
+            string baseDir = _rt.BaseDir;
+            string upd = Path.Combine(baseDir, "update");
+            string stage = Path.Combine(upd, "stage");
+            string zip = Path.Combine(upd, "patch.zip");
+            string latest = manifest.Version;
+            QyAsset a = patch.Asset;
+            System.Net.IWebProxy proxy = ReadProxy(baseDir);
+
+            UpdShow("download", 0, "正在下载 v" + latest + " 的增量补丁…");
+            string dlNote;
+            QyDownloadStatus dst = DownloadAsset(a, "补丁", zip, proxy, delegate(int pct, long got, long total)
+            {
+                long tot = total > 0 ? total : got;
+                UpdShow("download", pct, "正在下载补丁 " + pct + "%（" + (got / 1024) + " / " + (tot / 1024) + " KB）");
+            }, out dlNote);
+            if (dst == QyDownloadStatus.Security)
+            {
+                TryDeletePath(zip);
+                FailUpdate("补丁下载地址重定向校验失败（" + dlNote + "），已终止。");
+                return QyPatchFlowResult.Aborted;
+            }
+            if (dst == QyDownloadStatus.SizeMismatch || dst == QyDownloadStatus.ShaMismatch)
+            {
+                // 完整性不匹配：终止，不安装、不换完整包
+                TryDeletePath(zip);
+                FailUpdate("补丁完整性校验失败（" + dlNote + "），已丢弃，未做任何安装。");
+                return QyPatchFlowResult.Aborted;
+            }
+            if (dst != QyDownloadStatus.Ok)
+            {
+                TryDeletePath(zip);
+                note = "补丁下载失败（" + dlNote + "）";
+                return QyPatchFlowResult.FallbackFull;
+            }
+
+            try
+            {
+                TryDeletePath(stage);
+                Directory.CreateDirectory(stage);
+                System.IO.Compression.ZipFile.ExtractToDirectory(zip, stage);
+            }
+            catch (Exception ex)
+            {
+                LauncherLog.Write("补丁包解压失败: " + ex.Message);
+                TryDeletePath(stage);
+                TryDeletePath(zip);
+                note = "补丁包无法解压";
+                return QyPatchFlowResult.FallbackFull;
+            }
+
+            string pjsonPath = Path.Combine(stage, "patch.json");
+            if (!File.Exists(pjsonPath))
+            {
+                TryDeletePath(stage);
+                TryDeletePath(zip);
+                note = "补丁包缺少 patch.json";
+                return QyPatchFlowResult.FallbackFull;
+            }
+            string pjson = "";
+            try { pjson = File.ReadAllText(pjsonPath, Encoding.UTF8); }
+            catch (Exception ex) { LauncherLog.Write("读取 patch.json 失败: " + ex.Message); }
+            object proot;
+            string perr;
+            Dictionary<string, object> pobj = null;
+            if (pjson.Length > 0 && QyJson.TryParse(pjson, out proot, out perr)) pobj = proot as Dictionary<string, object>;
+            if (pobj == null)
+            {
+                TryDeletePath(stage);
+                TryDeletePath(zip);
+                note = "patch.json 不是合法 JSON 对象";
+                return QyPatchFlowResult.FallbackFull;
+            }
+            string pver;
+            string pfrom;
+            try { pver = QyJson.GetStr(pobj, "version"); pfrom = QyJson.GetStr(pobj, "from"); }
+            catch (QyJsonException ex)
+            {
+                TryDeletePath(stage);
+                TryDeletePath(zip);
+                note = "patch.json 字段异常: " + ex.Message;
+                return QyPatchFlowResult.FallbackFull;
+            }
+            if (!string.Equals(pver, latest, StringComparison.Ordinal) || !string.Equals(pfrom, cur, StringComparison.Ordinal))
+            {
+                TryDeletePath(stage);
+                TryDeletePath(zip);
+                note = "补丁清单版本不匹配（期望 " + cur + "→" + latest + "，实际 " + pfrom + "→" + pver + "）";
+                return QyPatchFlowResult.FallbackFull;
+            }
+            UpdShow("verify", 100, "正在校验补丁里的文件…");
+            string verr;
+            if (!VerifyPatchFiles(stage, pobj, out verr))
+            {
+                TryDeletePath(stage);
+                TryDeletePath(zip);
+                note = "补丁文件校验失败（" + verr + "）";
+                return QyPatchFlowResult.FallbackFull;
+            }
+            TryDeletePath(pjsonPath);
+
+            UpdShow("stop", 100, "正在停止清影服务…");
+            try
+            {
+                _expectedExit = true;
+                Process p = _child;
+                _child = null;
+                ServiceControl.KillTree(p);
+            }
+            catch (Exception) { }
+            ServiceControl.StopAll(_rt);
+            Thread.Sleep(700);
+            _expectedExit = false;
+
+            UpdShow("apply", 100, "正在安装 v" + latest + "…");
+            bool ok = false;
+            try { ok = PatchApplier.Apply(baseDir, stage, null, true); }
+            catch (Exception ex) { LauncherLog.Write("应用补丁异常: " + ex.Message); }
+            if (!ok)
+            {
+                bool rb = PatchApplier.Restore(baseDir, Path.Combine(upd, "backup"), null);
+                bool rbOk = rb && VerifyPatchRollback(baseDir, stage);
+                if (rbOk)
+                {
+                    LauncherLog.Write("补丁应用失败，回滚校验通过，转完整包更新");
+                    TryDeletePath(zip);
+                    note = "补丁应用失败，已回滚";
+                    return QyPatchFlowResult.FallbackFull;
+                }
+                FailUpdate("补丁安装失败且回滚校验未通过，已停止自动更新，请手动检查（详见启动器日志）。");
+                return QyPatchFlowResult.Aborted;
+            }
+            UpdShow("start", 100, "正在启动 v" + latest + "…");
+            DoStart(true);
+            bool healthy = false;
+            for (int i = 0; i < 20; i++)
+            {
+                Thread.Sleep(1000);
+                int c2;
+                string pj = HttpGetText("http://127.0.0.1:8070/api/ping", 2500, out c2);
+                if (ParsePingVersion(pj) == latest) { healthy = true; break; }
+            }
+            if (!healthy)
+            {
+                LauncherLog.Write("新版本启动自检失败，回滚到 v" + cur);
+                UpdShow("rollback", 100, "新版本没有正常启动，正在回滚到 v" + cur + "…");
+                try { ServiceControl.KillTree(_child); } catch (Exception) { }
+                try { ServiceControl.StopAll(_rt); } catch (Exception) { }
+                bool prb = PatchApplier.Restore(baseDir, Path.Combine(upd, "backup"), null);
+                if (prb) DoStart(true);
+                FailUpdate(prb ? ("v" + latest + " 启动失败，已回滚到 v" + cur + "（详见启动器日志）。")
+                               : ("v" + latest + " 启动失败，且回滚未确认成功：请保留 update\\backup 并查看启动器日志，可能需要手动恢复。"));
+                return QyPatchFlowResult.Aborted;
+            }
+            // v1.8：新版本自检通过 → 若补丁带了新启动器，改名让位 + 写入新 exe + 延迟拉起新启动器
+            bool exeNote = false;
+            string stagedExe = PatchApplier.StagedExe;
+            if (!string.IsNullOrEmpty(stagedExe) && File.Exists(stagedExe))
+            {
+                string rnote;
+                if (TryReplaceLauncher(baseDir, stagedExe, latest, out rnote))
+                {
+                    return QyPatchFlowResult.Updated;
+                }
+                exeNote = true;
+            }
+            TryDeletePath(Path.Combine(upd, "backup"));
+            TryDeletePath(Path.Combine(upd, "pending.txt"));
+            TryDeletePath(Path.Combine(upd, "pending.json"));
+            TryDeletePath(Path.Combine(upd, "patch.zip"));
+            LauncherLog.Write("已更新到 v" + latest);
+            UpdShow("done", 100, "已更新到 v" + latest + (exeNote ? "（启动器仍是旧版）" : ""));
+            CloseUpdLater(2200);
+            return QyPatchFlowResult.Updated;
+        }
+
+        private void RunFullFlow(QyManifestInfo manifest, string cur)
+        {
+            string baseDir = _rt.BaseDir;
+            string upd = Path.Combine(baseDir, "update");
+            string latest = manifest.Version;
+            QyAsset z = manifest.Zip;
+            System.Net.IWebProxy zproxy = ReadProxy(baseDir);
+            string zfile = Path.Combine(upd, "full.zip");
+            string zdir = Path.Combine(upd, "full");
+            long zmb = z.Size;
+            string zsizeTxt = zmb > 0 ? ("约 " + Math.Max(1, zmb / 1048576) + " MB") : "完整包";
+            UpdShow("download", 0, "该版本需完整包更新：正在下载 v" + latest + "（" + zsizeTxt + "）…");
+            string dlNote;
+            QyDownloadStatus dst = DownloadAsset(z, "完整包", zfile, zproxy, delegate(int pct, long got, long total)
+            {
+                long tot = total > 0 ? total : got;
+                UpdShow("download", pct, "正在下载完整包 " + pct + "%（" + (got / 1048576) + " / " + (tot / 1048576) + " MB）");
+            }, out dlNote);
+            if (dst != QyDownloadStatus.Ok)
+            {
+                TryDeletePath(zfile);
+                if (dst == QyDownloadStatus.Security) FailUpdate("完整包下载地址重定向校验失败（" + dlNote + "），已终止。");
+                else if (dst == QyDownloadStatus.SizeMismatch || dst == QyDownloadStatus.ShaMismatch) FailUpdate("完整包完整性校验失败（" + dlNote + "），已丢弃，未做任何安装。");
+                else FailUpdate("完整包下载失败（" + dlNote + "）：检查网络 / 代理后重试。");
+                return;
+            }
+            try
+            {
+                TryDeletePath(zdir);
+                Directory.CreateDirectory(zdir);
+                System.IO.Compression.ZipFile.ExtractToDirectory(zfile, zdir);
+            }
+            catch (Exception ex)
+            {
+                LauncherLog.Write("完整包解压失败: " + ex.Message);
+                TryDeletePath(zdir);
+                TryDeletePath(zfile);
+                FailUpdate("完整包解压失败，已放弃，原版本不受影响。");
+                return;
+            }
+            // 完整包可能是「根目录直接放文件」也可能是「清影-Windows-免安装/…」带一层顶层文件夹
+            string zroot = zdir;
+            if (!File.Exists(Path.Combine(zdir, "qingying_web.py")))
+            {
+                foreach (string sd in Directory.GetDirectories(zdir))
+                {
+                    if (File.Exists(Path.Combine(sd, "qingying_web.py"))) { zroot = sd; break; }
+                }
+            }
+            if (!File.Exists(Path.Combine(zroot, "qingying_web.py")) || !File.Exists(Path.Combine(zroot, @"static\index.html")))
+            {
+                TryDeletePath(zdir);
+                TryDeletePath(zfile);
+                FailUpdate("完整包结构不对（缺少 qingying_web.py / static），已放弃，原版本不受影响。");
+                return;
+            }
+            UpdShow("stop", 100, "正在停止清影服务…");
+            try
+            {
+                _expectedExit = true;
+                Process pz = _child;
+                _child = null;
+                ServiceControl.KillTree(pz);
+            }
+            catch (Exception) { }
+            ServiceControl.StopAll(_rt);
+            Thread.Sleep(700);
+            _expectedExit = false;
+            UpdShow("apply", 100, "正在替换为 v" + latest + " 的程序文件（保留登录态与下载记录）…");
+            bool fullOk = false;
+            try { fullOk = PatchApplier.ApplyFull(baseDir, zroot, null, true); }
+            catch (Exception zex1) { LauncherLog.Write("完整包替换异常: " + zex1.Message); }
+            if (!fullOk)
+            {
+                bool rb = PatchApplier.Restore(baseDir, Path.Combine(upd, "backup"), null);
+                if (rb) DoStart(true);
+                FailUpdate(rb ? "完整包安装失败，已恢复原版本并重新启动（详见启动器日志）。"
+                              : "完整包安装失败且回滚未确认成功：请保留 update\\backup 并手动检查（详见启动器日志）。");
+                return;
+            }
+            UpdShow("start", 100, "正在启动 v" + latest + "…");
+            DoStart(true);
+            bool zHealthy = false;
+            for (int zi2 = 0; zi2 < 25; zi2++)
+            {
+                Thread.Sleep(1000);
+                int zc;
+                string zpj = HttpGetText("http://127.0.0.1:8070/api/ping", 2500, out zc);
+                if (ParsePingVersion(zpj) == latest) { zHealthy = true; break; }
+            }
+            if (!zHealthy)
+            {
+                LauncherLog.Write("完整包更新后自检失败，回滚");
+                UpdShow("rollback", 100, "新版本没有正常启动，正在回滚到 v" + cur + "…");
+                try { ServiceControl.KillTree(_child); } catch (Exception) { }
+                try { ServiceControl.StopAll(_rt); } catch (Exception) { }
+                bool zrb = PatchApplier.Restore(baseDir, Path.Combine(upd, "backup"), null);
+                if (zrb) DoStart(true);
+                FailUpdate(zrb ? ("v" + latest + " 启动失败，已回滚到 v" + cur + "（详见启动器日志）。")
+                               : ("v" + latest + " 启动失败，且回滚未确认成功：请保留 update\\backup 并查看启动器日志，可能需要手动恢复。"));
+                return;
+            }
+            bool zExeNote = false;
+            string zStaged = PatchApplier.StagedExe;
+            if (!string.IsNullOrEmpty(zStaged) && File.Exists(zStaged))
+            {
+                string znote;
+                if (TryReplaceLauncher(baseDir, zStaged, latest, out znote))
+                {
+                    return;
+                }
+                zExeNote = true;
+            }
+            TryDeletePath(Path.Combine(upd, "backup"));
+            TryDeletePath(zdir);
+            TryDeletePath(zfile);
+            TryDeletePath(Path.Combine(upd, "pending.txt"));
+            TryDeletePath(Path.Combine(upd, "pending.json"));
+            LauncherLog.Write("已全量更新到 v" + latest);
+            UpdShow("done", 100, "已更新到 v" + latest + (zExeNote ? "（启动器仍是旧版）" : ""));
+            CloseUpdLater(2600);
         }
 
         private void RunNativeUpdate()
         {
             string baseDir = _rt.BaseDir;
             string upd = Path.Combine(baseDir, "update");
-            string stage = Path.Combine(upd, "stage");
-            string zip = Path.Combine(upd, "patch.zip");
+            string lockToken = "";
             try { Directory.CreateDirectory(upd); } catch (Exception) { }
             try
             {
                 UpdShow("check", -1, "正在读取更新源…");
-                string urlSrc = Environment.GetEnvironmentVariable("QINGYING_UPDATE_URL");
-                if (string.IsNullOrEmpty(urlSrc)) urlSrc = DefaultUpdateUrl;
-                int code0;
-                string vjson = HttpGetText(urlSrc, 12000, out code0);
-                if (vjson == null) { FailUpdate("连不上更新源（HTTP " + code0 + "），检查网络或代理后再试。"); return; }
-                string latest = JsonStr(vjson, "version") ?? "";
                 int pingCode;
                 string ping = HttpGetText("http://127.0.0.1:8070/api/ping", 4000, out pingCode);
-                string cur = ping != null ? (JsonStr(ping, "version") ?? "") : "";
-                // v1.9：raw CDN 可能缓存旧 version.json；若 raw 的版本不比当前新，再问 GitHub API（不走 raw 缓存），取更高的
-                if (urlSrc.IndexOf("RintoTan/QYing-Local") >= 0 && cur.Length > 0 && CompareVer(latest, cur) <= 0)
+                string cur = ParsePingVersion(ping);
+                if (cur.Length == 0)
                 {
-                    int codeA;
-                    string vjson2 = HttpGetTextAccept("https://api.github.com/repos/RintoTan/QYing-Local/contents/version.json",
-                        "application/vnd.github.raw", 12000, out codeA);
-                    if (vjson2 != null)
-                    {
-                        string latest2 = JsonStr(vjson2, "version") ?? "";
-                        if (latest2.Length > 0 && CompareVer(latest2, latest) > 0) { vjson = vjson2; latest = latest2; }
-                    }
+                    FailUpdate("页面服务没有响应，无法确定当前版本，先等清影启动完成再试。");
+                    return;
                 }
+                string lockErr;
+                lockToken = AcquireServerUpdateLock(out lockErr);
+                if (string.IsNullOrEmpty(lockToken))
+                {
+                    FailUpdate("现在不能更新：" + (lockErr.Length > 0 ? lockErr : "更新锁申请失败") + "。");
+                    return;
+                }
+                LauncherLog.Write("已取得更新锁（服务端原子闸门）");
+                System.Net.IWebProxy proxy = ReadProxy(baseDir);
+                string mErr;
+                QyManifestInfo manifest = ResolveManifest(cur, proxy, out mErr);
+                if (manifest == null)
+                {
+                    FailUpdate("更新失败：" + (mErr.Length > 0 ? mErr : "所有更新源均不可用或清单无效") + "。请检查网络或代理后再试。");
+                    return;
+                }
+                string latest = manifest.Version;
                 _targetVer = latest;
-                if (latest.Length == 0) { FailUpdate("更新源内容格式不对（缺少 version）。"); return; }
-                if (cur.Length == 0) { FailUpdate("页面服务没有响应，无法确定当前版本，先等清影启动完成再试。"); return; }
                 if (CompareVer(latest, cur) <= 0)
                 {
                     UpdShow("done", 100, "已是最新版本 v" + cur);
                     CloseUpdLater(1600);
                     return;
                 }
-                // v1.8：先在多基线 patches[] 里找 from == 当前版本；找不到再用顶层 patch
-                string pblock = "";
-                int ai = vjson.IndexOf("\"patches\"");
-                if (ai >= 0)
+                QyPatchInfo patch = QyManifest.FindPatch(manifest, cur);
+                if (patch != null)
                 {
-                    int ab = vjson.IndexOf('[', ai);
-                    int ae = ab >= 0 ? vjson.IndexOf(']', ab) : -1;
-                    if (ab > 0 && ae > ab)
-                    {
-                        string arr = vjson.Substring(ab, ae - ab + 1);
-                        foreach (System.Text.RegularExpressions.Match mm in System.Text.RegularExpressions.Regex.Matches(arr, "\\{[^{}]*\\}"))
-                        {
-                            if ((JsonStr(mm.Value, "from") ?? "") == cur) { pblock = mm.Value; break; }
-                        }
-                    }
+                    string note;
+                    QyPatchFlowResult pr = RunPatchFlow(manifest, patch, cur, out note);
+                    if (pr == QyPatchFlowResult.Updated) return;
+                    if (pr == QyPatchFlowResult.Aborted) return;
+                    // 补丁路径不可用（以下载/结构/校验/应用失败且已完整回滚为前提）：改用完整包，独立重新下载与校验
+                    LauncherLog.Write("增量补丁不可用，改用完整包更新：" + note);
+                    UpdShow("check", -1, "增量补丁不可用（" + note + "），改用完整包更新…");
                 }
-                if (pblock.Length == 0)
-                {
-                    int pi = vjson.IndexOf("\"patch\":");
-                    pblock = pi >= 0 ? vjson.Substring(pi) : "";
-                }
-                string purl = JsonStr(pblock, "url") ?? "";
-                string psha = (JsonStr(pblock, "sha256") ?? "").ToLowerInvariant();
-                string pfrom = JsonStr(pblock, "from") ?? "";
-                if (purl.Length == 0 || psha.Length != 64 || pfrom != cur)
-                {
-                    // v1.12 全量模式：落后超过 5 个版本 / 跨大版本 / require_full / runtime 变了 / 启动器太旧
-                    // → 更新清单没有匹配本版本的补丁，改为下载完整包替换（保留登录态、cookies、下载记录、缓存）
-                    int zi = vjson.IndexOf("\"zip\"");
-                    string zblock = zi >= 0 ? vjson.Substring(zi) : "";
-                    string zurl = JsonStr(zblock, "url") ?? "";
-                    string zsha = (JsonStr(zblock, "sha256") ?? "").ToLowerInvariant();
-                    if (zurl.Length == 0 || zsha.Length != 64)
-                    {
-                        FailUpdate("v" + latest + " 需要完整包更新，但更新清单缺少完整包地址或校验值；请到页面「更新与诊断」点「前往下载」。");
-                        return;
-                    }
-                    System.Net.IWebProxy zproxy = ReadProxy(baseDir);
-                    string zfile = Path.Combine(upd, "full.zip");
-                    string zdir = Path.Combine(upd, "full");
-                    long zmb = JsonNum(zblock, "size");
-                    string zsizeTxt = zmb > 0 ? ("约 " + Math.Max(1, zmb / 1048576) + " MB") : "完整包";
-                    UpdShow("download", 0, "该版本需完整包更新：正在下载 v" + latest + "（" + zsizeTxt + "）…");
-                    if (!DownloadPatch(zurl, zfile, zproxy, delegate(int pct, long got, long total)
-                        {
-                            long tot = total > 0 ? total : got;
-                            UpdShow("download", pct, "正在下载完整包 " + pct + "%（" + (got / 1048576) + " / " + (tot / 1048576) + " MB）");
-                        }))
-                    {
-                        FailUpdate("完整包下载失败：检查网络 / 代理后重试。");
-                        return;
-                    }
-                    UpdShow("verify", 100, "正在校验完整包 sha256…");
-                    if (Sha256File(zfile) != zsha) { TryDeletePath(zfile); FailUpdate("完整包校验不通过（sha256 不一致），已丢弃。"); return; }
-                    TryDeletePath(zdir);
-                    Directory.CreateDirectory(zdir);
-                    System.IO.Compression.ZipFile.ExtractToDirectory(zfile, zdir);
-                    // 完整包可能是「根目录直接放文件」也可能是「清影-Windows-免安装/…」带一层顶层文件夹
-                    string zroot = zdir;
-                    if (!File.Exists(Path.Combine(zdir, "qingying_web.py")))
-                    {
-                        foreach (string sd in Directory.GetDirectories(zdir))
-                        {
-                            if (File.Exists(Path.Combine(sd, "qingying_web.py"))) { zroot = sd; break; }
-                        }
-                    }
-                    if (!File.Exists(Path.Combine(zroot, "qingying_web.py")) || !File.Exists(Path.Combine(zroot, @"static\index.html")))
-                    {
-                        TryDeletePath(zdir);
-                        TryDeletePath(zfile);
-                        FailUpdate("完整包结构不对（缺少 qingying_web.py / static），已放弃，原版本不受影响。");
-                        return;
-                    }
-                    UpdShow("stop", 100, "正在停止清影服务…");
-                    try
-                    {
-                        _expectedExit = true;
-                        Process pz = _child; _child = null;
-                        ServiceControl.KillTree(pz);
-                    }
-                    catch (Exception) { }
-                    ServiceControl.StopAll(_rt);
-                    Thread.Sleep(700);
-                    _expectedExit = false;
-                    UpdShow("apply", 100, "正在替换为 v" + latest + " 的程序文件（保留登录态与下载记录）…");
-                    bool fullOk = false;
-                    try { fullOk = PatchApplier.ApplyFull(baseDir, zroot, null, true); }
-                    catch (Exception zex1) { LauncherLog.Write("完整包替换异常: " + zex1.Message); }
-                    if (!fullOk)
-                    {
-                        PatchApplier.Restore(baseDir, Path.Combine(upd, "backup"), null);
-                        DoStart(true);
-                        FailUpdate("完整包安装失败，已恢复原版本并重新启动（详见启动器日志）。");
-                        return;
-                    }
-                    UpdShow("start", 100, "正在启动 v" + latest + "…");
-                    DoStart(true);
-                    bool zHealthy = false;
-                    for (int zi2 = 0; zi2 < 25; zi2++)
-                    {
-                        Thread.Sleep(1000);
-                        int zc; string zpj = HttpGetText("http://127.0.0.1:8070/api/ping", 2500, out zc);
-                        if (zpj != null && (JsonStr(zpj, "version") ?? "") == latest) { zHealthy = true; break; }
-                    }
-                    if (!zHealthy)
-                    {
-                        LauncherLog.Write("完整包更新后自检失败，回滚");
-                        UpdShow("rollback", 100, "新版本没有正常启动，正在回滚到 v" + cur + "…");
-                        try { ServiceControl.KillTree(_child); } catch (Exception) { }
-                        try { ServiceControl.StopAll(_rt); } catch (Exception) { }
-                        PatchApplier.Restore(baseDir, Path.Combine(upd, "backup"), null);
-                        DoStart(true);
-                        FailUpdate("v" + latest + " 启动失败，已回滚到 v" + cur + "（详见启动器日志）。");
-                        return;
-                    }
-                    bool zExeNote = false;
-                    string zStaged = PatchApplier.StagedExe;
-                    if (!string.IsNullOrEmpty(zStaged) && File.Exists(zStaged))
-                    {
-                        try
-                        {
-                            string zCurExe = System.Reflection.Assembly.GetExecutingAssembly().Location;
-                            string zOldExe = Path.Combine(baseDir, "QYingLocal.old.exe");
-                            TryDeletePath(zOldExe);
-                            File.Move(zCurExe, zOldExe);
-                            File.Move(zStaged, zCurExe);
-                            LauncherLog.Write("启动器已替换为新版，重新拉起");
-                            UpdShow("restart", 100, "启动器已更新，正在重新载入…");
-                            ProcessStartInfo zpsi = new ProcessStartInfo("cmd.exe", "/c timeout /t 2 >nul & start \"\" \"" + zCurExe + "\" --no-browser");
-                            zpsi.CreateNoWindow = true;
-                            zpsi.UseShellExecute = false;
-                            zpsi.WindowStyle = ProcessWindowStyle.Hidden;
-                            Process.Start(zpsi);
-                            Thread.Sleep(400);
-                            PostUi(delegate { try { _tray.Visible = false; if (_updForm != null && !_updForm.IsDisposed) _updForm.Close(); } catch (Exception) { } Application.Exit(); });
-                            return;
-                        }
-                        catch (Exception zex2) { LauncherLog.Write("替换启动器失败（保留旧启动器）: " + zex2.Message); zExeNote = true; }
-                    }
-                    TryDeletePath(Path.Combine(upd, "backup"));
-                    TryDeletePath(zdir);
-                    TryDeletePath(zfile);
-                    TryDeletePath(Path.Combine(upd, "pending.txt"));
-                    TryDeletePath(Path.Combine(upd, "pending.json"));
-                    LauncherLog.Write("已全量更新到 v" + latest);
-                    UpdShow("done", 100, "已更新到 v" + latest + (zExeNote ? "（启动器仍是旧版）" : ""));
-                    CloseUpdLater(2600);
-                    return;
-                }
-                System.Net.IWebProxy proxy = ReadProxy(baseDir);
-                UpdShow("download", 0, "正在下载 v" + latest + " 的增量补丁…");
-                if (!DownloadPatch(purl, zip, proxy, delegate(int pct, long got, long total)
-                    {
-                        long tot = total > 0 ? total : got;
-                        UpdShow("download", pct, "正在下载补丁 " + pct + "%（" + (got / 1024) + " / " + (tot / 1024) + " KB）");
-                    }))
-                {
-                    FailUpdate("补丁下载失败：检查网络 / 代理后重试。");
-                    return;
-                }
-                UpdShow("verify", 100, "正在校验 sha256…");
-                if (Sha256File(zip) != psha) { TryDeletePath(zip); FailUpdate("补丁校验不通过（sha256 不一致），已丢弃。"); return; }
-                TryDeletePath(stage);
-                Directory.CreateDirectory(stage);
-                System.IO.Compression.ZipFile.ExtractToDirectory(zip, stage);
-                string pjson = File.ReadAllText(Path.Combine(stage, "patch.json"), Encoding.UTF8);
-                if ((JsonStr(pjson, "version") ?? "") != latest || (JsonStr(pjson, "from") ?? "") != cur)
-                {
-                    TryDeletePath(stage); FailUpdate("补丁清单版本不匹配，已丢弃。"); return;
-                }
-                UpdShow("verify", 100, "正在校验补丁里的文件…");
-                if (!VerifyPatchFiles(stage, pjson)) { TryDeletePath(stage); FailUpdate("补丁内有文件校验失败，已丢弃。"); return; }
-                TryDeletePath(Path.Combine(stage, "patch.json"));
-
-                UpdShow("stop", 100, "正在停止清影服务…");
-                try
-                {
-                    _expectedExit = true;
-                    Process p = _child; _child = null;
-                    ServiceControl.KillTree(p);
-                }
-                catch (Exception) { }
-                ServiceControl.StopAll(_rt);
-                Thread.Sleep(700);
-                _expectedExit = false;
-
-                UpdShow("apply", 100, "正在安装 v" + latest + "…");
-                bool ok = false;
-                try { ok = PatchApplier.Apply(baseDir, stage, null, true); }
-                catch (Exception ex) { LauncherLog.Write("应用补丁异常: " + ex.Message); }
-                if (!ok)
-                {
-                    PatchApplier.Restore(baseDir, Path.Combine(upd, "backup"), null);
-                    DoStart(true);
-                    FailUpdate("安装失败，已恢复原版本并重新启动（详见启动器日志）。");
-                    return;
-                }
-                UpdShow("start", 100, "正在启动 v" + latest + "…");
-                DoStart(true);
-                bool healthy = false;
-                for (int i = 0; i < 20; i++)
-                {
-                    Thread.Sleep(1000);
-                    int c2;
-                    string pj = HttpGetText("http://127.0.0.1:8070/api/ping", 2500, out c2);
-                    if (pj != null && (JsonStr(pj, "version") ?? "") == latest) { healthy = true; break; }
-                }
-                if (!healthy)
-                {
-                    LauncherLog.Write("新版本启动自检失败，回滚到 v" + cur);
-                    UpdShow("rollback", 100, "新版本没有正常启动，正在回滚到 v" + cur + "…");
-                    try { ServiceControl.KillTree(_child); } catch (Exception) { }
-                    try { ServiceControl.StopAll(_rt); } catch (Exception) { }
-                    PatchApplier.Restore(baseDir, Path.Combine(upd, "backup"), null);
-                    DoStart(true);
-                    FailUpdate("v" + latest + " 启动失败，已回滚到 v" + cur + "（详见启动器日志）。");
-                    return;
-                }
-                // v1.8：新版本自检通过 → 若补丁带了新启动器，改名让位 + 写入新 exe + 延迟拉起新启动器
-                bool exeNote = false;
-                string stagedExe = PatchApplier.StagedExe;
-                if (!string.IsNullOrEmpty(stagedExe) && File.Exists(stagedExe))
-                {
-                    try
-                    {
-                        string curExe = System.Reflection.Assembly.GetExecutingAssembly().Location;
-                        string oldExe = Path.Combine(baseDir, "QYingLocal.old.exe");
-                        TryDeletePath(oldExe);
-                        File.Move(curExe, oldExe);
-                        File.Move(stagedExe, curExe);
-                        LauncherLog.Write("启动器已替换为新版，重新拉起");
-                        UpdShow("restart", 100, "启动器已更新，正在重新载入…");
-                        ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c timeout /t 2 >nul & start \"\" \"" + curExe + "\" --no-browser");
-                        psi.CreateNoWindow = true;
-                        psi.UseShellExecute = false;
-                        psi.WindowStyle = ProcessWindowStyle.Hidden;
-                        Process.Start(psi);
-                        Thread.Sleep(400);
-                        PostUi(delegate { try { _tray.Visible = false; if (_updForm != null && !_updForm.IsDisposed) _updForm.Close(); } catch (Exception) { } Application.Exit(); });
-                        return;
-                    }
-                    catch (Exception ex2)
-                    {
-                        LauncherLog.Write("替换启动器失败（继续使用旧启动器）: " + ex2.Message);
-                        exeNote = true;
-                    }
-                }
-                TryDeletePath(Path.Combine(upd, "backup"));
-                TryDeletePath(Path.Combine(upd, "pending.txt"));
-                TryDeletePath(Path.Combine(upd, "pending.json"));
-                TryDeletePath(Path.Combine(upd, "patch.zip"));
-                LauncherLog.Write("已更新到 v" + latest);
-                UpdShow("done", 100, "已更新到 v" + latest + (exeNote ? "（启动器仍是旧版）" : ""));
-                CloseUpdLater(2200);
+                RunFullFlow(manifest, cur);
             }
             catch (Exception ex)
             {
@@ -2698,13 +4215,21 @@ namespace QYingLocal
             }
             finally
             {
-                _nativeBusy = false;
+                if (!string.IsNullOrEmpty(lockToken)) ReleaseServerUpdateLock(lockToken);
+                RestoreStateAfterUpdate();
+                lock (_updateGate) { _nativeBusy = false; }
             }
         }
 
         private void StopAndExit()
         {
             if (_stopRequested) return;
+            if (_state == "updating" || _nativeBusy)
+            {
+                LauncherLog.Write("更新进行中，忽略退出请求");
+                ShowBalloon("正在更新", "更新完成前不能退出启动器，请稍候。");
+                return;
+            }
             _stopRequested = true;
             PostUi(delegate { SetState("stopping", null); });
             Thread t = new Thread(delegate()

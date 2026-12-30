@@ -6,14 +6,234 @@
 // 构建：launcher/macos/build.sh → app/QYingLocal.app
 
 import AppKit
+import CryptoKit
 import Foundation
 import UniformTypeIdentifiers
 
 let kLauncherVersion = "v1.8.4"
 let kRepoSlug = "RintoTan/QYing-Local"
 let kDefaultVersionURL = "https://raw.githubusercontent.com/RintoTan/QYing-Local/main/version.json"
+let kGithubVersionAPIURL = "https://api.github.com/repos/RintoTan/QYing-Local/contents/version.json?ref=main"
+let kGiteeRawVersionURL = "https://gitee.com/rinto-tan/qying-local/raw/main/version.json"
+let kGiteeAPIVersionURL = "https://gitee.com/api/v5/repos/rinto-tan/qying-local/contents/version.json?ref=main"
 let kWebPort = 8070
 let kParserPort = 8051
+
+// MARK: - v1.28 INT-02B-03：更新元数据解析 / 完整性校验（纯函数，便于 macOS 侧单测）
+
+enum QyUpdateIntegrityMode { case verifiedSHA256, legacyNoSHA }
+
+struct QyUpdateInfo {
+    let version: String
+    let notes: String
+    let date: String
+    let mode: QyUpdateIntegrityMode
+    let expectedSHA256: String?       // 仅 verifiedSHA256 有值
+    let expectedSize: Int?            // 新清单 macos.size（字节）；缺省为 nil，有值时必须与下载文件大小一致
+    let assetURLs: [URL]              // 新清单：按 [macos.url, macos.url_gitee] 顺序；旧清单为空（走旧 GitHub 解析）
+    let macosFile: String?
+}
+
+struct QyVersionSource {
+    let url: URL
+    let apiWrapped: Bool              // true = GitHub/Gitee API contents（base64 包裹）
+}
+
+/// 更新地址只允许 HTTPS（明文 HTTP 一律拒绝，即使后续有 SHA-256 校验）
+func qyIsHTTPURL(_ u: URL) -> Bool {
+    return (u.scheme ?? "").lowercased() == "https"
+}
+
+func qyAllowedUpdateHost(_ host: String?) -> Bool {
+    guard let h = host?.lowercased(), !h.isEmpty else { return false }
+    if h == "github.com" || h.hasSuffix(".github.com") || h == "githubusercontent.com" || h.hasSuffix(".githubusercontent.com") { return true }
+    if h == "gitee.com" || h.hasSuffix(".gitee.com") || h == "gitee.io" || h.hasSuffix(".gitee.io") { return true }
+    return false
+}
+
+func qyIsValidSHA256(_ s: String) -> Bool {
+    let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard t.count == 64 else { return false }
+    return t.unicodeScalars.allSatisfy { v in
+        (v.value >= 48 && v.value <= 57) || (v.value >= 65 && v.value <= 70) || (v.value >= 97 && v.value <= 102)
+    }
+}
+
+func qyNormalizeSHA256(_ s: String) -> String? {
+    let t = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return qyIsValidSHA256(t) ? t : nil
+}
+
+/// 解析 version.json。返回 (info, nil) 或 (nil, 错误说明)。
+/// - 没有 macos 对象 → 旧版清单兼容模式（legacyNoSHA，不校验 SHA，界面/日志必须明确标注）
+/// - 有 macos 对象 → 必须提供合法 macos.url 与 64 位十六进制 macos.sha256，否则拒绝进入安全更新流程
+func qyParseVersionManifest(_ data: Data) -> (info: QyUpdateInfo?, error: String?) {
+    guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        return (nil, "版本清单不是合法 JSON")
+    }
+    guard let version = obj["version"] as? String, !version.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        return (nil, "版本清单缺少 version")
+    }
+    let notes = obj["notes"] as? String ?? ""
+    let date = obj["date"] as? String ?? ""
+    if !obj.keys.contains("macos") {
+        return (QyUpdateInfo(version: version.trimmingCharacters(in: .whitespacesAndNewlines), notes: notes, date: date,
+                             mode: .legacyNoSHA, expectedSHA256: nil, expectedSize: nil, assetURLs: [], macosFile: nil), nil)
+    }
+    guard let m = obj["macos"] as? [String: Any] else {
+        return (nil, "版本清单的 macos 字段格式错误，已拒绝进入安全更新流程")
+    }
+    guard let urlStr = m["url"] as? String, let mainURL = URL(string: urlStr), qyIsHTTPURL(mainURL), qyAllowedUpdateHost(mainURL.host) else {
+        return (nil, "版本清单缺少有效的 macos.url（仅允许 GitHub / Gitee 的 HTTPS 地址），已拒绝更新")
+    }
+    guard let shaRaw = m["sha256"] as? String, let sha = qyNormalizeSHA256(shaRaw) else {
+        return (nil, "版本清单缺少有效的 macos.sha256（需 64 位十六进制），已拒绝更新")
+    }
+    // macos.size：可选（缺省不判定）；一旦出现必须是正数，否则视为清单格式错误
+    var expectedSize: Int? = nil
+    if let rawSize = m["size"] {
+        if rawSize is Bool || rawSize is String {
+            return (nil, "版本清单的 macos.size 格式错误（应为字节数整数），已拒绝更新")
+        }
+        guard let n = rawSize as? NSNumber, n.doubleValue > 0, n.doubleValue == n.doubleValue.rounded(),
+              n.doubleValue <= Double(Int.max) else {
+            return (nil, "版本清单的 macos.size 格式错误（应为字节数整数），已拒绝更新")
+        }
+        expectedSize = Int(n.doubleValue)
+    }
+    var urls: [URL] = [mainURL]
+    if let g = m["url_gitee"] as? String, let gu = URL(string: g), qyIsHTTPURL(gu), qyAllowedUpdateHost(gu.host),
+       gu.absoluteString != mainURL.absoluteString {
+        urls.append(gu)
+    }
+    let file = (m["file"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    return (QyUpdateInfo(version: version.trimmingCharacters(in: .whitespacesAndNewlines), notes: notes, date: date,
+                         mode: .verifiedSHA256, expectedSHA256: sha, expectedSize: expectedSize, assetURLs: urls,
+                         macosFile: (file?.isEmpty ?? true) ? nil : file), nil)
+}
+
+func qyUpdateModeNote(_ info: QyUpdateInfo) -> String {
+    if info.mode == .legacyNoSHA {
+        return "⚠️ 该版本清单来自旧版格式（无 macos.sha256）：按旧流程安装，安装前不做 SHA-256 校验。"
+    }
+    return "安装前会校验 macOS 源码包的 SHA-256；校验失败会删除临时文件并终止更新，不会停止服务或改动当前版本。"
+}
+
+func qyVersionSources() -> [QyVersionSource] {
+    if let s = ProcessInfo.processInfo.environment["QYING_UPDATE_URL"], !s.isEmpty, let u = URL(string: s) {
+        return [QyVersionSource(url: u, apiWrapped: false)]   // 自定义源：只用它，不自动回退
+    }
+    return [
+        QyVersionSource(url: URL(string: kDefaultVersionURL)!, apiWrapped: false),
+        QyVersionSource(url: URL(string: kGithubVersionAPIURL)!, apiWrapped: true),
+        QyVersionSource(url: URL(string: kGiteeRawVersionURL)!, apiWrapped: false),
+        QyVersionSource(url: URL(string: kGiteeAPIVersionURL)!, apiWrapped: true),
+    ]
+}
+
+func qyDecodeVersionPayload(_ data: Data, apiWrapped: Bool) -> Data? {
+    if !apiWrapped { return data }
+    guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          let content = obj["content"] as? String else { return nil }
+    let clean = content.filter { !$0.isWhitespace }
+    return Data(base64Encoded: clean)
+}
+
+func qyFetchVersionSource(_ src: QyVersionSource) -> (payload: Data?, error: String) {
+    let sem = DispatchSemaphore(value: 0)
+    var out: Data?
+    var errMsg = ""
+    var req = URLRequest(url: src.url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 20)
+    req.setValue("QYingLocal-macOS/\(kLauncherVersion)", forHTTPHeaderField: "User-Agent")
+    let task = URLSession.shared.dataTask(with: req) { data, resp, err in
+        if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
+            errMsg = "HTTP \(http.statusCode)"
+        } else if let d = data {
+            out = d
+        } else {
+            errMsg = err?.localizedDescription ?? "网络不可用"
+        }
+        sem.signal()
+    }
+    task.resume()
+    sem.wait()
+    if let d = out {
+        if let payload = qyDecodeVersionPayload(d, apiWrapped: src.apiWrapped) { return (payload, "") }
+        return (nil, "版本清单内容解码失败")
+    }
+    return (nil, errMsg.isEmpty ? "网络不可用" : errMsg)
+}
+
+func qySha256HexFile(_ url: URL) -> String? {
+    guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+    defer { try? h.close() }
+    var hasher = SHA256()
+    while true {
+        let chunk: Data
+        do {
+            guard let c = try h.read(upToCount: 1024 * 1024) else { break }
+            chunk = c
+        } catch { return nil }
+        if chunk.isEmpty { break }
+        hasher.update(data: chunk)
+    }
+    return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+}
+
+/// 下载并按清单校验（下载失败可切换下一个候选源；大小或 SHA 不一致立即终止，不继续信任其他源）。
+/// 返回 ok=false 时保证 dest 被删除、未触碰任何安装目录/服务。
+func qyAcquireVerifiedZip(candidates: [URL], dest: URL, expectedSHA256: String?, expectedSize: Int?,
+                          download: (URL, URL) -> Bool, log: (String) -> Void) -> (ok: Bool, message: String) {
+    let fm = FileManager.default
+    func cleanDest() { try? fm.removeItem(at: dest) }
+    guard !candidates.isEmpty else { return (false, "找不到 macOS 源码包下载地址") }
+    if let raw = expectedSHA256 {
+        guard let expected = qyNormalizeSHA256(raw) else {
+            return (false, "更新校验值格式无效，已终止更新")
+        }
+        var lastFail = ""
+        for url in candidates {
+            cleanDest()
+            if !download(url, dest) {
+                lastFail = "下载失败（\(url.host ?? "未知源")）"
+                log("update download failed: \(url.absoluteString)")
+                continue
+            }
+            if let es = expectedSize {
+                let fs = ((try? fm.attributesOfItem(atPath: dest.path))?[.size] as? NSNumber)?.int64Value ?? -1
+                if fs != Int64(es) {
+                    cleanDest()
+                    log("update size mismatch from \(url.host ?? "?"): expected=\(es) got=\(fs)")
+                    return (false, "更新包大小与发布清单不一致（可能下载不完整或文件被替换），已删除临时文件并终止更新；当前版本与服务未被改动。")
+                }
+            }
+            guard let actual = qySha256HexFile(dest) else {
+                cleanDest()
+                return (false, "无法读取下载的更新包以校验 SHA-256，已终止更新")
+            }
+            if actual != expected {
+                cleanDest()
+                log("update sha256 mismatch from \(url.host ?? "?"): expected=\(expected) got=\(actual)")
+                return (false, "更新包 SHA-256 校验失败（下载文件与发布清单不一致），已删除临时文件并终止更新；当前版本与服务未被改动。")
+            }
+            log("update sha256 verified (\(actual)) from \(url.host ?? "?")")
+            return (true, "")
+        }
+        cleanDest()
+        return (false, "下载 macOS 源码包失败：\(lastFail.isEmpty ? "所有候选源均失败" : lastFail)")
+    }
+    // 旧清单兼容模式：没有 SHA 可校验（调用方已/应明确记录，不声称“校验通过”）
+    for url in candidates {
+        cleanDest()
+        if download(url, dest) {
+            log("legacy manifest without macos.sha256: downloaded from \(url.host ?? "?") WITHOUT integrity verification")
+            return (true, "")
+        }
+        log("legacy update download failed: \(url.absoluteString)")
+    }
+    cleanDest()
+    return (false, "下载 macOS 源码包失败（旧清单兼容模式，未做 SHA-256 校验）")
+}
 
 enum SvcState { case stopped, starting, running, stopping }
 
@@ -706,61 +926,90 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         busy = true
         updateUI()
         let cur = installedVersion()
-        log("check update, current=\(cur)")
-        let req = URLRequest(url: versionURL(), cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 20)
-        URLSession.shared.dataTask(with: req) { data, _, err in
+        let sources = qyVersionSources()
+        log("check update, current=\(cur), sources=\(sources.count)")
+        DispatchQueue.global().async {
+            var best: QyUpdateInfo?
+            var lastErr = ""
+            for src in sources {
+                let (payload, err) = qyFetchVersionSource(src)
+                if let payload = payload {
+                    let (info, perr) = qyParseVersionManifest(payload)
+                    if let info = info {
+                        if best == nil || self.compareVer(info.version, best!.version) > 0 { best = info }
+                        if self.compareVer(info.version, cur) > 0 { break }   // 已拿到比当前新的清单，不再查后续源
+                    } else {
+                        lastErr = perr ?? "版本清单无效"
+                        self.log("manifest invalid from \(src.url.host ?? "?"): \(lastErr)")
+                    }
+                } else {
+                    lastErr = err
+                    self.log("manifest fetch failed from \(src.url.host ?? "?"): \(err)")
+                }
+            }
             DispatchQueue.main.async {
                 self.busy = false
                 self.updateUI()
-                guard let d = data, let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let latest = obj["version"] as? String else {
-                    self.alert("检查更新失败", "没有拿到版本清单。\n\(err?.localizedDescription ?? "网络不可用")\n\n地址：\(self.versionURL().absoluteString)")
+                guard let info = best else {
+                    self.alert("检查更新失败", "没有拿到有效的版本清单。\n\(lastErr.isEmpty ? "网络不可用" : lastErr)\n\n日志：\(self.launcherLogURL.path)")
                     return
                 }
-                let notes = (obj["notes"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                let date = obj["date"] as? String ?? ""
+                let latest = info.version
+                let notes = info.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                let shortNotes = notes.count > 420 ? String(notes.prefix(420)) + "…" : notes
                 if self.compareVer(latest, cur) <= 0 {
                     self.alert("已是最新版本", "当前 v\(cur)，仓库最新 v\(latest)。")
                     return
                 }
-                let shortNotes = notes.count > 420 ? String(notes.prefix(420)) + "…" : notes
-                let msg = "当前 v\(cur) → 最新 v\(latest)\(date.isEmpty ? "" : "（\(date)）")\n\n\(shortNotes)\n\n「安装更新」会下载 macOS 源码包，保留登录态 / 下载记录 / 缓存，更新失败自动回滚。"
+                let msg = "当前 v\(cur) → 最新 v\(latest)\(info.date.isEmpty ? "" : "（\(info.date)）")\n\n\(shortNotes)\n\n「安装更新」会下载 macOS 源码包，保留登录态 / 下载记录 / 历史。\n\(qyUpdateModeNote(info))"
                 let r = self.alert("发现新版本 v\(latest)", msg, ["安装更新", "前往 Releases", "以后再说"])
                 if r == 0 {
-                    self.resolveAssetAndInstall(version: latest)
+                    self.resolveAssetAndInstall(info: info)
                 } else if r == 1 {
                     if let u = URL(string: "https://github.com/\(kRepoSlug)/releases/latest") { NSWorkspace.shared.open(u) }
                 }
             }
-        }.resume()
+        }
     }
 
-    func resolveAssetAndInstall(version: String) {
+    func resolveAssetAndInstall(info: QyUpdateInfo) {
+        let version = info.version
         busy = true
         updateUI()
         DispatchQueue.global().async {
-            var url: URL?
-            let api = "https://api.github.com/repos/\(kRepoSlug)/releases/tags/v\(version)"
-            let (_, out) = self.runCapture("/usr/bin/curl", ["-s", "--max-time", "20", "-H", "Accept: application/vnd.github+json", api])
-            if let d = out.data(using: .utf8), let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let assets = obj["assets"] as? [[String: Any]] {
-                for a in assets {
-                    if let n = a["name"] as? String, n.contains("macos-source"), let u = a["browser_download_url"] as? String, let uu = URL(string: u) {
-                        url = uu
-                        break
+            var urls: [URL] = []
+            if info.mode == .legacyNoSHA {
+                // 旧版清单兼容流程：沿用旧逻辑（GitHub API 找资产 → 拼 GitHub 下载地址），不做 SHA 校验
+                let api = "https://api.github.com/repos/\(kRepoSlug)/releases/tags/v\(version)"
+                let (_, out) = self.runCapture("/usr/bin/curl", ["-s", "--max-time", "20", "-H", "Accept: application/vnd.github+json", api])
+                if let d = out.data(using: .utf8), let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let assets = obj["assets"] as? [[String: Any]] {
+                    for a in assets {
+                        if let n = a["name"] as? String, n.contains("macos-source"), let u = a["browser_download_url"] as? String, let uu = URL(string: u) {
+                            urls = [uu]
+                            break
+                        }
                     }
                 }
+                if urls.isEmpty, let u = URL(string: "https://github.com/\(kRepoSlug)/releases/download/v\(version)/QYing-Local-v\(version)-macos-source.zip") {
+                    urls = [u]
+                }
+                self.log("update \(version): legacy manifest (no macos.sha256) → SHA-256 verification SKIPPED")
+            } else {
+                urls = info.assetURLs
+                self.log("update \(version): macos.sha256 present, candidates=\(urls.map { $0.host ?? "?" }.joined(separator: ","))")
             }
-            if url == nil {
-                url = URL(string: "https://github.com/\(kRepoSlug)/releases/download/v\(version)/QYing-Local-v\(version)-macos-source.zip")
+            guard !urls.isEmpty else {
+                DispatchQueue.main.async { self.finishUpdate(success: false, msg: "找不到 macOS 源码包下载地址") }
+                return
             }
-            guard let zip = url else { DispatchQueue.main.async { self.finishUpdate(success: false, msg: "找不到 macOS 源码包下载地址") }; return }
-            self.performInstall(zipURL: zip, newVersion: version, backupCurrent: true) { ok, msg in
+            self.performInstall(zipURLs: urls, newVersion: version, backupCurrent: true, expectedSHA256: info.expectedSHA256, expectedSize: info.expectedSize) { ok, msg in
                 DispatchQueue.main.async {
                     self.busy = false
                     self.updateUI()
                     if ok {
                         self.alert("更新完成", "已更新到 v\(version)。")
                     } else {
-                        self.alert("更新失败，已回滚", msg + "\n\n日志：\(self.launcherLogURL.path)")
+                        self.alert("更新失败", msg + "\n\n日志：\(self.launcherLogURL.path)")
                     }
                 }
             }
@@ -777,19 +1026,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - 安装（下载 → 备份 → 覆盖 → 装依赖 → 启动自检 → 失败回滚）
 
-    func performInstall(zipURL: URL, newVersion: String, backupCurrent: Bool, completion: @escaping (Bool, String) -> Void) {
+    func performInstall(zipURLs: [URL], newVersion: String, backupCurrent: Bool, expectedSHA256: String?, expectedSize: Int?, completion: @escaping (Bool, String) -> Void) {
         DispatchQueue.global().async {
             let fm = FileManager.default
             let tmp = fm.temporaryDirectory.appendingPathComponent("qying-update-\(UUID().uuidString)")
             try? fm.createDirectory(at: tmp, withIntermediateDirectories: true)
             defer { try? fm.removeItem(at: tmp) }
             let zip = tmp.appendingPathComponent("update.zip")
-            self.log("install \(newVersion) from \(zipURL.absoluteString)")
+            let modeText = expectedSHA256 == nil ? "legacy(no sha256, UNVERIFIED)" : "sha256"
+            self.log("install \(newVersion) mode=\(modeText) expectedSize=\(expectedSize.map { String($0) } ?? "-") from \(zipURLs.map { $0.absoluteString }.joined(separator: " | "))")
 
-            // 1) 下载
+            // 1) 下载 +（新清单）大小 / SHA-256 校验 —— 必须在解压/停服务/备份/覆盖之前完成
             DispatchQueue.main.async { self.statusLine.title = "正在下载 v\(newVersion)…" }
-            if !self.download(url: zipURL, to: zip) {
-                completion(false, "下载失败：\(zipURL.absoluteString)")
+            let got = qyAcquireVerifiedZip(candidates: zipURLs, dest: zip, expectedSHA256: expectedSHA256, expectedSize: expectedSize,
+                                           download: { u, d in self.download(url: u, to: d) },
+                                           log: { self.log($0) })
+            if !got.ok {
+                completion(false, got.message)
                 return
             }
             // 2) 解压
@@ -936,7 +1189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func silentInstall(zip: URL) {
         let v = installedVersionFile() ?? ""
         log("silentInstall \(zip.path) current=\(v)")
-        performInstall(zipURL: zip, newVersion: v, backupCurrent: true) { ok, msg in
+        performInstall(zipURLs: [zip], newVersion: v, backupCurrent: true, expectedSHA256: nil, expectedSize: nil) { ok, msg in
             print(ok ? "INSTALL_OK" : "INSTALL_FAIL \(msg)")
             exit(ok ? 0 : 1)
         }

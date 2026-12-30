@@ -222,11 +222,71 @@ def proxied(u: str, inline: bool = False) -> str:
     return prefix + urllib.parse.urlencode({"url": u})
 
 
+def _safe_thumb(v) -> str:
+    """v1.30 INT-03-05：任务缩略图地址白名单 —— 只接受 http(s) 或本机 /api/ 代理地址，
+    data:/javascript:/相对任意路径一律丢弃；只保存 URL 字符串，不缓存图片。"""
+    s = str(v or "").strip()
+    if not s or len(s) > 1500:
+        return ""
+    low = s.lower()
+    if low.startswith("http://") or low.startswith("https://") or s.startswith("/api/"):
+        return s
+    return ""
+
+
 # ---------- 文件大小探测（v1.26：部分平台解析结果不带 size 时补探） ----------
 
 _SIZE_CACHE = {}   # url -> (size, ts)
 _SIZE_LOCK = threading.Lock()
 _SIZE_TTL = 1800
+
+
+# ---------- v1.28 INT-02B-11-B：更新任务原子闸门 ----------
+# 唯一互斥点：任何“任务登记”（JOBS / YT_TASKS / 同步长任务）和“更新锁申请”都必须先持有 _TASK_GATE。
+# 锁顺序固定：_TASK_GATE → JOBS_LOCK / YT_LOCK；禁止在持有 JOBS_LOCK / YT_LOCK 时再申请 _TASK_GATE（防死锁）。
+# 更新锁只存在内存中（服务重启即清除；更新器会停服务，由启动器在重启后确认释放结果）。
+# 不设 TTL 自动释放：更新下载/安装可能超过任意固定时长，自动过期会在更新仍在进行时放行新任务。
+_TASK_GATE = threading.RLock()
+_UPDATE_GATE = {"active": False, "token": "", "owner": "", "pid": 0, "acquired_at": 0.0}
+_SYNC_TASKS = {}   # sid -> label：图集 ZIP / 直链代理 / .livp / 补丁下载等同步长任务
+
+
+def _update_lock_active():
+    with _TASK_GATE:
+        return bool(_UPDATE_GATE.get("active"))
+
+
+def _update_blocked_error():
+    return jsonify(ok=False, error="正在更新，暂时不能开始新的下载 / 打包任务，等更新完成后再试"), 409
+
+
+def _begin_sync_task(label):
+    """登记一个同步长任务；返回 sid，若更新锁生效则返回 None（调用方必须回 409）。"""
+    with _TASK_GATE:
+        if _UPDATE_GATE.get("active"):
+            return None
+        sid = uuid.uuid4().hex[:10]
+        _SYNC_TASKS[sid] = str(label or "sync")
+        return sid
+
+
+def _end_sync_task(sid):
+    if not sid:
+        return
+    with _TASK_GATE:
+        _SYNC_TASKS.pop(sid, None)
+
+
+def _count_active_tasks_locked():
+    """调用方必须已持有 _TASK_GATE。统计 JOBS / YT_TASKS 活跃任务 + 同步长任务。"""
+    n = len(_SYNC_TASKS)
+    with JOBS_LOCK:
+        n += sum(1 for j in JOBS.values()
+                 if isinstance(j, dict) and (j.get("status") or "") in ("queued", "running"))
+    with YT_LOCK:
+        n += sum(1 for t in YT_TASKS.values()
+                 if isinstance(t, dict) and (t.get("state") or "") in ("queued", "running"))
+    return n
 
 
 def _size_text(n) -> str:
@@ -964,6 +1024,7 @@ def yt_parse(url: str):
         return res
 
     raw_entries = info.get("entries") if isinstance(info.get("entries"), list) else None
+    raw_entry_count = len([e for e in raw_entries if isinstance(e, dict)]) if raw_entries is not None else 1
     entries = [e for e in raw_entries if isinstance(e, dict)] if raw_entries else [info]
     entries = entries[:12]
     platform = _yt_platform(url)
@@ -1017,6 +1078,7 @@ def yt_parse(url: str):
         "gif": it["gif"], "formats": it["formats"], "default": it["default"],
         "preview": it.get("preview") or "",
         "cover": proxied(it["cover_raw"], inline=True) if it["cover_raw"] else "",
+        "url": it.get("url") or "",
     } for it in items]
 
     preview = _yt_preview_url(primary_info, formats, default)
@@ -1036,6 +1098,10 @@ def yt_parse(url: str):
         "music": "",
         "kind": "video",
         "elapsed": 0,
+        # v1.30 INT-03-02：明确告知是否被截断（不再静默截断）
+        "items_total": raw_entry_count,
+        "items_loaded": len(items),
+        "items_truncated": raw_entry_count > len(items),
         # v1.17：解析结果里的登录态弱提醒（B 站配了 Cookie 却只到 720P 时也会提示刷新）
         "cookie_tip": _cookie_tip(platform, max([f.get("height") or 0 for f in formats] or [0])),
         "yt": {
@@ -1050,6 +1116,16 @@ def yt_parse(url: str):
         },
     }
     # v1.28：YouTube 播放列表（一条链接多个条目）→ 与 B 站分P 共用的「列表」模型（按顺序编号，带时长/链接/默认档）
+    if raw_entry_count > len(items):
+        if platform == "YouTube":
+            tw = {"code": "items_truncated", "loaded": len(items), "total": raw_entry_count, "can_continue": True,
+                  "message": "共 %d 条内容，当前仅加载前 %d 条；可点「合集 / 分P」继续加载其余条目。" % (raw_entry_count, len(items))}
+        else:
+            tw = {"code": "items_truncated", "loaded": len(items), "total": raw_entry_count, "can_continue": False,
+                  "message": "共 %d 个独立内容，当前仅加载前 %d 个（该平台暂不支持继续加载其余内容）。" % (raw_entry_count, len(items))}
+        res["warnings"] = [tw]
+    else:
+        res["warnings"] = []
     if multi and platform == "YouTube":
         parts = []
         for k, it in enumerate(items):
@@ -1061,6 +1137,7 @@ def yt_parse(url: str):
             })
         res["parts"] = parts
         res["parts_kind"] = "yt"
+        res["parts_truncated"] = raw_entry_count > len(items)
     return res
 
 
@@ -1068,6 +1145,16 @@ def _yt_hook(tid, d):
     task = YT_TASKS.get(tid)
     if not task:
         return
+    if task.get("cancel"):
+        # v1.30 INT-03-03：取消信号传递到 yt-dlp 下载循环（progress hook 抛 DownloadCancelled 中止）
+        try:
+            import yt_dlp as _ytmod
+            _dc = getattr(getattr(_ytmod, "utils", None), "DownloadCancelled", None)
+        except Exception:
+            _dc = None
+        if _dc is not None:
+            raise _dc("cancelled")
+        raise RuntimeError("cancelled")
     fd = d.get("info_dict") or {}
     is_audio = (fd.get("vcodec") in (None, "none")) and (fd.get("acodec") not in (None, "none"))
     try:
@@ -1237,6 +1324,8 @@ def _audio_remote_worker(tid):
                 for chunk in r.iter_content(256 * 1024):
                     if not chunk:
                         continue
+                    if task.get("cancel"):
+                        raise RuntimeError("cancelled")
                     f.write(chunk)
                     got += len(chunk)
                     task["got"] = got
@@ -1246,7 +1335,15 @@ def _audio_remote_worker(tid):
                         task["percent"] = max(task.get("percent", 0.0), 20.0)
         task["phase"] = "converting"
         task["percent"] = max(task.get("percent", 0.0), 70.0)
+        if task.get("cancel"):
+            raise RuntimeError("cancelled")
         _ffmpeg_audio(tid, src, codec, out)
+        if task.get("cancel"):
+            try:
+                os.remove(out)
+            except OSError:
+                pass
+            raise RuntimeError("cancelled")
         fname = os.path.basename(out)
         size = os.path.getsize(out)
         task.update(
@@ -1258,17 +1355,37 @@ def _audio_remote_worker(tid):
             },
             elapsed=round(time.time() - t0, 1),
         )
+        if not task.get("_no_hist"):
+            try:
+                _hist_add({"id": tid, "task_id": tid, "file": fname, "name": task.get("out_name") or fname,
+                           "title": task.get("title") or task.get("out_name") or fname,
+                           "platform": task.get("platform") or "", "size": size,
+                           "at": int(time.time()), "kind": "audio"})
+            except Exception:
+                pass
     except Exception as e:
-        msg = str(e) or "音频提取失败"
-        low = msg.lower()
-        if any(k in low for k in ("timed out", "timeout", "connection", "getaddrinfo", "ssl", "proxy")):
-            msg = "下载源视频超时：检查网络后重试"
-        task.update(state="error", error=msg.splitlines()[0][:160], elapsed=round(time.time() - t0, 1))
+        if task.get("cancel") or str(e) == "cancelled":
+            try:
+                os.remove(out)
+            except OSError:
+                pass
+            task.update(state="canceled", phase="canceled", error="", elapsed=round(time.time() - t0, 1))
+        else:
+            msg = str(e) or "音频提取失败"
+            low = msg.lower()
+            if any(k in low for k in ("timed out", "timeout", "connection", "getaddrinfo", "ssl", "proxy")):
+                msg = "下载源视频超时：检查网络后重试"
+            task.update(state="error", error=msg.splitlines()[0][:160], elapsed=round(time.time() - t0, 1))
     finally:
         try:
             os.remove(src)
         except OSError:
             pass
+        if task.get("state") != "done":
+            try:
+                os.remove(out)
+            except OSError:
+                pass
 
 
 def _yt_worker(tid):
@@ -1321,10 +1438,14 @@ def _yt_worker(tid):
                     break
         if not path or not os.path.exists(path):
             raise RuntimeError("合并完成但没找到输出文件")
+        if task.get("cancel"):
+            raise RuntimeError("cancelled")
         if task.get("mode") == "gif":
             task["phase"] = "gif"
             task["speed"] = 0
             path = _ffmpeg_gif(tid, path)
+        if task.get("cancel"):
+            raise RuntimeError("cancelled")
         fname = os.path.basename(path)
         size = os.path.getsize(path)
         task.update(
@@ -1338,13 +1459,26 @@ def _yt_worker(tid):
         )
         if not task.get("_no_hist"):
             try:
-                _hist_add({"id": tid, "file": fname, "name": task.get("out_name") or fname,
+                _hist_add({"id": tid, "task_id": tid, "file": fname, "name": task.get("out_name") or fname,
                            "title": task.get("title") or task.get("out_name") or fname,
                            "platform": task.get("platform") or "", "size": size,
                            "at": int(time.time()), "kind": task.get("mode") or "video"})
             except Exception:
                 pass
     except Exception as e:
+        if task.get("cancel") or "cancelled" in str(e).lower() or "DownloadCancelled" in type(e).__name__:
+            # 取消：清理本次未完成的临时片段，绝不留下残件；已完成文件不受影响
+            try:
+                for fn in os.listdir(YT_CACHE):
+                    if fn.startswith(task.get("stem") or "__qy_no_stem__"):
+                        try:
+                            os.remove(os.path.join(YT_CACHE, fn))
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+            task.update(state="canceled", phase="canceled", error="", speed=0, elapsed=round(time.time() - t0, 1))
+            return
         msg = str(e) or ""
         low = msg.lower()
         if any(k in low for k in ("sign in", "login", "cookies", "not a bot")):
@@ -1421,7 +1555,7 @@ def yt_start():
         stem = "qy_%s_%s" % (tid, f.get("height") or "x")
         out_name = "%s-%s.mp4" % (safe_name(call_title), f.get("label") or "video")
     out_name = re.sub(r"\s+", " ", out_name).strip()
-    YT_TASKS[tid] = {
+    task = {
         "id": tid, "state": "running", "phase": "queued", "percent": 0.0, "got": 0,
         "total": 0 if is_audio else int(f.get("size") or 0),
         "vsize": 0 if is_audio else int(f.get("vsize") or 0), "asize": 0 if is_audio else int(f.get("asize") or 0),
@@ -1430,7 +1564,14 @@ def yt_start():
         "title": call_title, "t0": time.time(), "error": "",
         "mode": "audio" if is_audio else ("gif" if gifq else "video"), "gif": gifq, "codec": acodec, "entry": entry,
         "_no_hist": body.get("_no_history") is True,   # v1.28 F3-04：仅本次批量任务的子任务为 True
+        "job_id": str(body.get("_job_id") or ""),      # v1.30 INT-03-05：由 JOBS 任务派生时记录父任务 ID（统一视图去重）
+        "thumb": _safe_thumb(body.get("thumb")),
     }
+    with _TASK_GATE:
+        if _UPDATE_GATE.get("active"):
+            return jsonify(ok=False, error="正在更新，暂时不能开始新的下载任务，等更新完成后再试"), 409
+        with YT_LOCK:
+            YT_TASKS[tid] = task
     threading.Thread(target=_yt_worker, args=(tid,), daemon=True).start()
     return jsonify(ok=True, taskId=tid)
 
@@ -1448,12 +1589,18 @@ def audio_start():
     title = str(body.get("title") or "video")
     _yt_cleanup()
     tid = uuid.uuid4().hex[:12]
-    YT_TASKS[tid] = {
+    task = {
         "id": tid, "state": "running", "phase": "remote", "percent": 0.0, "got": 0, "total": 0,
         "speed": 0, "eta": 0, "url": url, "stem": "qy_%s_audio" % tid,
         "out_name": "%s-音频.%s" % (safe_name(title), codec), "title": title, "t0": time.time(),
         "error": "", "mode": "audio", "codec": codec,
+        "job_id": str(body.get("_job_id") or ""), "thumb": _safe_thumb(body.get("thumb")),
     }
+    with _TASK_GATE:
+        if _UPDATE_GATE.get("active"):
+            return jsonify(ok=False, error="正在更新，暂时不能开始新的下载任务，等更新完成后再试"), 409
+        with YT_LOCK:
+            YT_TASKS[tid] = task
     threading.Thread(target=_audio_remote_worker, args=(tid,), daemon=True).start()
     return jsonify(ok=True, taskId=tid)
 
@@ -1469,18 +1616,35 @@ def reveal():
         if not (ap.startswith(os.path.abspath(_dl_dir()) + os.sep) or ap.startswith(os.path.abspath(YT_CACHE) + os.sep)):
             return jsonify(ok=False, error="只能打开下载目录里的文件"), 400
         p = ap
-    if not f and not raw_p or not os.path.isfile(p):
+    if (not f and not raw_p) or not (os.path.isfile(p) or os.path.isdir(p)):
         return jsonify(ok=False, error="文件不存在，可能已被清理"), 404
     try:
-        if sys.platform == "darwin":
-            subprocess.Popen(["open", "-R", p])
-        elif os.name == "nt":
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(p)])
-        else:
-            subprocess.Popen(["xdg-open", os.path.dirname(p)])
+        _reveal_path(p)
         return jsonify(ok=True)
     except Exception as e:
         return jsonify(ok=False, error=str(e)[:120])
+
+
+def _yt_cancel_task(tid):
+    """向 YT_TASKS 任务发出取消信号（progress hook 会抛 DownloadCancelled 中止底层下载）。
+    已 done/error/canceled 的任务不会被取消覆盖。返回当前 state。"""
+    with YT_LOCK:
+        t = YT_TASKS.get(tid)
+        if not t:
+            return ""
+        st = t.get("state")
+        if st in ("done", "error", "canceled"):
+            return st
+        t["cancel"] = True
+        return st
+
+
+@app.post("/api/yt/task/<tid>/cancel")
+def yt_task_cancel(tid):
+    st = _yt_cancel_task(tid)
+    if not st:
+        return jsonify(ok=False, error="任务不存在或已过期"), 404
+    return jsonify(ok=True, state=st, canceled=st not in ("done", "error", "canceled"))
 
 
 @app.get("/api/yt/task/<tid>")
@@ -1488,7 +1652,7 @@ def yt_task(tid):
     task = YT_TASKS.get(tid)
     if not task:
         return jsonify(ok=False, error="任务不存在或已过期"), 404
-    keys = ("state", "phase", "percent", "got", "total", "speed", "eta", "error", "file", "label", "title", "elapsed")
+    keys = ("state", "phase", "percent", "got", "total", "speed", "eta", "error", "file", "label", "title", "elapsed", "canceled")
     out = {k: task.get(k) for k in keys}
     out["ok"] = True
     out["taskId"] = tid
@@ -1497,6 +1661,273 @@ def yt_task(tid):
 
 
 # ---------- 解析 ----------
+
+# ---------- v1.30 INT-03-02：统一内容模型（items / variants / capabilities / warnings） ----------
+def _vendor_variant(v, i, default=False):
+    v = v if isinstance(v, dict) else {}
+    label = v.get("label") or v.get("quality") or ("原片" if i == 0 else ("档位 %d" % (i + 1)))
+    out = {
+        "id": "v%d" % i,
+        "label": str(label),
+        "codec": str(v.get("codec") or ""),
+        "size": v.get("size") or 0,
+        "size_text": str(v.get("size_text") or ""),
+        "url": v.get("url") or "",
+        "download": v.get("download") or "",
+        "default": bool(default),
+    }
+    if v.get("quality"):
+        out["quality"] = str(v.get("quality"))
+    return out
+
+
+def _yt_variant(f, i, default=False):
+    f = f if isinstance(f, dict) else {}
+    return {
+        "id": "y%d" % i,
+        "label": str(f.get("label") or ("档位 %d" % (i + 1))),
+        "codec": str(f.get("codec") or ""),
+        "height": int(f.get("height") or 0),
+        "fps": int(round(f.get("fps") or 0)),
+        "size": f.get("size") or 0,
+        "size_text": str(f.get("size_text") or ""),
+        "index": i,
+        "download": "",
+        "default": bool(default),
+    }
+
+
+def _finalize_parse(payload, url=""):
+    """在统一解析出口补齐 v1.30 内容模型，同时保留全部旧字段（不修改 50 个 vendor parser）。"""
+    if not isinstance(payload, dict) or not payload.get("ok"):
+        return payload
+    platform = str(payload.get("platform") or "")
+    title = str(payload.get("title") or "未命名作品")
+    base = safe_name(title)
+    yt = payload.get("yt") if isinstance(payload.get("yt"), dict) else None
+    parts = payload.get("parts") or []
+    parts_kind = payload.get("parts_kind") or ""
+    videos = payload.get("videos") or []
+    qualities = payload.get("qualities") or []
+    images = payload.get("images") or []
+    music = payload.get("music") or ""
+
+    video_items = []
+    # 1) B 站多 P（yt 通道或 vendor 回退）：parts 就是独立视频内容
+    if parts and parts_kind == "bili":
+        for k, p in enumerate(parts):
+            is_cur = bool(p.get("current"))
+            variants = []
+            vsrc = "bili_options"
+            if is_cur and yt and (yt.get("formats") or []):
+                yfmts = yt.get("formats") or []
+                ydef = int(yt.get("default") or 0)
+                variants = [_yt_variant(f, j, j == ydef) for j, f in enumerate(yfmts)]
+                vsrc = "yt"
+            elif is_cur and len(qualities) > 1:
+                variants = [_vendor_variant(q, j, j == 0) for j, q in enumerate(qualities)]
+                vsrc = "vendor"
+            elif is_cur and videos and videos[0].get("url"):
+                variants = [_vendor_variant(videos[0], 0, True)]
+                vsrc = "vendor"
+            meta = {
+                "page": int(p.get("i") or (k + 1)),
+                "cid": p.get("cid") or 0,
+                "duration": int(p.get("duration") or 0),
+                "url": p.get("url") or "",
+                "current": is_cur,
+                "variants_source": vsrc,
+                "variants_deferred": (not variants),
+                "audio_extract": True,
+                "exec": {"kind": "bili-part", "page": int(p.get("i") or (k + 1)), "cid": p.get("cid") or 0},
+            }
+            if p.get("download"):
+                meta["legacy_download"] = p.get("download")
+            video_items.append({
+                "id": "bili-p%d" % int(p.get("i") or (k + 1)),
+                "type": "video",
+                "title": str(p.get("title") or ("P%d" % (k + 1))),
+                "url": p.get("url") or "",
+                "thumbnail": "",
+                "platform": platform,
+                "index": k,
+                "variants": variants,
+                "metadata": meta,
+            })
+    # 2) yt 通道（YouTube 单条/播放列表、X 单条/多视频、TikTok）
+    elif yt:
+        yitems = [x for x in (yt.get("items") or []) if isinstance(x, dict)]
+        src = yitems if len(yitems) > 1 else [None]
+        for k, yi in enumerate(src):
+            if yi is None:
+                fmts = yt.get("formats") or []
+                default = int(yt.get("default") or 0)
+                it_title = title
+                it_url = url
+                thumb = payload.get("cover") or ""
+                duration = int(yt.get("duration") or 0)
+                xgif = bool(yt.get("xgif"))
+                gif = bool(yt.get("gif"))
+            else:
+                fmts = yi.get("formats") or []
+                default = int(yi.get("default") or 0)
+                it_title = str(yi.get("title") or title)
+                it_url = yi.get("url") or ""
+                thumb = yi.get("cover") or ""
+                duration = int(yi.get("duration") or 0)
+                xgif = bool(yi.get("xgif"))
+                gif = bool(yi.get("gif"))
+            variants = [_yt_variant(f, j, j == default) for j, f in enumerate(fmts)]
+            meta = {
+                "duration": duration,
+                "xgif": xgif,
+                "gif": gif,
+                "preview": (yi or {}).get("preview") or "",
+                "audio_extract": True,
+                "exec": {"kind": "yt", "sid": yt.get("sid") or "", "item": k},
+            }
+            video_items.append({
+                "id": "yt-%d" % k,
+                "type": "video",
+                "title": it_title,
+                "url": it_url,
+                "thumbnail": thumb,
+                "platform": platform,
+                "index": k,
+                "variants": variants,
+                "metadata": meta,
+            })
+    # 3) vendor：videos[0] 主视频（qualities 是它的 variants），videos[1:] 是 video_list 独立视频
+    elif videos or (qualities and any(isinstance(q, dict) and q.get("url") for q in qualities)):
+        if videos:
+            main = videos[0]
+            if len(qualities) > 1:
+                main_variants = [_vendor_variant(q, j, j == 0) for j, q in enumerate(qualities)]
+            else:
+                main_variants = [_vendor_variant(main, 0, True)]
+            video_items.append({
+                "id": "video-0", "type": "video", "title": title,
+                "url": main.get("url") or "", "thumbnail": payload.get("cover") or "",
+                "platform": platform, "index": 0, "variants": main_variants,
+                "metadata": {"quality": str(main.get("quality") or ""), "audio_extract": True,
+                             "exec": {"kind": "vendor", "url": main.get("url") or "", "download": main.get("download") or ""}},
+            })
+            for k, v in enumerate(videos[1:], start=1):
+                vv = _vendor_variant(v, 0, True)
+                video_items.append({
+                    "id": "video-%d" % k, "type": "video",
+                    "title": str(v.get("label") or ("视频 %d" % k)),
+                    "url": v.get("url") or "", "thumbnail": "",
+                    "platform": platform, "index": k, "variants": [vv],
+                    "metadata": {"is_video_list": True, "audio_extract": True,
+                                 "exec": {"kind": "vendor", "url": v.get("url") or "", "download": v.get("download") or ""}},
+                })
+        else:
+            q0 = next((q for q in qualities if isinstance(q, dict) and q.get("url")), None)
+            if q0:
+                video_items.append({
+                    "id": "video-0", "type": "video", "title": title,
+                    "url": q0.get("url") or "", "thumbnail": payload.get("cover") or "",
+                    "platform": platform, "index": 0,
+                    "variants": [_vendor_variant(q0, 0, True)],
+                    "metadata": {"audio_extract": True,
+                                 "exec": {"kind": "vendor", "url": q0.get("url") or "", "download": q0.get("download") or ""}},
+                })
+
+    # 4) 图片（独立内容；GIF / 实况信息保留在 metadata）
+    image_items = []
+    for k, im in enumerate(images):
+        if not isinstance(im, dict) or not im.get("src"):
+            continue
+        is_gif = bool(im.get("gif"))
+        vlabel = "GIF" if is_gif else ("实况照片原图" if im.get("live") else "原图")
+        image_items.append({
+            "id": "image-%d" % k, "type": "image", "title": "图片 %d" % (k + 1),
+            "url": im.get("raw") or "", "thumbnail": im.get("src") or "",
+            "platform": platform, "index": k,
+            "variants": [{"id": "orig", "label": vlabel, "codec": "", "size": 0, "size_text": "",
+                          "url": im.get("raw") or "", "download": im.get("download") or "", "default": True}],
+            "metadata": {"src": im.get("src") or "", "raw": im.get("raw") or "", "gif": is_gif,
+                         "live": im.get("live") or "", "live_raw": im.get("live_raw") or "",
+                         "has_live": bool(im.get("live"))},
+        })
+
+    # 5) 音频：独立音频内容（music 直链）；视频抽音轨是视频能力（audio_extract），不算独立内容
+    audio_items = []
+    if music:
+        audio_items.append({
+            "id": "audio-0", "type": "audio", "title": title + " 音频",
+            "url": music, "thumbnail": payload.get("cover") or "",
+            "platform": platform, "index": 0,
+            "variants": [{"id": "a0", "label": "原始音频", "codec": "", "size": 0, "size_text": "",
+                          "url": music, "download": music, "default": True}],
+            "metadata": {"attached": bool(videos), "exec": {"kind": "vendor", "url": music}},
+        })
+
+    items = video_items + image_items + audio_items
+    has_video = bool(video_items)
+    has_images = bool(image_items)
+    has_audio = bool(audio_items)
+    groups = int(has_video) + int(has_images) + int(has_audio)
+    if groups == 0:
+        kind = "empty"
+    elif groups > 1:
+        kind = "mixed"
+    elif has_video:
+        kind = "video"
+    elif has_images:
+        kind = "images"
+    else:
+        kind = "audio"
+
+    warnings = []
+    for w in (payload.get("warnings") or []):
+        if isinstance(w, dict):
+            warnings.append(w)
+    if payload.get("parts_fallback"):
+        req = payload.get("p_requested") or 0
+        warnings.append({
+            "code": "parts_fallback", "requested": req, "current": payload.get("current") or 1,
+            "message": "你请求的是 P%s，但这次只能按 vendor 回退解析到 P1；当前显示 P1。请在下方「分P列表」里手动选择其它分P后再下载，避免下错分P。" % req,
+        })
+    items_total = payload.get("items_total") or len(items) or 0
+    try:
+        items_total = int(items_total)
+    except Exception:
+        items_total = len(items)
+    items_loaded = int(payload.get("items_loaded") or len(items))
+    truncated = bool(payload.get("items_truncated")) or items_total > items_loaded
+    if truncated and not any(w.get("code") == "items_truncated" for w in warnings):
+        warnings.append({
+            "code": "items_truncated", "loaded": items_loaded, "total": items_total, "can_continue": False,
+            "message": "共 %d 个内容，当前仅加载 %d 个。" % (items_total, items_loaded),
+        })
+
+    audio_extract = any(bool((v.get("metadata") or {}).get("audio_extract")) for v in video_items)
+    gif_cap = bool((yt or {}).get("gif") or (yt or {}).get("xgif")) or any(
+        bool((v.get("metadata") or {}).get("gif") or (v.get("metadata") or {}).get("xgif")) for v in video_items)
+    live_cap = any(bool((im.get("metadata") or {}).get("has_live")) for im in image_items)
+    deferred = any(bool((v.get("metadata") or {}).get("variants_deferred")) for v in video_items)
+
+    payload["kind"] = kind
+    payload["items"] = items
+    payload["capabilities"] = {
+        "video": has_video,
+        "images": has_images,
+        "audio": has_audio,
+        "audio_extract": audio_extract,
+        "gif": gif_cap,
+        "live": live_cap,
+        "livp": live_cap,
+        "cover": bool(payload.get("cover") or payload.get("covers")),
+        "subtitles": False,
+        "collections": bool((parts_kind == "bili" and len(parts) > 1) or (yt and len(yt.get("items") or []) > 1) or len(video_items) > 1),
+        "variants_deferred": deferred,
+    }
+    payload["warnings"] = warnings
+    payload["limits"] = {"items_loaded": items_loaded, "items_total": items_total, "truncated": truncated}
+    return payload
+
 
 @app.post("/api/parse")
 def api_parse():
@@ -1507,7 +1938,8 @@ def api_parse():
         return jsonify(ok=False, error="没找到链接：把分享链接或整段文案贴进来就行。")
 
     if _is_yt(url):
-        return jsonify(yt_parse(url))
+        res = yt_parse(url)
+        return jsonify(_finalize_parse(res, url) if res.get("ok") else res)
     bili_meta = None
     if _is_bili(url):
         # v1.29 / Sprint1A：B 站统一入口 ——
@@ -1522,7 +1954,7 @@ def api_parse():
                     r_yt = _bili_attach_parts(r_yt, url, None, bili_meta)
                 except Exception:
                     pass
-                return jsonify(r_yt)
+                return jsonify(_finalize_parse(r_yt, url))
         except Exception:
             pass
 
@@ -1667,7 +2099,7 @@ def api_parse():
             payload = _bili_attach_parts(payload, url, dd, bili_meta if bili_meta is not None else {}, fallback=True)
         except Exception:
             pass
-    return jsonify(payload)
+    return jsonify(_finalize_parse(payload, url))
 
 
 # ---------- 代理下载 / 图片中转 ----------
@@ -1722,10 +2154,91 @@ def _hist_save(items):
 
 
 def _hist_add(rec):
+    """v1.30 INT-03-03：写入下载记录。
+    - 同一任务+同一文件路径不重复写入（父/子/重试不会产生重复记录）；
+    - 相同 id 的不同文件（如 B 站多 P 同一父 job）自动分配稳定唯一记录 id（jid-2…），并保留 task_id。"""
     with HIST_LOCK:
         items = _hist_load()
+        rid = str(rec.get("id") or "")
+        rpath = rec.get("path") or rec.get("file") or ""
+        key = (rid, rpath)
+        for it in items:
+            if (str(it.get("id") or ""), it.get("path") or it.get("file") or "") == key and rid:
+                return it
+        rec = dict(rec)
+        if not rec.get("task_id"):
+            rec["task_id"] = rid
+        used = set(str(it.get("id") or "") for it in items)
+        if rid in used or not rid:
+            base = rid or uuid.uuid4().hex[:10]
+            n = 2
+            while "%s-%d" % (base, n) in used:
+                n += 1
+            rec["id"] = "%s-%d" % (base, n)
+        rec.setdefault("at", int(time.time()))
         items.insert(0, rec)
         _hist_save(items)
+        return rec
+
+
+def _hist_find(hid):
+    hid = str(hid or "")
+    if not hid:
+        return None
+    for it in _hist_load():
+        if str(it.get("id") or "") == hid:
+            return it
+    return None
+
+
+def _hist_target(it):
+    p = str(it.get("path") or "")
+    if not p and it.get("file"):
+        p = os.path.join(YT_CACHE, os.path.basename(str(it.get("file") or "")))
+    return p
+
+
+def _path_root(p):
+    """返回 p 所属的允许根目录；不在下载目录/缓存目录内则返回空（防止路径穿越/任意文件读取）。"""
+    if not p:
+        return ""
+    try:
+        ap = os.path.abspath(p)
+        for r in (os.path.abspath(_dl_dir()), os.path.abspath(YT_CACHE)):
+            try:
+                if os.path.commonpath([ap, r]) == r:
+                    return r
+            except ValueError:
+                continue
+    except Exception:
+        pass
+    return ""
+
+
+def _reveal_path(p):
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", p])
+    elif os.name == "nt":
+        subprocess.Popen(["explorer", "/select,", os.path.normpath(p)]) if os.path.isfile(p) else subprocess.Popen(["explorer", os.path.normpath(p)])
+    else:
+        subprocess.Popen(["xdg-open", os.path.dirname(p) if os.path.isfile(p) else p])
+
+
+def _dir_stats(p):
+    cnt = 0
+    size = 0
+    try:
+        for fn in os.listdir(p):
+            fp = os.path.join(p, fn)
+            if os.path.isfile(fp):
+                cnt += 1
+                try:
+                    size += os.path.getsize(fp)
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return cnt, size
 
 
 @app.get("/api/history")
@@ -1733,22 +2246,76 @@ def history_list():
     items = []
     for it in _hist_load():
         row = dict(it)
-        f = row.get("file") or ""
-        p = row.get("path") or (os.path.join(YT_CACHE, os.path.basename(f)) if f else "")
-        row["exists"] = bool(p and os.path.isfile(p))
-        if row["exists"]:
+        p = _hist_target(row)
+        root = _path_root(p)
+        row["is_dir"] = False
+        row["missing_reason"] = ""
+        if not p:
+            row["exists"] = False
+            row["missing_reason"] = "记录缺少文件信息"
+        elif not root:
+            # 旧记录可能指向已切换的下载目录：不暴露/不访问，明确提示
+            row["exists"] = False
+            row["missing_reason"] = "文件不在当前下载目录或缓存中"
+        elif os.path.isdir(p):
+            row["exists"] = True
+            row["is_dir"] = True
+            row["file_count"], sz = _dir_stats(p)
+            row["size"] = sz
+        elif os.path.isfile(p):
+            row["exists"] = True
             try:
                 row["size"] = os.path.getsize(p)
             except OSError:
                 pass
+        else:
+            row["exists"] = False
+            row["missing_reason"] = "文件已清理"
         items.append(row)
     return jsonify(ok=True, items=items)
+
+
+def _hist_delete_target(rec):
+    """按记录删除真实文件；图集目录只删除其中的图片文件，不碰用户额外放入的文件。返回 (removed, kept, err)。"""
+    p = _hist_target(rec)
+    if not p or not _path_root(p):
+        return 0, 0, "路径不在允许目录"
+    try:
+        if os.path.isdir(p):
+            if rec.get("kind") != "images":
+                return 0, 0, "目录类型记录不允许整目录删除"
+            removed = kept = 0
+            img_ext = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".mp4", ".mov")
+            for fn in list(os.listdir(p)):
+                fp = os.path.join(p, fn)
+                if os.path.isfile(fp) and fn.lower().endswith(img_ext):
+                    try:
+                        os.remove(fp)
+                        removed += 1
+                    except OSError:
+                        kept += 1
+                else:
+                    kept += 1
+            try:
+                if not os.listdir(p):
+                    os.rmdir(p)
+            except OSError:
+                pass
+            return removed, kept, ""
+        if os.path.isfile(p):
+            os.remove(p)
+            return 1, 0, ""
+        return 0, 0, ""
+    except OSError as e:
+        return 0, 0, str(e)[:80]
 
 
 @app.post("/api/history/delete")
 def history_delete():
     body = request.get_json(silent=True) or {}
     hid = str(body.get("id") or "")
+    if not hid:
+        return jsonify(ok=False, error="缺少记录 ID"), 400
     target = None
     with HIST_LOCK:
         keep = []
@@ -1757,15 +2324,62 @@ def history_delete():
                 target = it
             else:
                 keep.append(it)
-        _hist_save(keep)
-    if target:
-        try:
-            p = target.get("path") or (os.path.join(YT_CACHE, os.path.basename(target["file"])) if target.get("file") else "")
-            if p and os.path.isfile(p):
-                os.remove(p)
-        except OSError:
-            pass
-    return jsonify(ok=True)
+        if target is not None:
+            _hist_save(keep)
+    if target is None:
+        return jsonify(ok=False, error="记录不存在"), 404
+    removed, kept, err = _hist_delete_target(target)
+    out = {"ok": True, "removed": removed, "kept": kept}
+    if err:
+        out["note"] = "文件未删除：" + err
+    elif kept:
+        out["note"] = "目录内还有 %d 个非图集文件，已保留" % kept
+    return jsonify(out)
+
+
+@app.post("/api/history/open")
+def history_open():
+    """按历史记录 ID 打开文件位置（前端不得传任意路径）。"""
+    body = request.get_json(silent=True) or {}
+    hid = str(body.get("id") or "")
+    rec = _hist_find(hid)
+    if not rec:
+        return jsonify(ok=False, error="记录不存在"), 404
+    p = _hist_target(rec)
+    if not p or not _path_root(p):
+        return jsonify(ok=False, error="文件不在当前下载目录或缓存中，无法打开"), 400
+    if not (os.path.isfile(p) or os.path.isdir(p)):
+        return jsonify(ok=False, error="文件不存在，可能已被清理"), 404
+    try:
+        _reveal_path(p)
+        return jsonify(ok=True)
+    except Exception as e:
+        return jsonify(ok=False, error=str(e)[:120])
+
+
+@app.get("/api/history/download")
+def history_download():
+    """按历史记录 ID 重新下载（只信任服务端记录中的路径，不接受前端路径）。"""
+    hid = str(request.args.get("id") or "")
+    rec = _hist_find(hid)
+    if not rec:
+        return jsonify(ok=False, error="记录不存在"), 404
+    p = _hist_target(rec)
+    if not p or not _path_root(p):
+        return jsonify(ok=False, error="文件不在当前下载目录或缓存中，无法重新下载"), 400
+    if os.path.isdir(p):
+        return jsonify(ok=False, error="这是图集文件夹，不能作为单文件重新下载；请点「打开位置」查看（或重新打包 ZIP）"), 409
+    if not os.path.isfile(p):
+        src = rec.get("source_url") or ""
+        msg = "原文件已清理，无法直接重新下载" + ("；可回到主页重新解析原链接" if src else "（旧记录没有保存原链接，请重新解析）")
+        return jsonify(ok=False, error=msg, source_url=src), 404
+    name = str(rec.get("name") or os.path.basename(p))
+    if not os.path.splitext(name)[1]:
+        name += os.path.splitext(p)[1]
+    try:
+        return send_from_directory(os.path.dirname(p), os.path.basename(p), as_attachment=True, download_name=name, max_age=0)
+    except Exception as e:
+        return jsonify(ok=False, error="读取文件失败：" + str(e)[:80]), 500
 
 
 @app.post("/api/gallery/zip")
@@ -1787,6 +2401,16 @@ def gallery_zip():
             urls.append(u)
     if not urls:
         return jsonify(ok=False, error="没有可打包的图片"), 400
+    sid = _begin_sync_task("gallery-zip")
+    if sid is None:
+        return _update_blocked_error()
+    try:
+        return _gallery_zip_run(zipfile, body, base, urls)
+    finally:
+        _end_sync_task(sid)
+
+
+def _gallery_zip_run(zipfile, body, base, urls):
     os.makedirs(YT_CACHE, exist_ok=True)
     tid = uuid.uuid4().hex[:8]
     fname = "qy_zip_%s.zip" % tid
@@ -1859,27 +2483,33 @@ def live_livp():
     idx = re.sub(r"[^0-9A-Za-z_-]", "", (request.args.get("i") or ""))[:6]
     if not (img.startswith("http") and live.startswith("http")):
         return jsonify(ok=False, error="缺少图片或实况地址"), 400
+    sid = _begin_sync_task("live-livp")
+    if sid is None:
+        return _update_blocked_error()
     try:
-        ra = requests.get(img, timeout=30, headers={"User-Agent": UA, "Referer": referer_for(img)})
-        rb = requests.get(live, timeout=60, headers={"User-Agent": UA, "Referer": referer_for(live)})
-    except Exception as e:
-        return jsonify(ok=False, error="下载源文件失败：%s" % str(e)[:60]), 502
-    if ra.status_code != 200 or rb.status_code != 200 or not ra.content or not rb.content:
-        return jsonify(ok=False, error="源文件获取失败（图片 %s / 视频 %s）" % (ra.status_code, rb.status_code)), 502
-    ct = (ra.headers.get("Content-Type") or "").lower()
-    img_ext = ".heic" if ("heic" in ct or img.lower().split("?")[0].endswith((".heic", ".heif"))) else ".jpg"
-    inner = "IMG_%04d" % (int(idx) if idx.isdigit() else 1)
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
-        z.writestr(inner + img_ext, ra.content)
-        z.writestr(inner + ".mov", rb.content)
-    data = buf.getvalue()
-    fname = "%s%s.livp" % (name, ("-" + idx) if idx else "")
-    return Response(data, mimetype="application/octet-stream", headers={
-        "Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(fname),
-        "Content-Length": str(len(data)),
-        "Cache-Control": "no-store",
-    })
+        try:
+            ra = requests.get(img, timeout=30, headers={"User-Agent": UA, "Referer": referer_for(img)})
+            rb = requests.get(live, timeout=60, headers={"User-Agent": UA, "Referer": referer_for(live)})
+        except Exception as e:
+            return jsonify(ok=False, error="下载源文件失败：%s" % str(e)[:60]), 502
+        if ra.status_code != 200 or rb.status_code != 200 or not ra.content or not rb.content:
+            return jsonify(ok=False, error="源文件获取失败（图片 %s / 视频 %s）" % (ra.status_code, rb.status_code)), 502
+        ct = (ra.headers.get("Content-Type") or "").lower()
+        img_ext = ".heic" if ("heic" in ct or img.lower().split("?")[0].endswith((".heic", ".heif"))) else ".jpg"
+        inner = "IMG_%04d" % (int(idx) if idx.isdigit() else 1)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+            z.writestr(inner + img_ext, ra.content)
+            z.writestr(inner + ".mov", rb.content)
+        data = buf.getvalue()
+        fname = "%s%s.livp" % (name, ("-" + idx) if idx else "")
+        return Response(data, mimetype="application/octet-stream", headers={
+            "Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(fname),
+            "Content-Length": str(len(data)),
+            "Cache-Control": "no-store",
+        })
+    finally:
+        _end_sync_task(sid)
 
 
 @app.post("/api/yt/playlist")
@@ -1891,6 +2521,10 @@ def yt_playlist():
         limit = max(1, min(50, int(body.get("limit") or 20)))
     except Exception:
         limit = 20
+    try:
+        offset = max(0, int(body.get("offset") or 0))
+    except Exception:
+        offset = 0
     if not url or not re.match(r"^https?://", url):
         return jsonify(ok=False, error="链接不对"), 400
     try:
@@ -1899,7 +2533,8 @@ def yt_playlist():
         return jsonify(ok=False, error="没有安装 yt-dlp"), 500
     opts = _yt_base_opts()
     opts["noplaylist"] = False
-    opts["playlistend"] = limit
+    opts["playliststart"] = offset + 1
+    opts["playlistend"] = offset + limit
     opts["extract_flat"] = "in_playlist"
     opts["skip_download"] = True
     try:
@@ -1907,8 +2542,10 @@ def yt_playlist():
             info = ydl.extract_info(url, download=False) or {}
     except Exception as e:
         return jsonify(ok=False, error=_yt_err_msg(e, url)), 502
+    raw = (info.get("entries") or [])[:limit]
+    consumed = len(raw)
     entries = []
-    for e in (info.get("entries") or [])[:limit]:
+    for e in raw:
         if not e:
             continue
         eurl = e.get("webpage_url") or e.get("url") or ""
@@ -1918,12 +2555,26 @@ def yt_playlist():
             continue
         entries.append({"title": (e.get("title") or "")[:120], "url": eurl,
                         "duration": int(e.get("duration") or 0)})
-    if not entries and info.get("webpage_url"):
+    if not entries and offset == 0 and info.get("webpage_url"):
         entries = [{"title": (info.get("title") or "")[:120], "url": info.get("webpage_url"),
                     "duration": int(info.get("duration") or 0)}]
+    try:
+        total = int(info.get("playlist_count") or 0)
+    except Exception:
+        total = 0
+    next_offset = offset + consumed
+    if total:
+        has_more = total > next_offset
+    elif info.get("entries"):
+        has_more = consumed >= limit
+    else:
+        has_more = False
+        if total == 0 and offset == 0:
+            total = len(entries)
     return jsonify(ok=True, title=(info.get("title") or "")[:120], count=len(entries),
                    entries=entries, is_playlist=bool(info.get("entries")),
-                   total=int(info.get("playlist_count") or len(entries) or 0))
+                   offset=offset, limit=limit, next_offset=next_offset,
+                   has_more=bool(has_more), total=total)
 
 
 # ---------- v1.23：下载目录设置 + 批量下载任务表（/api/jobs） ----------
@@ -1932,6 +2583,43 @@ JOBS = {}
 JOBS_ORDER = []
 JOBS_LOCK = threading.Lock()
 JOBS_MAX = 300
+# v1.30 INT-03-03：统一任务编排
+JOB_CONC_DEFAULT = 3
+_JOB_SEM = threading.BoundedSemaphore(max(1, int(os.environ.get("QINGYING_JOB_CONC") or JOB_CONC_DEFAULT)))
+_IMG_DIR_LOCK = threading.Lock()
+# B 站三级并发改为模块级共享信号量：无论单任务多 P 还是批量页拆分的单 P 子任务，都受同一组上限约束（4/2/1）
+_BILI_SEM_RES = threading.Semaphore(4)
+_BILI_SEM_DL = threading.Semaphore(2)
+_BILI_SEM_MIX = threading.Semaphore(1)
+
+
+class _JobCancelled(Exception):
+    pass
+
+
+def _job_dest_allowed(p):
+    """image 子任务目标目录必须位于下载目录、缓存 yt 目录或 CACHE_DIR/zip_work_* 内。"""
+    if not p:
+        return False
+    try:
+        ap = os.path.abspath(p)
+        roots = [os.path.abspath(_dl_dir()), os.path.abspath(YT_CACHE)]
+        for r in roots:
+            try:
+                if os.path.commonpath([ap, r]) == r:
+                    return True
+            except ValueError:
+                pass
+        cache = os.path.abspath(CACHE_DIR)
+        try:
+            if os.path.commonpath([ap, cache]) == cache:
+                rel = os.path.relpath(ap, cache)
+                return rel.split(os.sep)[0].startswith("zip_work_")
+        except ValueError:
+            pass
+    except Exception:
+        pass
+    return False
 
 
 def _default_dl_dir():
@@ -1970,9 +2658,20 @@ def _dl_dir():
 def _ensure_dir(p):
     try:
         os.makedirs(p, exist_ok=True)
-        return True
+        # v1.30 INT-04-02：已存在的目录也要确认真的可写（只读目录 os.makedirs 不会报错）
+        return os.access(p, os.W_OK | os.X_OK)
     except OSError:
         return False
+
+
+def _io_err_text(e):
+    """把常见文件系统异常转成用户能看懂的原因（下载目录不可写 / 磁盘空间不足），其它异常返回空串。"""
+    en = getattr(e, "errno", None)
+    if isinstance(e, PermissionError) or en in (errno.EACCES, errno.EPERM, errno.EROFS):
+        return "下载目录不可写（无写入权限）"
+    if en == errno.ENOSPC:
+        return "磁盘空间不足"
+    return ""
 
 
 @app.get("/api/settings")
@@ -2005,9 +2704,33 @@ def settings_set():
 
 
 def _job_pub(j):
-    keep = ("id", "kind", "title", "platform", "quality", "status", "progress", "message", "error",
+    keep = ("id", "kind", "title", "platform", "quality", "progress", "message", "error",
             "name", "path", "dir", "size", "createdAt", "finishedAt")
-    return {k: j.get(k) for k in keep}
+    st = j.get("status") or "queued"
+    st = {"error": "failed", "canceled": "cancelled"}.get(st, st)
+    out = {k: j.get(k) for k in keep}
+    out["status"] = st
+    out["parent_id"] = j.get("parent_id") or ""
+    out["item_id"] = j.get("item_id") or ""
+    out["error_code"] = j.get("error_code") or ""
+    out["selected_variant"] = j.get("selected_variant") or j.get("quality") or ""
+    out["output_files"] = list(j.get("output_files") or ([j.get("path")] if j.get("path") else []))
+    out["created_at"] = j.get("created_at") or j.get("createdAt") or 0
+    out["started_at"] = j.get("started_at") or 0
+    out["finished_at"] = j.get("finished_at") or j.get("finishedAt") or 0
+    out["attempt"] = int(j.get("attempt") or 0)
+    out["retry_of"] = j.get("retry_of") or ""
+    out["children"] = list(j.get("children") or [])
+    out["total"] = len(out["children"]) if j.get("kind") == "group" else 1
+    out["thumb"] = j.get("thumb") or ""
+    out["superseded"] = bool(j.get("superseded"))
+    out["group_type"] = j.get("group_type") or ""
+    out["group_mode"] = j.get("group_mode") or ""
+    out["mode"] = j.get("mode") or ""
+    out["done"] = j.get("done")
+    out["failed"] = j.get("failed")
+    out["cancelled"] = j.get("cancelled")
+    return out
 
 
 def _job_update(jid, **kw):
@@ -2068,13 +2791,20 @@ def _finish_job_ok(jid, path, name, platform, title, kind, size=None):
         sz = size if size is not None else os.path.getsize(path)
     except OSError:
         sz = 0
-    _job_update(jid, status="done", progress=100, message="已完成", path=path, name=name,
-                size=sz, finishedAt=int(time.time()), error="")
     try:
-        _hist_add({"id": jid, "file": "", "path": path, "name": name, "title": title or name,
-                   "platform": platform or "", "size": sz, "at": int(time.time()), "kind": kind})
+        with JOBS_LOCK:
+            jj = dict(JOBS.get(jid) or {})
+        _hist_add({"id": jid, "task_id": jid, "parent_id": jj.get("parent_id") or "",
+                   "item_id": jj.get("item_id") or "", "file": "", "path": path, "name": name,
+                   "title": title or name, "platform": platform or "", "size": sz,
+                   "at": int(time.time()), "kind": kind,
+                   "source_url": jj.get("source_url") or "",
+                   "selected_variant": jj.get("selected_variant") or jj.get("quality") or ""})
     except Exception:
         pass
+    _job_update(jid, status="done", progress=100, message="已完成", path=path, name=name,
+                size=sz, finishedAt=int(time.time()), finished_at=int(time.time()), error="",
+                output_files=[path], error_code="")
 
 
 def _run_vendor_job(jid):
@@ -2158,7 +2888,9 @@ def _run_vendor_job(jid):
                 _job_update(jid, status="error", error="HTTP %s" % r.status_code, message="下载失败", finishedAt=int(time.time()))
                 return
             ext = want_ext or _ext_from(url, r.headers.get("Content-Type"))
-            name = safe_name(j.get("filename") or title) + ext
+            _base = safe_name(j.get("filename") or title)
+            # v1.30 INT-03-04：filename 已带同名扩展名时不再重复拼接（避免「标题.mp4.mp4」）
+            name = _base if (want_ext and _base.lower().endswith(want_ext.lower())) else (_base + ext)
             # v1.28 F3-05：原子独占创建（O_CREAT|O_EXCL）占位，证明输出文件归本任务所有；
             # 命名序列与 _unique_path 完全一致（name、name (2)、…），不改全局 _unique_path。
             vbase, vext = os.path.splitext(name)
@@ -2196,14 +2928,16 @@ def _run_vendor_job(jid):
                     pct = (got * 100 // total) if total else 0
                     _job_update(jid, progress=pct, message=("正在下载 %d%%" % pct) if total else ("已下载 %.1f MB" % (got / 1048576)))
         done_ok = True
-        _finish_job_ok(jid, out, os.path.basename(out), j.get("platform"), title, "video", got)
+        _finish_job_ok(jid, out, os.path.basename(out), j.get("platform"), title,
+                       j.get("media_kind") or "video", got)
     except Exception as e:
+        _friendly = _io_err_text(e)
         if out is not None and not done_ok and not _drop_partial_out():
             # 清理失败：保留原始错误，同时留下可诊断信息（不伪装成清理成功）
-            _job_update(jid, status="error", error=(str(e)[:100] + "（残件未清理：%s）" % os.path.basename(out))[:200],
+            _job_update(jid, status="error", error=((_friendly or str(e)[:100]) + "（残件未清理：%s）" % os.path.basename(out))[:200],
                         message="下载失败", finishedAt=int(time.time()))
             return
-        _job_update(jid, status="error", error=str(e)[:120], message="下载失败", finishedAt=int(time.time()))
+        _job_update(jid, status="error", error=(_friendly or str(e)[:120]), message="下载失败", finishedAt=int(time.time()))
 
 
 def _run_images_job(jid):
@@ -2290,86 +3024,572 @@ def _run_yt_job(jid):
         j = dict(JOBS[jid])
     folder = _dl_dir()
     if not _ensure_dir(folder):
-        _job_update(jid, status="error", error="下载目录不可写", message="下载目录不可写", finishedAt=int(time.time()))
+        _job_update(jid, status="error", error="下载目录不可写", message="下载目录不可写",
+                    finishedAt=int(time.time()), finished_at=int(time.time()), error_code="DL_DIR")
         return
     body = dict(j.get("body") or {})
-    # v1.28 F3-04：批量任务的最终历史由父任务（_finish_job_ok）统一写入；底层 yt 子任务不再单独写，
-    # 从源头避免同一次下载出现两条历史。标记随本次请求的 body 传入、只落在该子任务自己的 task 上（非全局开关）。
     body["_no_history"] = True
+    body["_job_id"] = jid
     tid = uuid.uuid4().hex[:12]
-    # 复用现有 yt 下载管线（/api/yt/start 的内部逻辑）：直接在本进程里用 test_client 调自己不行（线程），改成 requests 调本机
     try:
         rr = requests.post("http://127.0.0.1:8070/api/yt/start", json=body, timeout=15)
         data = rr.json()
         if not data.get("ok"):
-            _job_update(jid, status="error", error=data.get("error") or "启动下载任务失败", message="下载失败", finishedAt=int(time.time()))
+            _job_update(jid, status="error", error=data.get("error") or "启动下载任务失败", message="下载失败",
+                        finishedAt=int(time.time()), finished_at=int(time.time()), error_code="YT_START")
             return
         tid = data.get("taskId") or tid
     except Exception as e:
-        _job_update(jid, status="error", error="启动下载任务失败：%s" % str(e)[:80], message="下载失败", finishedAt=int(time.time()))
+        _job_update(jid, status="error", error="启动下载任务失败：%s" % str(e)[:80], message="下载失败",
+                    finishedAt=int(time.time()), finished_at=int(time.time()), error_code="YT_START")
         return
+    mode = body.get("mode") or "video"
     while True:
-        if _job_canceled(jid):
-            _job_update(jid, status="canceled", message="已取消（当前片段可能仍会下完）", finishedAt=int(time.time()))
-            return
+        with JOBS_LOCK:
+            jj = JOBS.get(jid) or {}
+            jc = bool(jj.get("cancel"))
+            jst = jj.get("status")
         with YT_LOCK:
             t = dict(YT_TASKS.get(tid) or {})
         if not t:
-            _job_update(jid, status="error", error="下载任务丢失", message="下载失败", finishedAt=int(time.time()))
+            _job_update(jid, status="error", error="下载任务丢失", message="下载失败",
+                        finishedAt=int(time.time()), finished_at=int(time.time()), error_code="YT_LOST")
             return
         st = t.get("state")
-        pct = int(float(t.get("percent") or 0))
-        if st == "running":
-            _job_update(jid, progress=max(0, min(99, pct)), message="正在下载 %d%%" % pct)
-            time.sleep(0.6)
-            continue
-        if st == "error":
-            _job_update(jid, status="error", error=t.get("error") or "下载失败", message="下载失败", finishedAt=int(time.time()))
-            return
-        # done：把 cache/yt 里的成品移到下载目录
-        stem = t.get("stem") or ""
-        out_name = t.get("out_name") or ("video" + ".mp4")
-        src = None
-        try:
-            for fn in os.listdir(YT_CACHE):
-                if fn.startswith(stem) and os.path.isfile(os.path.join(YT_CACHE, fn)):
-                    src = os.path.join(YT_CACHE, fn)
-                    break
-        except OSError:
-            pass
-        if not src:
-            _job_update(jid, status="error", error="下载完成但没找到成品文件", message="下载失败", finishedAt=int(time.time()))
-            return
-        dst = _unique_path(folder, safe_name(out_name if os.path.splitext(out_name)[1] else out_name + os.path.splitext(src)[1]))
-        try:
-            shutil.move(src, dst)
-        except Exception:
-            shutil.copy2(src, dst)
+        if st == "done":
+            # 已完成的子任务：即便取消请求稍后到达也按完成收尾，绝不误删/改成取消
+            stem = t.get("stem") or ""
+            out_name = t.get("out_name") or ("video" + ".mp4")
+            src = None
             try:
-                os.remove(src)
+                for fn in os.listdir(YT_CACHE):
+                    if fn.startswith(stem) and os.path.isfile(os.path.join(YT_CACHE, fn)):
+                        src = os.path.join(YT_CACHE, fn)
+                        break
             except OSError:
                 pass
-        _finish_job_ok(jid, dst, os.path.basename(dst), j.get("platform"), t.get("title") or out_name, "video")
+            if not src:
+                _job_update(jid, status="error", error="下载完成但没找到成品文件", message="下载失败",
+                            finishedAt=int(time.time()), finished_at=int(time.time()), error_code="YT_NOFILE")
+                return
+            dst = _unique_path(folder, safe_name(out_name if os.path.splitext(out_name)[1] else out_name + os.path.splitext(src)[1]))
+            try:
+                shutil.move(src, dst)
+            except Exception:
+                shutil.copy2(src, dst)
+                try:
+                    os.remove(src)
+                except OSError:
+                    pass
+            _finish_job_ok(jid, dst, os.path.basename(dst), j.get("platform"), t.get("title") or out_name,
+                           "audio" if mode == "audio" else "video")
+            return
+        if st == "error":
+            _job_update(jid, status="error", error=t.get("error") or "下载失败", message="下载失败",
+                        finishedAt=int(time.time()), finished_at=int(time.time()), error_code="YT_FAILED")
+            return
+        if st == "canceled":
+            _job_update(jid, status="canceled", message="已取消", error="", finishedAt=int(time.time()),
+                        finished_at=int(time.time()), error_code="")
+            return
+        # running / queued
+        if jc and jst not in ("done", "error", "canceled"):
+            with YT_LOCK:
+                tt = YT_TASKS.get(tid)
+                if tt and tt.get("state") not in ("done", "error", "canceled"):
+                    tt["cancel"] = True
+            _job_update(jid, message="正在取消…")
+            time.sleep(0.35)
+            continue
+        pct = int(float(t.get("percent") or 0))
+        _job_update(jid, progress=max(0, min(99, pct)), message="正在下载 %d%%" % pct)
+        time.sleep(0.45)
+
+
+def _run_image_job(jid):
+    """图集单张子任务：下载到父任务指定的目录；不单独写历史（由父任务统一写一条图集/ ZIP 记录）。"""
+    with JOBS_LOCK:
+        j = dict(JOBS[jid])
+    folder = _dl_dir()
+    if not _ensure_dir(folder):
+        _job_update(jid, status="error", error="下载目录不可写", message="下载目录不可写",
+                    finishedAt=int(time.time()), finished_at=int(time.time()), error_code="DL_DIR")
         return
+    dest_dir = str(j.get("dest_dir") or "")
+    if not _job_dest_allowed(dest_dir):
+        _job_update(jid, status="error", error="目标目录不在允许范围", message="下载失败",
+                    finishedAt=int(time.time()), finished_at=int(time.time()), error_code="BAD_DEST")
+        return
+    idx = int(j.get("index") or 0) or 1
+    url = _unwrap_url(j.get("url") or "")
+    tmp = None
+    try:
+        os.makedirs(dest_dir, exist_ok=True)
+        with requests.get(url, stream=True, timeout=30, headers={"User-Agent": UA, "Referer": referer_for(url)}) as r:
+            if r.status_code != 200:
+                raise RuntimeError("HTTP %s" % r.status_code)
+            ext = _ext_from(url, r.headers.get("Content-Type"))
+            out = _unique_path(dest_dir, "%02d%s" % (idx, ext))
+            tmp = out + ".part"
+            total = int(r.headers.get("Content-Length") or 0)
+            got = 0
+            with open(tmp, "wb") as f:
+                for chunk in r.iter_content(128 * 1024):
+                    if not chunk:
+                        continue
+                    if _job_canceled(jid):
+                        raise _JobCancelled("cancelled")
+                    f.write(chunk)
+                    got += len(chunk)
+                    pct = int(got * 100 / total) if total else 0
+                    _job_update(jid, progress=max(0, min(99, pct)), message="正在下载 %d%%" % pct if total else "下载中…")
+            if _job_canceled(jid):
+                raise _JobCancelled("cancelled")
+            os.replace(tmp, out)
+            tmp = None
+            sz = os.path.getsize(out)
+            _job_update(jid, status="done", progress=100, message="已完成", path=out, name=os.path.basename(out),
+                        size=sz, finishedAt=int(time.time()), finished_at=int(time.time()), output_files=[out], error="")
+    except _JobCancelled:
+        try:
+            if tmp:
+                os.remove(tmp)
+        except OSError:
+            pass
+        _job_update(jid, status="canceled", message="已取消", error="", finishedAt=int(time.time()),
+                    finished_at=int(time.time()), error_code="")
+    except Exception as e:
+        try:
+            if tmp:
+                os.remove(tmp)
+        except OSError:
+            pass
+        _job_update(jid, status="error", error=str(e)[:120], message="下载失败",
+                    finishedAt=int(time.time()), finished_at=int(time.time()), error_code="IMAGE_FAILED")
+
+
+def _run_audio_job(jid):
+    """从视频抽取音轨的任务（MP3/M4A）：内部复用 YT_TASKS 的 _audio_remote_worker，最终移入下载目录并写一条音频历史。"""
+    with JOBS_LOCK:
+        j = dict(JOBS[jid])
+    folder = _dl_dir()
+    if not _ensure_dir(folder):
+        _job_update(jid, status="error", error="下载目录不可写", message="下载目录不可写",
+                    finishedAt=int(time.time()), finished_at=int(time.time()), error_code="DL_DIR")
+        return
+    url = _unwrap_url(j.get("url") or "")
+    title = j.get("title") or "audio"
+    codec = j.get("codec") or "mp3"
+    if codec not in ("mp3", "m4a"):
+        codec = "mp3"
+    tid = "aud_" + jid
+    task = {"id": tid, "state": "running", "phase": "remote", "percent": 0.0, "got": 0, "total": 0,
+            "speed": 0, "eta": 0, "url": url, "stem": "qy_%s_audio" % tid,
+            "out_name": safe_name(title) + "-音频." + codec, "title": title, "t0": time.time(),
+            "error": "", "mode": "audio", "codec": codec, "_no_hist": True,
+            "platform": j.get("platform") or ""}
+    with YT_LOCK:
+        YT_TASKS[tid] = task
+    threading.Thread(target=_audio_remote_worker, args=(tid,), daemon=True).start()
+    while True:
+        with JOBS_LOCK:
+            jj = JOBS.get(jid) or {}
+            jc = bool(jj.get("cancel"))
+        with YT_LOCK:
+            t = dict(YT_TASKS.get(tid) or {})
+        if not t:
+            _job_update(jid, status="error", error="音频任务丢失", message="下载失败",
+                        finishedAt=int(time.time()), finished_at=int(time.time()), error_code="AUDIO_LOST")
+            return
+        st = t.get("state")
+        if st == "done":
+            fname = (t.get("file") or {}).get("f") or ""
+            src = os.path.join(YT_CACHE, fname)
+            if not fname or not os.path.isfile(src):
+                _job_update(jid, status="error", error="音频完成但没找到成品文件", message="下载失败",
+                            finishedAt=int(time.time()), finished_at=int(time.time()), error_code="AUDIO_NOFILE")
+                return
+            dst = _unique_path(folder, safe_name(t.get("out_name") or fname))
+            try:
+                shutil.move(src, dst)
+            except Exception:
+                shutil.copy2(src, dst)
+                try:
+                    os.remove(src)
+                except OSError:
+                    pass
+            _finish_job_ok(jid, dst, os.path.basename(dst), j.get("platform"), title, "audio")
+            return
+        if st == "error":
+            _job_update(jid, status="error", error=t.get("error") or "音频提取失败", message="提取失败",
+                        finishedAt=int(time.time()), finished_at=int(time.time()), error_code="AUDIO_FAILED")
+            return
+        if st == "canceled":
+            _job_update(jid, status="canceled", message="已取消", error="", finishedAt=int(time.time()),
+                        finished_at=int(time.time()), error_code="")
+            return
+        if jc:
+            with YT_LOCK:
+                tt = YT_TASKS.get(tid)
+                if tt and tt.get("state") not in ("done", "error", "canceled"):
+                    tt["cancel"] = True
+            _job_update(jid, message="正在取消…")
+            time.sleep(0.3)
+            continue
+        pct = int(float(t.get("percent") or 0))
+        _job_update(jid, progress=max(0, min(99, pct)),
+                    message=(t.get("phase") == "converting" and "正在转换音频…") or ("正在提取音频 %d%%" % pct))
+        time.sleep(0.3)
+
+
+def _run_group_job(gid):
+    """父任务：准备子任务资源 → 启动子任务线程 → 汇总进度/失败/取消/部分完成；images 组负责文件夹或 ZIP 落盘与历史。
+    重试时再次进入本函数：只启动新排队子任务，已完成子任务不重复执行；ZIP 组复用同一 zip 路径重打包，历史自动去重。"""
+    import zipfile
+    with JOBS_LOCK:
+        pg = JOBS.get(gid)
+        if not pg:
+            return
+        pg["_monitoring"] = True
+        cids = list(pg.get("children") or [])
+        gtype = pg.get("group_type") or "general"
+        gmode = pg.get("group_mode") or "files"
+        title = pg.get("title") or "图集"
+        platform = pg.get("platform") or ""
+        folder = pg.get("img_folder") or ""
+        work = pg.get("work_dir") or ""
+        zip_path = pg.get("zip_path") or ""
+    _job_update(gid, status="running", started_at=int(time.time()), message="准备子任务…")
+    if gtype == "images":
+        if not _ensure_dir(_dl_dir()):
+            with JOBS_LOCK:
+                for cid in cids:
+                    cc = JOBS.get(cid)
+                    if cc and any(cc.get(k) for k in ("url",)):
+                        cc.update(status="error", error="下载目录不可写", error_code="DL_DIR",
+                                  finishedAt=int(time.time()), finished_at=int(time.time()))
+            _job_update(gid, status="error", error="下载目录不可写", message="下载目录不可写",
+                        finishedAt=int(time.time()), finished_at=int(time.time()), error_code="DL_DIR", _monitoring=False)
+            return
+        if gmode == "zip":
+            if not work or not os.path.isdir(work):
+                work = os.path.join(CACHE_DIR, "zip_work_" + gid)
+                os.makedirs(work, exist_ok=True)
+            for idx, cid in enumerate(cids):
+                _job_update(cid, dest_dir=work, index=idx + 1)
+            _job_update(gid, work_dir=work)
+        else:
+            if not folder or not os.path.isdir(folder):
+                with _IMG_DIR_LOCK:
+                    folder = _unique_path(_dl_dir(), safe_name(title))
+                os.makedirs(folder, exist_ok=True)
+            for idx, cid in enumerate(cids):
+                _job_update(cid, dest_dir=folder, index=idx + 1)
+            _job_update(gid, img_folder=folder, path=folder, dir=_dl_dir())
+    if gtype != "images":
+        has_img = False
+        with JOBS_LOCK:
+            for cid in cids:
+                cc = JOBS.get(cid) or {}
+                if cc.get("kind") == "image":
+                    has_img = True
+                    break
+        if has_img and _ensure_dir(_dl_dir()):
+            if not folder or not os.path.isdir(folder):
+                with _IMG_DIR_LOCK:
+                    folder = _unique_path(_dl_dir(), safe_name(title) + "-图片")
+                try:
+                    os.makedirs(folder, exist_ok=True)
+                except OSError:
+                    folder = ""
+            if folder:
+                k = 0
+                for cid in cids:
+                    with JOBS_LOCK:
+                        cc = JOBS.get(cid)
+                        if cc and cc.get("kind") == "image":
+                            k += 1
+                            cc["dest_dir"] = folder
+                            cc["index"] = k
+                _job_update(gid, img_folder=folder)
+
+    # 启动尚未启动的子任务
+    for cid in cids:
+        with JOBS_LOCK:
+            c = JOBS.get(cid)
+            if not c:
+                continue
+            if c.get("_started"):
+                continue
+            c["_started"] = True
+            cancel_now = bool(c.get("cancel") or (JOBS.get(gid) or {}).get("cancel"))
+            if cancel_now:
+                c.update(status="canceled", message="已取消", error="", finishedAt=int(time.time()), finished_at=int(time.time()))
+                continue
+        threading.Thread(target=_run_job, args=(cid,), daemon=True).start()
+    # 监控（每轮重新读取 children，支持运行中替换/重试子任务）
+    while True:
+        pending = []
+        with JOBS_LOCK:
+            pgo = JOBS.get(gid) or {}
+            cids = list(pgo.get("children") or cids)
+            if pgo.get("cancel"):
+                for c in cids:
+                    cc = JOBS.get(c)
+                    if cc and cc.get("status") in ("queued", "running"):
+                        cc["cancel"] = True
+            for c in cids:
+                cc = JOBS.get(c)
+                if cc and not cc.get("_started"):
+                    pending.append(c)
+            rows = [JOBS.get(c) or {} for c in cids]
+            sts = [r.get("status") for r in rows]
+            active = any(s in ("queued", "running") for s in sts)
+            done = sum(1 for s in sts if s == "done")
+            failed = sum(1 for s in sts if s == "error")
+            canc = sum(1 for s in sts if s == "canceled")
+            prog = int(sum(float(r.get("progress") or (100 if r.get("status") == "done" else 0)) for r in rows) / max(1, len(rows)))
+        for cid in pending:
+            with JOBS_LOCK:
+                cc = JOBS.get(cid)
+                if not cc or cc.get("_started"):
+                    continue
+                cc["_started"] = True
+                if cc.get("cancel") or (JOBS.get(gid) or {}).get("cancel"):
+                    cc.update(status="canceled", message="已取消", error="",
+                              finishedAt=int(time.time()), finished_at=int(time.time()))
+                    continue
+            threading.Thread(target=_run_job, args=(cid,), daemon=True).start()
+        if pending:
+            active = True
+        if not active:
+            break
+        _job_update(gid, progress=min(99, prog),
+                    message="完成 %d / %d（失败 %d · 取消 %d）" % (done, len(rows), failed, canc),
+                    done=done, failed=failed, cancelled=canc)
+        time.sleep(0.25)
+    with JOBS_LOCK:
+        pgo = dict(JOBS.get(gid) or {})
+        cids = list(pgo.get("children") or cids)
+        rows = [dict(JOBS.get(c) or {}) for c in cids]
+        sts = [r.get("status") for r in rows]
+        done = sum(1 for s in sts if s == "done")
+        failed = sum(1 for s in sts if s == "error")
+        canc = sum(1 for s in sts if s == "canceled")
+        cancel_req = bool(pgo.get("cancel"))
+        prog = int(sum(float(r.get("progress") or (100 if r.get("status") == "done" else 0)) for r in rows) / max(1, len(rows)))
+        work = pgo.get("work_dir") or work
+        folder = pgo.get("img_folder") or folder
+        zip_path = pgo.get("zip_path") or zip_path
+    now = int(time.time())
+    upd = dict(progress=prog, done=done, failed=failed, cancelled=canc, finishedAt=now, finished_at=now, speed=0)
+    if gtype == "images":
+        if gmode == "zip":
+            if done > 0 and not cancel_req:
+                tmp = None
+                try:
+                    if not zip_path:
+                        with _IMG_DIR_LOCK:
+                            zip_path = _unique_path(_dl_dir(), safe_name(title) + ".zip")
+                    tmp = zip_path + ".part"
+                    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+                        for r in sorted(rows, key=lambda x: int(x.get("index") or 0)):
+                            if r.get("status") != "done":
+                                continue
+                            rp = r.get("path") or ""
+                            if not rp or not os.path.isfile(rp):
+                                continue
+                            arc = "%02d%s" % (int(r.get("index") or 0), os.path.splitext(rp)[1] or ".jpg")
+                            z.write(rp, arc)
+                    os.replace(tmp, zip_path)
+                    tmp = None
+                    sz = os.path.getsize(zip_path)
+                    all_done = (failed == 0 and canc == 0 and done == len(rows))
+                    upd.update(path=zip_path, zip_path=zip_path, name=os.path.basename(zip_path), size=sz,
+                               output_files=[zip_path], error="", error_code="")
+                    if all_done:
+                        upd.update(status="done", message="全部完成（%d 张）" % done, progress=100)
+                        try:
+                            if work and os.path.isdir(work):
+                                shutil.rmtree(work, ignore_errors=True)
+                        except Exception:
+                            pass
+                    else:
+                        upd.update(status="partial", message="完成 %d / %d（失败 %d · 取消 %d）" % (done, len(rows), failed, canc))
+                    try:
+                        _hist_add({"id": gid, "task_id": gid, "parent_id": "", "item_id": "", "file": "",
+                                   "path": zip_path, "name": os.path.basename(zip_path), "title": title,
+                                   "platform": platform, "size": sz, "at": now, "kind": "zip"})
+                    except Exception:
+                        pass
+                    _job_update(gid, **upd)
+                except Exception as e:
+                    try:
+                        if tmp and os.path.exists(tmp):
+                            os.remove(tmp)
+                    except OSError:
+                        pass
+                    _job_update(gid, status="error", error=str(e)[:120], message="打包失败",
+                                finishedAt=now, finished_at=now, error_code="ZIP_FAILED")
+            elif cancel_req or (canc > 0 and failed == 0):
+                if done > 0 and not cancel_req and failed > 0:
+                    upd.update(status="partial", message="完成 %d / %d（失败 %d · 取消 %d）" % (done, len(rows), failed, canc),
+                               error="", error_code="PARTIAL_FAILED")
+                elif done > 0 and cancel_req:
+                    # 取消时已下载完成的图片保留（工作目录保留），允许后续重试失败/取消的子任务重新打包
+                    upd.update(status="partial", message="已取消（完成 %d / %d）" % (done, len(rows)),
+                               error="", error_code="PARTIAL_FAILED")
+                else:
+                    if work:
+                        shutil.rmtree(work, ignore_errors=True)
+                    upd.update(status="canceled", message="已取消", error="", error_code="")
+                _job_update(gid, **upd)
+            else:
+                try:
+                    if work:
+                        shutil.rmtree(work, ignore_errors=True)
+                except Exception:
+                    pass
+                upd.update(status="error", message="全部失败", error="%d 张图片全部下载失败" % failed, error_code="ALL_FAILED")
+                _job_update(gid, **upd)
+        else:
+            if done > 0:
+                sz = 0
+                if folder and os.path.isdir(folder):
+                    for fn in os.listdir(folder):
+                        fp = os.path.join(folder, fn)
+                        if os.path.isfile(fp):
+                            try:
+                                sz += os.path.getsize(fp)
+                            except OSError:
+                                pass
+                all_done = (failed == 0 and canc == 0 and not cancel_req and done == len(rows))
+                upd.update(status=("done" if all_done else "partial"),
+                           message=("全部完成（%d 张）" % done if all_done else "完成 %d / %d（失败 %d · 取消 %d）" % (done, len(rows), failed, canc)),
+                           path=folder, name=title + "/", size=sz, output_files=[folder], error="", error_code="")
+                if all_done:
+                    upd["progress"] = 100
+                try:
+                    _hist_add({"id": gid, "task_id": gid, "parent_id": "", "item_id": "", "file": "",
+                               "path": folder, "name": title + "/", "title": title, "platform": platform,
+                               "size": sz, "at": now, "kind": "images"})
+                except Exception:
+                    pass
+                _job_update(gid, **upd)
+            elif cancel_req or (canc > 0 and failed == 0):
+                try:
+                    if folder and os.path.isdir(folder) and not os.listdir(folder):
+                        os.rmdir(folder)
+                except OSError:
+                    pass
+                upd.update(status="canceled", message="已取消", error="", error_code="")
+                _job_update(gid, **upd)
+            else:
+                try:
+                    if folder and os.path.isdir(folder) and not os.listdir(folder):
+                        os.rmdir(folder)
+                except OSError:
+                    pass
+                upd.update(status="error", message="全部失败", error="%d 张图片全部下载失败" % failed, error_code="ALL_FAILED")
+                _job_update(gid, **upd)
+    else:
+        if cancel_req and done == 0 and canc > 0 and failed == 0:
+            upd.update(status="canceled", message="已取消", error="", error_code="")
+        elif done == len(rows) and done > 0:
+            upd.update(status="done", message="全部完成（%d 项）" % done, progress=100, error="", error_code="")
+        elif done > 0:
+            upd.update(status="partial", message="完成 %d / %d（失败 %d · 取消 %d）" % (done, len(rows), failed, canc),
+                       error="", error_code="PARTIAL_FAILED")
+        elif canc > 0 and failed == 0:
+            upd.update(status="canceled", message="已取消", error="", error_code="")
+        else:
+            upd.update(status="error", message="全部失败", error="全部子任务失败（%d 个）" % failed, error_code="ALL_FAILED")
+        img_done = [r for r in rows if r.get("kind") == "image" and r.get("status") == "done" and r.get("path")]
+        if img_done and folder and os.path.isdir(folder):
+            sz = 0
+            for fn in os.listdir(folder):
+                fp = os.path.join(folder, fn)
+                if os.path.isfile(fp):
+                    try:
+                        sz += os.path.getsize(fp)
+                    except OSError:
+                        pass
+            outs = list(upd.get("output_files") or [])
+            outs.append(folder)
+            upd["output_files"] = outs
+            try:
+                _hist_add({"id": gid, "task_id": gid, "parent_id": "", "item_id": "", "file": "",
+                           "path": folder, "name": title + "-图片/", "title": title, "platform": platform,
+                           "size": sz, "at": now, "kind": "images"})
+            except Exception:
+                pass
+            _job_update(gid, **upd)
+        elif folder and os.path.isdir(folder) and not os.listdir(folder):
+            try:
+                os.rmdir(folder)
+            except OSError:
+                pass
+            _job_update(gid, **upd)
+        else:
+            _job_update(gid, **upd)
+    with JOBS_LOCK:
+        pgo = JOBS.get(gid)
+        if pgo is not None:
+            pgo["_monitoring"] = False
 
 
 def _run_job(jid):
-    _job_update(jid, status="running", message="准备中…")
     with JOBS_LOCK:
-        kind = (JOBS.get(jid) or {}).get("kind")
+        j = JOBS.get(jid)
+        if not j:
+            return
+        kind = j.get("kind")
+    if kind == "group":
+        _run_group_job(jid)
+        return
+    # 统一全局并发上限（默认 3）：排队等待期间可响应取消；B 站三级并发仍由 _BILI_SEM_* 控制
+    while True:
+        if _JOB_SEM.acquire(timeout=0.2):
+            break
+        if _job_canceled(jid):
+            _job_update(jid, status="canceled", message="已取消", error="", finishedAt=int(time.time()),
+                        finished_at=int(time.time()), error_code="")
+            return
     try:
-        if kind == "vendor":
-            _run_vendor_job(jid)
-        elif kind == "images":
-            _run_images_job(jid)
-        elif kind == "yt":
-            _run_yt_job(jid)
-        elif kind == "bili":
-            _run_bili_batch_job(jid)
-        else:
-            _job_update(jid, status="error", error="未知任务类型", message="任务类型不对", finishedAt=int(time.time()))
-    except Exception as e:
-        _job_update(jid, status="error", error=str(e)[:120], message="任务异常", finishedAt=int(time.time()))
+        with JOBS_LOCK:
+            jj = JOBS.get(jid)
+            if not jj:
+                return
+            if jj.get("cancel"):
+                jj.update(status="canceled", message="已取消", error="", finishedAt=int(time.time()),
+                          finished_at=int(time.time()), error_code="")
+                return
+        _job_update(jid, status="running", message="准备中…", started_at=int(time.time()),
+                    startedAt=int(time.time()))
+        try:
+            if kind == "vendor":
+                _run_vendor_job(jid)
+            elif kind == "images":
+                _run_images_job(jid)
+            elif kind == "yt":
+                _run_yt_job(jid)
+            elif kind == "bili":
+                _run_bili_batch_job(jid)
+            elif kind == "audio":
+                _run_audio_job(jid)
+            elif kind == "image":
+                _run_image_job(jid)
+            else:
+                _job_update(jid, status="error", error="未知任务类型", message="任务类型不对",
+                            finishedAt=int(time.time()), finished_at=int(time.time()), error_code="UNKNOWN_KIND")
+        except Exception as e:
+            _job_update(jid, status="error", error=str(e)[:120], message="任务异常",
+                        finishedAt=int(time.time()), finished_at=int(time.time()), error_code="EXCEPTION")
+    finally:
+        try:
+            _JOB_SEM.release()
+        except ValueError:
+            pass
 
 
 # ---------- v1.28：B 站多 P 下载任务（父任务 + 子任务队列；合集只解析一次，播放流按需并发获取） ----------
@@ -2793,9 +4013,10 @@ def _run_bili_batch_job(jid):
     codec = j.get("codec") or "any"
     audio_fmt = j.get("audio") or "m4a"
     audio_only = bool(j.get("audio_only"))
-    sem_res = threading.Semaphore(BILI_BATCH_CONC["resolve"])
-    sem_dl = threading.Semaphore(BILI_BATCH_CONC["download"])
-    sem_mix = threading.Semaphore(BILI_BATCH_CONC["merge"])
+    sem_res = _BILI_SEM_RES
+    sem_dl = _BILI_SEM_DL
+    sem_mix = _BILI_SEM_MIX
+    job_fresh = bool(j.get("fresh_streams"))
     work_dir = os.path.join(CACHE_DIR, "bili_batch", jid)
     try:
         os.makedirs(work_dir, exist_ok=True)
@@ -2824,7 +4045,10 @@ def _run_bili_batch_job(jid):
         idx = it.get("i")
         part = it.get("title") or ""
         try:
-            if _job_canceled(jid):
+            def stopped():
+                """整任务取消 或 本分 P 单独取消（v1.30 INT-04-02）"""
+                return _job_canceled(jid) or bool(it.get("cancel"))
+            if stopped():
                 upd(it, state="cancelled")
                 return
             def resolve(fresh=False):
@@ -2853,8 +4077,8 @@ def _run_bili_batch_job(jid):
             # 刷新后仍走同一套严格匹配（不改用户配置），仍失败就明确报错，不做无限重试。
             for attempt in (0, 1):
                 upd(it, state="resolving", percent=0, speed=0)
-                pk = resolve(fresh=(attempt == 1))
-                if _job_canceled(jid):
+                pk = resolve(fresh=(attempt == 1) or job_fresh)
+                if stopped():
                     upd(it, state="cancelled")
                     return
                 v = pk["video"]
@@ -2875,27 +4099,27 @@ def _run_bili_batch_job(jid):
                 upd(it, state="downloading", percent=1)
                 try:
                     with sem_dl:
-                        if _job_canceled(jid):
+                        if stopped():
                             raise _BiliCancelled("cancelled")
                         if audio_only:
                             if a:
-                                _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 1, 94), should_stop=lambda: _job_canceled(jid))
+                                _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 1, 94), should_stop=lambda: stopped())
                             else:
-                                _bili_dl_stream([v["url"]] + list(v.get("backups") or []), vsrc, prog(it, 1, 94), should_stop=lambda: _job_canceled(jid))
+                                _bili_dl_stream([v["url"]] + list(v.get("backups") or []), vsrc, prog(it, 1, 94), should_stop=lambda: stopped())
                         else:
-                            _bili_dl_stream([v["url"]] + list(v.get("backups") or []), vsrc, prog(it, 1, 86), should_stop=lambda: _job_canceled(jid))
+                            _bili_dl_stream([v["url"]] + list(v.get("backups") or []), vsrc, prog(it, 1, 86), should_stop=lambda: stopped())
                             if a:
-                                _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 86, 95), should_stop=lambda: _job_canceled(jid))
+                                _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 86, 95), should_stop=lambda: stopped())
                 except Exception as de:
                     if isinstance(de, _BiliCancelled) or str(de) == "cancelled":
                         raise
                     msg = str(de)[:140] or "下载中断"
-                    if attempt == 0 and re.search(r"HTTP (403|410)\b", msg) and not _job_canceled(jid):
+                    if attempt == 0 and re.search(r"HTTP (403|410)\b", msg) and not stopped():
                         continue      # 直链可能过期：刷新一次 playurl 后再试（只此一次）
                     raise _BiliItemError("DOWNLOAD_FAILED", msg)
                 break
 
-            if _job_canceled(jid):
+            if stopped():
                 upd(it, state="cancelled")
                 return
             upd(it, state="merging", percent=96, speed=0)
@@ -2985,7 +4209,7 @@ def _run_bili_batch_job(jid):
             elif isinstance(e, _BiliItemError) and e.code in (
                     "QUALITY_MISMATCH", "CODEC_MISMATCH", "AUDIO_UNAVAILABLE"):
                 upd(it, state="failed", error=str(e)[:140], speed=0, error_code=e.code)
-            elif _job_canceled(jid):
+            elif stopped():
                 upd(it, state="cancelled", speed=0, error=str(e)[:140],
                     error_code=getattr(e, "code", "") or "")
             elif isinstance(e, _BiliItemError):
@@ -3017,9 +4241,16 @@ def _run_bili_batch_job(jid):
         states = [x.get("state") for x in items]
         done = sum(1 for s in states if s == "done")
         failed = sum(1 for s in states if s == "failed")
-        cancelled = any(s == "cancelled" for s in states)
+        cancelled_n = sum(1 for s in states if s == "cancelled")
+        cancelled = cancelled_n > 0
     upd_j = {"progress": 100, "done": done, "failed": failed, "speed": 0, "finishedAt": int(time.time())}
-    if _job_canceled(jid) or cancelled:
+    if _job_canceled(jid):
+        # 整任务取消：用户主动停掉全部，按已取消收尾（保留已完成数量）
+        upd_j.update(status="canceled", message="已取消（完成 %d / %d）" % (done, total))
+    elif cancelled and done > 0 and failed == 0 and done + cancelled_n == total:
+        # v1.30 INT-04-02：只取消了部分分 P、其余全部成功 → 父任务按「已完成」收尾并标明取消数（不再把整组显示为已取消）
+        upd_j.update(status="done", message="完成 %d / %d（取消 %d）" % (done, total, cancelled_n))
+    elif cancelled:
         upd_j.update(status="canceled", message="已取消（完成 %d / %d）" % (done, total))
     elif failed == 0 and done == total:
         upd_j.update(status="done", message="全部完成（%d / %d）" % (done, total))
@@ -3043,6 +4274,7 @@ def bili_batch_get(jid):
                "message": j.get("message") or "", "progress": j.get("progress") or 0,
                "total": len(items), "done": sum(1 for x in items if x.get("state") == "done"),
                "failed": sum(1 for x in items if x.get("state") == "failed"),
+               "cancelled": sum(1 for x in items if x.get("state") == "cancelled"),
                "speed": j.get("speed") or 0, "dir": _dl_dir(), "error": j.get("error") or "",
                "audio_only": bool(j.get("audio_only")), "quality": j.get("quality") or "auto",
                "codec": j.get("codec") or "any", "audio": j.get("audio") or "m4a"}
@@ -3051,32 +4283,43 @@ def bili_batch_get(jid):
         it["file"] = os.path.basename(it.get("file") or "")
     return jsonify(out)
 
-@app.post("/api/jobs")
-def jobs_create():
-    body = request.get_json(silent=True) or {}
-    kind = str(body.get("kind") or "")
-    if kind not in ("vendor", "yt", "images", "bili"):
-        return jsonify(ok=False, error="kind 只能是 vendor / yt / images / bili"), 400
-    jid = uuid.uuid4().hex[:10]
-    now = int(time.time())
-    j = {"id": jid, "kind": kind, "title": str(body.get("title") or "")[:120],
-         "platform": str(body.get("platform") or ""), "quality": str(body.get("quality") or ""),
-         "status": "queued", "progress": 0, "message": "排队中", "error": "", "name": "",
-         "path": "", "dir": "", "size": 0, "createdAt": now, "finishedAt": 0, "cancel": False}
+def _new_job_record(kind, body, now=None):
+    """创建统一任务记录（不启动线程）。kind ∈ vendor/images/yt/bili/audio/image/group。"""
+    now = int(now or time.time())
+    j = {"id": uuid.uuid4().hex[:10], "kind": kind,
+         "parent_id": str(body.get("parent_id") or ""), "item_id": str(body.get("item_id") or ""),
+         "attempt": int(body.get("attempt") or 0), "retry_of": str(body.get("retry_of") or ""),
+         "source_url": str(body.get("source_url") or ""),
+         "item_index": body.get("item_index"), "variant_index": body.get("variant_index"),
+         "refresh": body.get("refresh") if isinstance(body.get("refresh"), dict) else None,
+         "title": str(body.get("title") or "")[:160], "platform": str(body.get("platform") or ""),
+         "quality": str(body.get("quality") or ""),
+         "selected_variant": str(body.get("selected_variant") or body.get("quality") or ""),
+         "status": "queued", "progress": 0, "message": "排队中", "error": "", "error_code": "",
+         "name": "", "path": "", "dir": "", "size": 0, "output_files": [],
+         "createdAt": now, "created_at": now, "startedAt": 0, "started_at": 0,
+         "finishedAt": 0, "finished_at": 0, "cancel": False, "_started": False,
+         "thumb": _safe_thumb(body.get("thumb"))}
     if kind == "vendor":
         j["url"] = body.get("url") or ""
         j["filename"] = body.get("filename") or body.get("title") or "video"
+        _mk = str(body.get("media_kind") or "")
+        j["media_kind"] = _mk if _mk in ("audio", "image") else "video"
     elif kind == "images":
         j["urls"] = body.get("urls") or []
         j["mode"] = body.get("mode") or "files"
+    elif kind == "yt":
+        if not isinstance(body.get("body"), dict):
+            raise ValueError("yt 任务缺少 body")
+        j["body"] = body.get("body")
     elif kind == "bili":
-        # v1.28：B 站多 P 下载父任务（每个 P 一个子任务）；合集元数据只解析这一次，播放流由任务按 CID 去取
         j["bvid"] = _bili_bvid(str(body.get("bvid") or body.get("url") or ""))
         j["title"] = str(body.get("title") or "")[:160]
         j["quality"] = str(body.get("quality") or "auto")
         j["codec"] = str(body.get("codec") or "any")
         j["audio"] = str(body.get("audio") or "m4a")
         j["audio_only"] = bool(body.get("audio_only"))
+        j["fresh_streams"] = bool(body.get("fresh_streams"))
         j["done"] = 0
         j["failed"] = 0
         j["speed"] = 0
@@ -3088,45 +4331,459 @@ def jobs_create():
                            "state": "pending", "percent": 0, "speed": 0, "error": "",
                            "file": "", "size": 0, "actual": "", "codec_label": "",
                            "error_code": "", "audio_mode": "", "actual_qn": 0, "actual_codec_id": 0})
+        if not items_:
+            raise ValueError("bili 任务缺少 pages")
         j["items"] = items_
+    elif kind == "audio":
+        j["url"] = body.get("url") or ""
+        j["codec"] = "m4a" if body.get("codec") == "m4a" else "mp3"
+        j["filename"] = body.get("filename") or body.get("title") or "audio"
+    elif kind == "image":
+        j["url"] = body.get("url") or ""
+        j["dest_dir"] = str(body.get("dest_dir") or "")
+        j["index"] = int(body.get("index") or 0)
+    elif kind == "group":
+        j["group_type"] = str(body.get("group_type") or "general")
+        j["group_mode"] = "zip" if body.get("group_mode") == "zip" else "files"
+        j["children"] = []
+        j["img_folder"] = ""
+        j["work_dir"] = ""
+        j["zip_path"] = ""
+        j["_monitoring"] = False
+        j["done"] = 0
+        j["failed"] = 0
+        j["cancelled"] = 0
     else:
-        j["body"] = body.get("body") or {}
-    with JOBS_LOCK:
-        JOBS[jid] = j
-        JOBS_ORDER.insert(0, jid)
-        if len(JOBS_ORDER) > JOBS_MAX:
-            old = JOBS_ORDER.pop()
-            JOBS.pop(old, None)
-    threading.Thread(target=_run_job, args=(jid,), daemon=True).start()
+        raise ValueError("kind 只能是 vendor / yt / images / bili / audio / image / group")
+    return j
+
+
+@app.post("/api/jobs")
+def jobs_create():
+    body = request.get_json(silent=True) or {}
+    kind = str(body.get("kind") or "")
+    if kind not in ("vendor", "yt", "images", "bili", "audio", "image", "group"):
+        return jsonify(ok=False, error="kind 只能是 vendor / yt / images / bili / audio / image / group"), 400
+    now = int(time.time())
+    if kind == "group":
+        specs = body.get("children")
+        if not isinstance(specs, list) or not specs:
+            return jsonify(ok=False, error="group 任务需要非空 children"), 400
+        if len(specs) > 200:
+            return jsonify(ok=False, error="一次提交的子任务不能超过 200 个"), 400
+        try:
+            parent = _new_job_record("group", body, now)
+            if body.get("group_type") not in (None, "", "general", "images"):
+                raise ValueError("group_type 只能是 general / images")
+            if not body.get("group_type"):
+                parent["group_type"] = "images" if all(isinstance(c, dict) and c.get("kind") == "image" for c in specs) else "general"
+            child_jobs = []
+            for sp in specs:
+                if not isinstance(sp, dict):
+                    raise ValueError("children 的每一项必须是对象")
+                ck = str(sp.get("kind") or "")
+                if ck == "group" or ck not in ("vendor", "yt", "images", "bili", "audio", "image"):
+                    raise ValueError("不支持的子任务类型: " + (ck or "空"))
+                sb = dict(sp)
+                sb["parent_id"] = parent["id"]
+                child_jobs.append(_new_job_record(ck, sb, now))
+            parent["children"] = [c["id"] for c in child_jobs]
+        except ValueError as e:
+            return jsonify(ok=False, error=str(e)), 400
+        with _TASK_GATE:
+            if _UPDATE_GATE.get("active"):
+                return jsonify(ok=False, error="正在更新，暂时不能开始新的下载任务，等更新完成后再试"), 409
+            with JOBS_LOCK:
+                for c in reversed(child_jobs):
+                    JOBS[c["id"]] = c
+                    JOBS_ORDER.insert(0, c["id"])
+                JOBS[parent["id"]] = parent
+                JOBS_ORDER.insert(0, parent["id"])
+                while len(JOBS_ORDER) > JOBS_MAX:
+                    old = JOBS_ORDER.pop()
+                    JOBS.pop(old, None)
+        threading.Thread(target=_run_job, args=(parent["id"],), daemon=True).start()
+        out = _job_pub(parent)
+        out["child_jobs"] = [_job_pub(c) for c in child_jobs]
+        return jsonify(ok=True, job=out, children=out["child_jobs"])
+    try:
+        j = _new_job_record(kind, body, now)
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
+    with _TASK_GATE:
+        if _UPDATE_GATE.get("active"):
+            return jsonify(ok=False, error="正在更新，暂时不能开始新的下载任务，等更新完成后再试"), 409
+        with JOBS_LOCK:
+            JOBS[j["id"]] = j
+            JOBS_ORDER.insert(0, j["id"])
+            if len(JOBS_ORDER) > JOBS_MAX:
+                old = JOBS_ORDER.pop()
+                JOBS.pop(old, None)
+    threading.Thread(target=_run_job, args=(j["id"],), daemon=True).start()
     return jsonify(ok=True, job=_job_pub(j))
 
 
 @app.get("/api/jobs")
 def jobs_list():
     with JOBS_LOCK:
-        items = [_job_pub(JOBS[i]) for i in JOBS_ORDER if i in JOBS]
-    return jsonify(ok=True, items=items[:80], active=sum(1 for x in items if x["status"] in ("queued", "running")))
+        # v1.30 INT-03-05：被重试替换掉的旧执行代次（superseded）不再出现在队列列表里
+        raw = [JOBS[i] for i in JOBS_ORDER if i in JOBS and not JOBS[i].get("superseded")]
+    items = [_job_pub(x) for x in raw]
+    active = sum(1 for x in raw if x.get("status") in ("queued", "running"))
+    vis = list(items[:80])
+    seen = set(x["id"] for x in vis)
+    for x in vis:
+        if x.get("kind") == "group":
+            for cid in x.get("children") or []:
+                if cid in seen:
+                    continue
+                with JOBS_LOCK:
+                    cj = JOBS.get(cid)
+                if cj:
+                    seen.add(cid)
+                    vis.append(_job_pub(cj))
+    vis.sort(key=lambda x: (-(x.get("createdAt") or 0),))
+    return jsonify(ok=True, items=vis, total=len(items), active=active)
+
+
+@app.get("/api/jobs/<jid>")
+def job_get(jid):
+    """v1.30 INT-03-04：单个任务视图（主页/批量页轮询用），含子任务与汇总计数。"""
+    with JOBS_LOCK:
+        j = JOBS.get(jid)
+        if not j:
+            return jsonify(ok=False, error="任务不存在或已被清理"), 404
+        out = _job_pub(j)
+        ch = []
+        for cid in (j.get("children") or []):
+            cj = JOBS.get(cid)
+            if cj:
+                ch.append(_job_pub(cj))
+    out["child_jobs"] = ch
+    return jsonify(ok=True, job=out, children=ch)
+
+
+@app.get("/api/tasks")
+def tasks_list():
+    """统一任务视图（JOBS 父子任务 + 主页直连的 YT_TASKS 根任务），供排查与测试；不改变现有任务接口。"""
+    with JOBS_LOCK:
+        raw = [JOBS[i] for i in JOBS_ORDER if i in JOBS and not JOBS[i].get("superseded")]
+    jobs = [_job_pub(x) for x in raw]
+    yts = []
+    with YT_LOCK:
+        for t in list(YT_TASKS.values()):
+            tid_ = str(t.get("id") or "")
+            if tid_.startswith("aud_"):
+                continue   # 由 JOBS(kind=audio) 包装，避免重复
+            if t.get("job_id"):
+                continue   # v1.30 INT-03-05：由 JOBS(kind=yt) 派生的执行任务已在 jobs 里，避免重复显示
+            st = {"running": "running", "done": "done", "error": "failed", "canceled": "cancelled"}.get(t.get("state"), "running")
+            mode = str(t.get("mode") or "video")
+            fname = ""
+            if st == "done":
+                fobj = t.get("file") if isinstance(t.get("file"), dict) else {}
+                fname = str(fobj.get("f") or "")
+            yts.append({"id": tid_, "kind": ("audio" if mode == "audio" else ("gif" if mode == "gif" else "yt")),
+                        "parent_id": "", "title": t.get("title") or "",
+                        "platform": t.get("platform") or "", "status": st,
+                        "progress": int(float(t.get("percent") or 0)), "error": t.get("error") or "",
+                        "selected_variant": t.get("label") or ("音频 " + str(t.get("codec") or "").upper() if mode == "audio" else ""),
+                        "source_url": t.get("url") or "", "thumb": _safe_thumb(t.get("thumb")),
+                        "file": fname, "createdAt": int(t.get("t0") or 0), "created_at": int(t.get("t0") or 0),
+                        "total": 1, "done": 1 if st == "done" else 0, "failed": 1 if st == "failed" else 0,
+                        "cancelled": 1 if st == "cancelled" else 0})
+    return jsonify(ok=True, jobs=jobs, yt_tasks=yts)
 
 
 @app.post("/api/jobs/<jid>/cancel")
 def jobs_cancel(jid):
+    body = request.get_json(silent=True) or {}
+    item_i = body.get("item") if isinstance(body, dict) else None
     with JOBS_LOCK:
         j = JOBS.get(jid)
         if not j:
             return jsonify(ok=False, error="任务不存在"), 404
+        st = j.get("status")
+        if st in ("done", "error", "canceled"):
+            # 终态任务不能被取消覆盖
+            return jsonify(ok=True, already_finished=True, status=_job_pub(j)["status"])
+        if item_i is not None and j.get("kind") == "bili":
+            # v1.30 INT-04-02：B站分P 任务支持单独取消某一个分 P（其他分 P 继续执行）
+            try:
+                want = int(item_i)
+            except (TypeError, ValueError):
+                return jsonify(ok=False, error="分 P 编号无效"), 400
+            hit = None
+            for x in (j.get("items") or []):
+                try:
+                    if int(x.get("i") or 0) == want:
+                        hit = x
+                        break
+                except (TypeError, ValueError):
+                    continue
+            if hit is None:
+                return jsonify(ok=False, error="没有这个分 P"), 404
+            if hit.get("state") in ("done", "failed", "cancelled"):
+                return jsonify(ok=True, already_finished=True, item=want)
+            hit["cancel"] = True
+            return jsonify(ok=True, canceling=True, item=want)
         j["cancel"] = True
-    return jsonify(ok=True)
+        if j.get("kind") == "group":
+            for cid in j.get("children") or []:
+                c = JOBS.get(cid)
+                if c and c.get("status") in ("queued", "running"):
+                    c["cancel"] = True
+    return jsonify(ok=True, canceling=True)
+
+
+@app.post("/api/jobs/<jid>/open")
+def jobs_open(jid):
+    """按任务 ID 打开产物位置（前端不传路径）。"""
+    with JOBS_LOCK:
+        j = dict(JOBS.get(jid) or {})
+    if not j:
+        return jsonify(ok=False, error="任务不存在"), 404
+    p = j.get("path") or ""
+    if not p or not _path_root(p):
+        return jsonify(ok=False, error="任务没有可打开的文件或路径不在允许目录"), 400
+    if not (os.path.isfile(p) or os.path.isdir(p)):
+        return jsonify(ok=False, error="文件不存在，可能已被清理"), 404
+    try:
+        _reveal_path(p)
+        return jsonify(ok=True)
+    except Exception as e:
+        return jsonify(ok=False, error=str(e)[:120])
+
+
+def _looks_expired(err):
+    s = str(err or "")
+    return any(t in s for t in ("HTTP 403", "HTTP 401", "HTTP 410", "403", "410", "过期", "expired"))
+
+
+def _refresh_vendor_url(ref):
+    try:
+        src = (ref or {}).get("source_url") or ""
+        if not src:
+            return ""
+        dd = _vendor_parse_data(src)
+        if not isinstance(dd, dict) or not dd:
+            return ""
+        ik = ref.get("item_kind") or "video"
+        ii = int(ref.get("item_index") or 0)
+        vi = int(ref.get("variant_index") or 0)
+        if ik == "image":
+            imgs = dd.get("image_list") or []
+            if 0 <= ii < len(imgs):
+                im = imgs[ii]
+                return im.get("url") if isinstance(im, dict) else str(im or "")
+            return ""
+        if ik == "audio":
+            return dd.get("audio_url") or ""
+        qs = dd.get("qualities") or []
+        if ii == 0:
+            if len(qs) > 1:
+                if 0 <= vi < len(qs):
+                    q = qs[vi]
+                    return q.get("url") if isinstance(q, dict) else ""
+                return ""
+            return dd.get("video_url") or ""
+        vl = dd.get("video_list") or []
+        k = ii - 1
+        if 0 <= k < len(vl):
+            v = vl[k]
+            return v if isinstance(v, str) else (v.get("url") if isinstance(v, dict) else "")
+    except Exception:
+        pass
+    return ""
+
+
+def _build_retry_spec(old):
+    kind = old.get("kind")
+    base = {"kind": kind, "title": old.get("title") or "", "platform": old.get("platform") or "",
+            "quality": old.get("quality") or "", "selected_variant": old.get("selected_variant") or "",
+            "item_id": old.get("item_id") or "", "parent_id": old.get("parent_id") or "",
+            "source_url": old.get("source_url") or "", "item_index": old.get("item_index"),
+            "variant_index": old.get("variant_index"),
+            "attempt": int(old.get("attempt") or 0) + 1, "retry_of": old.get("id") or ""}
+    if kind == "vendor":
+        base.update({"url": old.get("url") or "", "filename": old.get("filename") or old.get("title") or "video",
+                     "media_kind": old.get("media_kind") or "video", "refresh": old.get("refresh")})
+        if old.get("refresh") and _looks_expired(old.get("error")):
+            nu = _refresh_vendor_url(old.get("refresh"))
+            if not nu:
+                return None, "直链可能已过期且无法自动刷新，请回到主页重新解析原链接后再下载"
+            base["url"] = nu
+        return base, ""
+    if kind == "audio":
+        base.update({"url": old.get("url") or "", "codec": old.get("codec") or "mp3",
+                     "filename": old.get("filename") or old.get("title") or "audio", "refresh": old.get("refresh")})
+        if old.get("refresh") and _looks_expired(old.get("error")):
+            nu = _refresh_vendor_url(old.get("refresh"))
+            if not nu:
+                return None, "直链可能已过期且无法自动刷新，请回到主页重新解析原链接后再下载"
+            base["url"] = nu
+        return base, ""
+    if kind == "yt":
+        body = dict(old.get("body") or {})
+        sid = body.get("sid") or ""
+        valid = bool(sid) and sid in YT_SESSIONS
+        if not valid and old.get("source_url"):
+            try:
+                res = yt_parse(old.get("source_url"))
+            except Exception as e:
+                res = {"ok": False, "error": str(e)[:80]}
+            if not res.get("ok"):
+                return None, "资源会话已过期且重新解析失败：" + str(res.get("error") or "未知原因")
+            nsid = (res.get("yt") or {}).get("sid") or ""
+            if not nsid:
+                return None, "重新解析没有产生下载会话"
+            body["sid"] = nsid
+            if old.get("item_index") is not None:
+                body["item"] = int(old.get("item_index") or 0)
+            if old.get("variant_index") is not None:
+                body["index"] = int(old.get("variant_index") or 0)
+        elif not valid:
+            return None, "清晰度会话已过期，请回到主页重新解析原链接后再下载"
+        base["body"] = body
+        return base, ""
+    if kind == "bili":
+        base.update({"bvid": old.get("bvid") or "", "pages": old.get("pages") or [],
+                     "quality": old.get("quality") or "auto", "codec": old.get("codec") or "any",
+                     "audio": old.get("audio") or "m4a", "audio_only": bool(old.get("audio_only")),
+                     "fresh_streams": True})
+        return base, ""
+    if kind == "images":
+        base.update({"urls": old.get("urls") or [], "mode": old.get("mode") or "files"})
+        return base, ""
+    if kind == "image":
+        base.update({"url": old.get("url") or "", "dest_dir": old.get("dest_dir") or "",
+                     "index": old.get("index") or 0})
+        return base, ""
+    return None, "该任务类型不支持重试"
+
+
+def _retry_single(old_jid):
+    """为失败/取消的子任务创建新的执行代次（新任务 ID），保留原父任务与内容关联；不重复执行已完成任务。"""
+    with JOBS_LOCK:
+        old = dict(JOBS.get(old_jid) or {})
+    if not old:
+        return {"ok": False, "error": "任务不存在"}
+    if old.get("status") not in ("error", "canceled"):
+        return {"ok": False, "error": "只有失败或已取消的任务可以重试"}
+    spec, err = _build_retry_spec(old)
+    if err:
+        return {"ok": False, "error": err}
+    kind = spec.pop("kind")
+    try:
+        nj = _new_job_record(kind, spec)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    nj["attempt"] = int(old.get("attempt") or 0) + 1
+    nj["retry_of"] = old_jid
+    parent_id = old.get("parent_id") or ""
+    with _TASK_GATE:
+        if _UPDATE_GATE.get("active"):
+            return {"ok": False, "error": "正在更新，暂时不能重试"}
+        with JOBS_LOCK:
+            JOBS[nj["id"]] = nj
+            JOBS_ORDER.insert(0, nj["id"])
+            oj = JOBS.get(old_jid)
+            if oj is not None:
+                oj["superseded"] = True   # v1.30 INT-03-05：旧执行代次保留但不再出现在队列/任务视图
+            if parent_id and parent_id in JOBS:
+                pj = JOBS[parent_id]
+                ch = list(pj.get("children") or [])
+                if old_jid in ch:
+                    ch[ch.index(old_jid)] = nj["id"]
+                else:
+                    ch.append(nj["id"])
+                pj["children"] = ch
+            while len(JOBS_ORDER) > JOBS_MAX:
+                oldid = JOBS_ORDER.pop()
+                JOBS.pop(oldid, None)
+    if parent_id and parent_id in JOBS:
+        need_monitor = False
+        with JOBS_LOCK:
+            pj = JOBS.get(parent_id)
+            if pj:
+                if pj.get("_monitoring"):
+                    need_monitor = False
+                elif pj.get("status") in ("done", "error", "partial", "canceled"):
+                    pj.update(status="queued", progress=0, message="重试排队中…", error="", error_code="",
+                              finishedAt=0, finished_at=0, cancel=False, speed=0)
+                    need_monitor = True
+                elif pj.get("status") in ("queued", "running"):
+                    need_monitor = True
+        if need_monitor:
+            threading.Thread(target=_run_group_job, args=(parent_id,), daemon=True).start()
+    else:
+        threading.Thread(target=_run_job, args=(nj["id"],), daemon=True).start()
+    return {"ok": True, "job": _job_pub(nj), "parent_id": parent_id}
+
+
+@app.post("/api/jobs/<jid>/retry")
+def jobs_retry(jid):
+    with JOBS_LOCK:
+        old = dict(JOBS.get(jid) or {})
+    if not old:
+        return jsonify(ok=False, error="任务不存在"), 404
+    if old.get("kind") == "group":
+        if old.get("status") not in ("error", "partial", "canceled"):
+            return jsonify(ok=False, error="只有失败、部分完成或已取消的父任务可以重试"), 400
+        with JOBS_LOCK:
+            targets = [cid for cid in (old.get("children") or [])
+                       if (JOBS.get(cid) or {}).get("status") in ("error", "canceled")]
+        if not targets:
+            return jsonify(ok=False, error="没有需要重试的失败子任务"), 400
+        created = []
+        errs = []
+        for cid in targets:
+            r = _retry_single(cid)
+            if r.get("ok"):
+                created.append(r["job"]["id"])
+            else:
+                errs.append(r.get("error") or "")
+        if not created:
+            return jsonify(ok=False, error="无法重试：" + "；".join([e for e in errs if e])[:300]), 400
+        with JOBS_LOCK:
+            pj = JOBS.get(jid)
+            if pj and not pj.get("_monitoring"):
+                pj.update(status="queued", progress=0, message="重试排队中…", error="", error_code="",
+                          finishedAt=0, finished_at=0, cancel=False, speed=0)
+                need_mon = True
+            else:
+                need_mon = False
+        if need_mon:
+            threading.Thread(target=_run_group_job, args=(jid,), daemon=True).start()
+        with JOBS_LOCK:
+            pub = _job_pub(JOBS.get(jid) or {})
+        return jsonify(ok=True, job=pub, retried=created, errors=errs)
+    if old.get("status") not in ("error", "canceled"):
+        return jsonify(ok=False, error="只有失败或已取消的任务可以重试"), 400
+    r = _retry_single(jid)
+    if not r.get("ok"):
+        return jsonify(ok=False, error=r.get("error") or "重试失败"), 400
+    return jsonify(ok=True, job=r["job"])
 
 
 @app.post("/api/jobs/clear")
 def jobs_clear():
+    removed = []
     with JOBS_LOCK:
         for i in list(JOBS_ORDER):
             j = JOBS.get(i)
-            if j and j.get("status") in ("done", "error", "canceled"):
+            if j and j.get("status") in ("done", "error", "canceled", "partial"):
+                if j.get("kind") == "group":
+                    wd = j.get("work_dir") or ""
+                    if wd and os.path.isdir(wd):
+                        try:
+                            shutil.rmtree(wd, ignore_errors=True)
+                        except Exception:
+                            pass
                 JOBS.pop(i, None)
                 JOBS_ORDER.remove(i)
-    return jsonify(ok=True)
+                removed.append(i)
+    return jsonify(ok=True, removed=len(removed))
 
 
 # ---------- v1.24：扩展「加入批量列表」收件箱（batch.html 打开时自动取走） ----------
@@ -5042,6 +6699,18 @@ def _launcher_state():
 
 @app.post("/api/update/patch/download")
 def update_patch_download():
+    if _update_lock_active():
+        return jsonify(ok=False, error="更新正在进行，暂时不能下载补丁"), 409
+    sid = _begin_sync_task("update-patch-download")
+    if sid is None:
+        return _update_blocked_error()
+    try:
+        return _update_patch_download_impl()
+    finally:
+        _end_sync_task(sid)
+
+
+def _update_patch_download_impl():
     """下载并校验增量补丁，解到 update/stage，写 pending.json / pending.txt；不碰任何正在使用的文件。"""
     import hashlib
     body = request.get_json(silent=True) or {}
@@ -5194,12 +6863,72 @@ def _signal_launcher_update():
         return False
 
 
+def _update_active_tasks():
+    """v1.28 INT-02B-01/11-B：统计是否还有活跃下载/转码/打包任务（更新前保护）。
+    JOBS：status 为 queued / running；YT_TASKS：state 为 queued / running；_SYNC_TASKS：图集 ZIP / 直链代理 / .livp / 补丁下载。
+    在 _TASK_GATE 下与任务登记互斥读取，不缓存结果 —— 任务结束后下一次检查即视为空闲。"""
+    with _TASK_GATE:
+        return _count_active_tasks_locked()
+
+
+@app.post("/api/update/lock/acquire")
+def update_lock_acquire():
+    """启动器在开始更新前申请更新锁：与任务登记共用 _TASK_GATE，保证“检查任务为空 + 占用锁”原子。"""
+    body = request.get_json(silent=True) or {}
+    owner = str(body.get("owner") or "unknown")[:64]
+    try:
+        pid = int(body.get("pid") or 0)
+    except (TypeError, ValueError):
+        pid = 0
+    with _TASK_GATE:
+        if _UPDATE_GATE.get("active"):
+            return jsonify(ok=False, error="更新已在进行中", owner=_UPDATE_GATE.get("owner") or "",
+                           since=_UPDATE_GATE.get("acquired_at") or 0), 409
+        n = _count_active_tasks_locked()
+        if n > 0:
+            return jsonify(ok=False, error="还有下载 / 转码任务在进行，等它完成后再更新", active=n), 409
+        token = uuid.uuid4().hex
+        _UPDATE_GATE.update({"active": True, "token": token, "owner": owner, "pid": pid, "acquired_at": time.time()})
+        return jsonify(ok=True, token=token, owner=owner, pid=pid)
+
+
+@app.post("/api/update/lock/release")
+def update_lock_release():
+    """释放更新锁：只有携带正确 token 的持有者能释放；服务重启后锁已不存在 → 返回 released=False（视为已释放）。"""
+    body = request.get_json(silent=True) or {}
+    token = str(body.get("token") or "")
+    if not token:
+        return jsonify(ok=False, error="缺少 token"), 400
+    with _TASK_GATE:
+        if not _UPDATE_GATE.get("active"):
+            return jsonify(ok=True, released=False, reason="not_locked")
+        if token != (_UPDATE_GATE.get("token") or ""):
+            return jsonify(ok=False, error="更新锁令牌不匹配"), 403
+        _UPDATE_GATE.update({"active": False, "token": "", "owner": "", "pid": 0, "acquired_at": 0.0})
+        return jsonify(ok=True, released=True)
+
+
+@app.get("/api/update/lock/status")
+def update_lock_status():
+    with _TASK_GATE:
+        return jsonify(ok=True, active=bool(_UPDATE_GATE.get("active")),
+                       owner=_UPDATE_GATE.get("owner") or "", pid=_UPDATE_GATE.get("pid") or 0,
+                       since=_UPDATE_GATE.get("acquired_at") or 0,
+                       active_tasks=_count_active_tasks_locked())
+
+
 @app.post("/api/update/patch/apply")
 def update_patch_apply():
     """请求应用已下载的补丁：托盘启动器在跑 → 发事件让它停服务、备份、覆盖、重启；否则写一个双击脚本兜底。"""
-    # v1.19：启动器 v1.7 原生更新 —— 只需要叫醒它，下载 / 校验 / 安装 / 重启都由它完成
-    if _is_packaged() and _launcher_caps().get("native_update") and _signal_launcher_update():
-        return jsonify(ok=True, native=True, restarting=True)
+    # v1.28 INT-02B-01/11-B：锁占用 + 活跃任务检查 + 通知启动器 在同一个 _TASK_GATE 内完成，避免检查后被插入任务
+    with _TASK_GATE:
+        if _UPDATE_GATE.get("active"):
+            return jsonify(ok=False, error="更新已在进行中"), 409
+        if _count_active_tasks_locked():
+            return jsonify(ok=False, error="还有下载 / 转码任务在进行，等它完成后再更新"), 409
+        # v1.19：启动器原生更新 —— 叫醒它；启动器会自己申请更新锁（若期间有任务启动，申请会被拒绝）
+        if _is_packaged() and _launcher_caps().get("native_update") and _signal_launcher_update():
+            return jsonify(ok=True, native=True, restarting=True)
     pending = _patch_state()
     if not pending:
         return jsonify(ok=False, error="还没有下载好的补丁，请先点「下载更新」"), 400
@@ -5210,10 +6939,6 @@ def update_patch_apply():
         os.remove(probe)
     except OSError as e:
         return jsonify(ok=False, error="安装目录不可写（%s）：把清影移到有写权限的目录，或下载完整包手动覆盖" % str(e)[:60]), 400
-    busy = [t for t in list(YT_TASKS.values())
-            if isinstance(t, dict) and t.get("status") in ("queued", "running")]
-    if busy:
-        return jsonify(ok=False, error="还有下载 / 转码任务在进行，等它完成后再更新"), 409
     if _signal_launcher_update():
         return jsonify(ok=True, restarting=True, version=pending.get("version"))
     cmd = os.path.join(UPDATE_DIR, "apply_update.cmd")
@@ -5321,7 +7046,17 @@ def media():
     name = request.args.get("name") or ""
     if not u.lower().startswith("http"):
         return jsonify(ok=False, error="bad url"), 400
+    sid = _begin_sync_task("media-stream")
+    if sid is None:
+        return _update_blocked_error()
+    try:
+        return _media_run(sid, inline, u, name)
+    except Exception:
+        _end_sync_task(sid)
+        raise
 
+
+def _media_run(sid, inline, u, name):
     headers = {"User-Agent": UA, "Referer": referer_for(u), "Accept": "*/*"}
     rng = request.headers.get("Range")
     if rng:
@@ -5332,11 +7067,14 @@ def media():
             request.method, u, headers=headers, stream=True, timeout=60, allow_redirects=True
         )
     except requests.RequestException as e:
+        _end_sync_task(sid)
         return jsonify(ok=False, error=f"拉取上游失败: {e}"), 502
 
     if up.status_code >= 400:
+        code = up.status_code
         up.close()
-        return jsonify(ok=False, error=f"上游返回 {up.status_code}"), 502
+        _end_sync_task(sid)
+        return jsonify(ok=False, error=f"上游返回 {code}"), 502
 
     ctype = up.headers.get("Content-Type", "application/octet-stream")
     if ctype.startswith("text/html"):
@@ -5361,6 +7099,15 @@ def media():
             f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{urllib.parse.quote(name)}'
         )
 
+    status = up.status_code
+    if request.method == "HEAD":
+        try:
+            up.close()
+        except Exception:
+            pass
+        _end_sync_task(sid)
+        return Response(b"", status=status, headers=out_headers, direct_passthrough=True)
+
     def gen():
         try:
             for chunk in up.iter_content(CHUNK):
@@ -5368,14 +7115,14 @@ def media():
                     yield chunk
         finally:
             up.close()
+            _end_sync_task(sid)
 
     return Response(
         stream_with_context(gen()),
-        status=up.status_code,
+        status=status,
         headers=out_headers,
         direct_passthrough=True,
     )
-
 
 _clean_yt_cache()
 

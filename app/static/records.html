@@ -191,11 +191,19 @@
   function fmtBytes(n){ n = +n || 0; if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB'; if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'; if (n >= 1024) return Math.round(n / 1024) + ' KB'; return n + ' B'; }
   function fmtWhen(ts){ var t = new Date((+ts || 0) * 1000); var p = function(x){ return String(x).padStart(2, '0'); }; return (t.getMonth() + 1) + '-' + p(t.getDate()) + ' ' + p(t.getHours()) + ':' + p(t.getMinutes()); }
   function kindOf(it){
-    var s = ((it.name || '') + ' ' + (it.file || '') + ' ' + (it.kind || '')).toLowerCase();
-    if (/\.(mp3|m4a|aac|wav|flac|ogg)$/.test(s) || /audio/.test(s)) return {k:'audio', label:'音频'};
-    if (/\.(zip)$/.test(s) || /zip|images|gallery|图集/.test(s)) return {k:'zip', label:'图集 ZIP'};
-    if (/\.(gif)$/.test(s)) return {k:'video', label:'GIF'};
-    if (/\.(jpe?g|png|webp|avif)$/.test(s) || /image/.test(s)) return {k:'zip', label:'图片'};
+    var k = (it.kind || '').toLowerCase();
+    if (it.is_dir || k === 'images') return {k:'zip', label: it.is_dir ? '图集' : '图片'};
+    if (k === 'zip') return {k:'zip', label:'ZIP'};
+    if (k === 'audio') return {k:'audio', label:'音频'};
+    if (k === 'video') {
+      var nm = ((it.name || '') + ' ' + (it.file || '')).toLowerCase();
+      if (/\.(gif)$/.test(nm)) return {k:'video', label:'GIF'};
+      return {k:'video', label:'视频'};
+    }
+    var s = ((it.name || '') + ' ' + (it.file || '')).toLowerCase();
+    if (/\.(mp3|m4a|aac|wav|flac|ogg)$/.test(s)) return {k:'audio', label:'音频'};
+    if (/\.(zip)$/.test(s)) return {k:'zip', label:'ZIP'};
+    if (/\.(jpe?g|png|webp|avif)$/.test(s)) return {k:'zip', label:'图片'};
     return {k:'video', label:'视频'};
   }
 
@@ -212,17 +220,27 @@
       if (!n){ box.innerHTML = '<div class="empty"><span class="eic">↓</span><b>还没有下载记录</b><span>在主页或批量页下载完成后，文件会出现在这里。</span></div>'; return; }
       box.innerHTML = ITEMS.map(function(it){
         var kd = kindOf(it), gone = !it.exists;
+        var metaSize = '';
+        if (!gone) {
+          metaSize = it.is_dir ? ('<span>' + (it.file_count || 0) + ' 个文件 · ' + fmtBytes(it.size) + '</span>') : ('<span>' + fmtBytes(it.size) + '</span>');
+        } else {
+          metaSize = '<span class="gone">' + esc(it.missing_reason || '文件已清理') + '</span>';
+        }
+        var acts = '';
+        if (!gone) {
+          acts += '<button class="btn mini" data-a="open" data-id="' + esc(it.id) + '" type="button">打开位置</button>';
+          if (!it.is_dir) acts += '<button class="btn mini" data-a="again" data-id="' + esc(it.id) + '" type="button">重新下载</button>';
+        } else if (it.source_url) {
+          acts += '<a class="btn mini" href="/?url=' + encodeURIComponent(it.source_url) + '">重新解析</a>';
+        }
+        acts += '<button class="btn mini danger" data-a="del" data-i="' + esc(it.id) + '" type="button">删除</button>';
         return '<div class="lrow ' + kd.k + (gone ? ' gone' : '') + '">'
           + '<div class="lic">' + esc(kd.label) + '</div>'
           + '<div class="lmain"><div class="lname" title="' + esc(it.name || it.file || '') + '">' + esc(it.name || it.file || '（未命名）') + '</div>'
           + '<div class="lmeta"><span>' + esc(it.platform || '本地下载') + '</span><span class="dot">·</span>'
-          + (gone ? '<span class="gone">文件已清理</span>' : '<span>' + fmtBytes(it.size) + '</span>')
+          + metaSize
           + '<span class="dot">·</span><span>' + fmtWhen(it.at) + '</span></div></div>'
-          + '<div class="lb">'
-          + (gone ? '' : '<button class="btn mini" data-a="open" data-f="' + esc(it.file) + '" type="button">打开位置</button>'
-                    + '<button class="btn mini" data-a="again" data-f="' + esc(it.file) + '" data-n="' + esc(it.name || '') + '" type="button">重新下载</button>')
-          + '<button class="btn mini danger" data-a="del" data-i="' + esc(it.id) + '" type="button">删除</button>'
-          + '</div></div>';
+          + '<div class="lb">' + acts + '</div></div>';
       }).join('');
     } catch (e) {
       box.innerHTML = '<div class="empty"><span class="eic">!</span><b>读取下载记录失败</b><span>本机服务没响应，稍后点右上角「刷新」。</span></div>';
@@ -234,12 +252,11 @@
     var b = e.target.closest('[data-a]'); if (!b) return;
     var a = b.dataset.a;
     if (a === 'again'){
-      var q = new URLSearchParams({f: b.dataset.f, name: b.dataset.n || b.dataset.f}).toString();
-      location.href = '/api/local?' + q; return;
+      location.href = '/api/history/download?id=' + encodeURIComponent(b.dataset.id || ''); return;
     }
     if (a === 'open'){
       try {
-        var r = await (await fetch('/api/reveal', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({f: b.dataset.f})})).json();
+        var r = await (await fetch('/api/history/open', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id: b.dataset.id || ''})})).json();
         if (!r.ok) toast(r.error || '打不开所在文件夹');
       } catch (err){ toast('连不上本机服务'); }
       return;
@@ -253,8 +270,9 @@
       }
       clearTimeout(delTimer); delArm = null; b.disabled = true;
       try {
-        await fetch('/api/history/delete', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id: b.dataset.i})});
-        toast('已删除记录与文件'); load();
+        var rd = await (await fetch('/api/history/delete', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id: b.dataset.i})})).json();
+        toast(rd && rd.ok ? ((rd.note) ? ('已删除记录；' + rd.note) : '已删除记录与文件') : ((rd && rd.error) || '删除失败'));
+        load();
       } catch (err){ b.disabled = false; toast('删除失败：连不上本机服务'); }
     }
   });

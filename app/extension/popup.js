@@ -14,6 +14,7 @@ const refreshBtn = $('#refresh'), refreshBtn2 = $('#refresh2');
 const curHost = $('#curHost'), curPlat = $('#curPlat'), parseCur = $('#parseCur');
 const ovSum = $('#ovSum'), clearBtn = $('#clearAll');
 const stLocal = $('#stLocal'), stSaved = $('#stSaved'), stTime = $('#stTime');
+const localChips = $('#localChips'), localFold = $('#localFold');
 
 let STATUS = null;         // /api/cookie/status
 let BROWSER = {};          // key -> 本浏览器探测到的 Cookie 项数
@@ -96,20 +97,37 @@ function renderSummary() {
   const ps = (STATUS && STATUS.platforms) || [];
   const on = ps.filter((p) => p.configured).length;
   ovSum.textContent = `已保存 ${on} / ${ps.length}`;
-  const savedTxt = ps.length ? `<b>${on}</b> / ${ps.length} 个平台已保存` : '—';
+  const savedTxt = ps.length ? `<b>${on}</b> / ${ps.length} 个平台` : '—';
   stSaved.innerHTML = savedTxt + (ps.length && !UP ? ' <span style="color:var(--red)">· 清影未启动</span>' : '');
 
   const hit = ps.filter((p) => (BROWSER[p.key] || 0) > 0);
-  if (!UP && !hit.length) {
-    stLocal.innerHTML = '<span class="sv dim">请先启动清影，再刷新状态</span>';
-  } else if (!hit.length) {
-    stLocal.innerHTML = '<div class="chips"><span class="chip none">未探测到已登录的受支持平台</span></div>';
-  } else {
-    stLocal.innerHTML = `<div>已登录 <b>${hit.length}</b> 个平台</div><div class="chips">`
-      + hit.map((p) => `<span class="chip">${esc(p.name)}</span>`).join('') + '</div>';
+  if (localChips) {
+    localChips.innerHTML = hit.length
+      ? hit.map((p) => `<span class="chip">${esc(p.name)}</span>`).join('')
+      : '<span class="chip none">未探测到已登录的受支持平台</span>';
   }
+  if (!UP && !hit.length) {
+    stLocal.innerHTML = '<span style="color:var(--muted)">请先启动清影，再点刷新</span>';
+  } else if (!hit.length) {
+    stLocal.innerHTML = '<span style="color:var(--muted)">未探测到已登录的受支持平台</span>';
+  } else {
+    stLocal.innerHTML = `<b>已登录 ${hit.length} 个平台</b>`;
+  }
+  if (localFold) localFold.hidden = !hit.length;
   const now = new Date();
   stTime.textContent = now.toLocaleTimeString('zh-CN', { hour12: false }) + ' · 只读探测，不发送 Cookie';
+}
+
+/* 平台状态（v1.30 INT-04-03 统一三态）：
+   - 已就绪：清影已保存该平台 Cookie（绿色点 + 绿色文字）
+   - 未配置：清影还没保存，但本浏览器已登录，可以直接「发送」（琥珀色）
+   - 未登录：两边都没有，给「去登录」引导（灰色）
+   只有本浏览器确实探测到 Cookie 时「发送」才可用；数量作为次要信息显示。 */
+function platformState(p) {
+  const b = BROWSER[p.key] || 0;
+  if (p.configured) return { cls: 'ready', label: '已就绪', sub: (p.count || 0) + ' 项', canSend: b > 0, hasBrowser: b > 0 };
+  if (b > 0) return { cls: 'unset', label: '未配置', sub: '', canSend: true, hasBrowser: true };
+  return { cls: 'nologin', label: '未登录', sub: '', canSend: false, hasBrowser: false };
 }
 
 function renderOverview() {
@@ -118,25 +136,48 @@ function renderOverview() {
   list.textContent = '';
   ps.slice().sort((a, b) => ((b.key === CUR.key) - (a.key === CUR.key)) || ((b.configured ? 1 : 0) - (a.configured ? 1 : 0)))
     .forEach((p) => {
+      const S = platformState(p);
       const el = document.createElement('div');
-      el.className = 'row' + (p.configured ? ' ok' : '') + (p.key === CUR.key ? ' cur' : '');
+      el.className = 'row' + (S.cls === 'ready' ? ' ok' : '') + (p.key === CUR.key ? ' cur' : '');
       const nm = document.createElement('span'); nm.className = 'name'; nm.textContent = p.name;
       const bd = document.createElement('span');
-      bd.className = 'bdot' + ((BROWSER[p.key] || 0) > 0 ? ' on' : '');
-      bd.title = (BROWSER[p.key] || 0) > 0
+      bd.className = 'bdot ' + S.cls;
+      bd.title = S.hasBrowser
         ? `本浏览器已登录（探测到 ${BROWSER[p.key]} 项 Cookie）` : '本浏览器未探测到登录 Cookie';
-      const st = document.createElement('span'); st.className = 'st';
-      st.textContent = p.configured ? ('已保存 · ' + p.count + ' 项') : '未配置';
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'send'; b.textContent = '发送';
-      b.title = '只读取并发送 ' + p.name + ' 的 Cookie';
-      b.addEventListener('click', async () => {
-        list.querySelectorAll('.send').forEach((x) => { x.disabled = true; });
-        try { await sendCookies([p], p.name); }
-        catch (e) { say('发送失败：' + String((e && e.message) || e), 'bad'); }
-        list.querySelectorAll('.send').forEach((x) => { x.disabled = false; });
-      });
-      el.appendChild(bd); el.appendChild(nm); el.appendChild(st); el.appendChild(b);
+      const st = document.createElement('span'); st.className = 'st ' + S.cls;
+      st.textContent = S.label;
+      if (S.sub) {
+        const em = document.createElement('em'); em.textContent = ' · ' + S.sub; st.appendChild(em);
+      }
+      el.appendChild(bd); el.appendChild(nm); el.appendChild(st);
+
+      if (S.canSend) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'send'; b.textContent = '发送';
+        b.title = '只读取并发送 ' + p.name + ' 的 Cookie';
+        b.addEventListener('click', async () => {
+          list.querySelectorAll('.send').forEach((x) => { x.disabled = true; });
+          try { await sendCookies([p], p.name); }
+          catch (e) { say('发送失败：' + String((e && e.message) || e), 'bad'); }
+          list.querySelectorAll('.send').forEach((x) => { x.disabled = false; });
+        });
+        el.appendChild(b);
+      } else if (S.cls === 'ready') {
+        const ns = document.createElement('span'); ns.className = 'nosend'; ns.textContent = '—';
+        ns.title = '本浏览器未登录该平台，登录后可重新发送';
+        el.appendChild(ns);
+      } else {
+        // 未登录：给「去登录」引导（打开该平台首个受支持域名）
+        const dom = ((p.domains || [])[0] || '').replace(/^[.]+/, '');
+        const go = document.createElement('button');
+        go.type = 'button'; go.className = 'gologin'; go.textContent = '去登录';
+        go.title = dom ? ('在新标签页打开 ' + dom + '，登录后再点刷新') : '请先在浏览器登录该平台';
+        go.addEventListener('click', () => {
+          if (!dom) { say('请先在浏览器登录 ' + p.name + '，再点刷新', 'warn'); return; }
+          try { chrome.tabs.create({ url: 'https://' + dom }); } catch (e) { window.open('https://' + dom); }
+        });
+        el.appendChild(go);
+      }
       list.appendChild(el);
     });
 }
