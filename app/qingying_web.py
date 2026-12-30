@@ -6,6 +6,7 @@
 3. 代理下载（补 Referer / UA，支持 Range，直接以附件流式落盘）
 """
 import atexit
+import errno
 import hashlib
 import json
 import os
@@ -1335,13 +1336,14 @@ def _yt_worker(tid):
             },
             elapsed=round(time.time() - t0, 1),
         )
-        try:
-            _hist_add({"id": tid, "file": fname, "name": task.get("out_name") or fname,
-                       "title": task.get("title") or task.get("out_name") or fname,
-                       "platform": task.get("platform") or "", "size": size,
-                       "at": int(time.time()), "kind": task.get("mode") or "video"})
-        except Exception:
-            pass
+        if not task.get("_no_hist"):
+            try:
+                _hist_add({"id": tid, "file": fname, "name": task.get("out_name") or fname,
+                           "title": task.get("title") or task.get("out_name") or fname,
+                           "platform": task.get("platform") or "", "size": size,
+                           "at": int(time.time()), "kind": task.get("mode") or "video"})
+            except Exception:
+                pass
     except Exception as e:
         msg = str(e) or ""
         low = msg.lower()
@@ -1427,6 +1429,7 @@ def yt_start():
         "label": f.get("label") or "", "height": f.get("height") or 0, "out_name": out_name,
         "title": call_title, "t0": time.time(), "error": "",
         "mode": "audio" if is_audio else ("gif" if gifq else "video"), "gif": gifq, "codec": acodec, "entry": entry,
+        "_no_hist": body.get("_no_history") is True,   # v1.28 F3-04：仅本次批量任务的子任务为 True
     }
     threading.Thread(target=_yt_worker, args=(tid,), daemon=True).start()
     return jsonify(ok=True, taskId=tid)
@@ -2084,6 +2087,71 @@ def _run_vendor_job(jid):
     url = _unwrap_url(j.get("url") or "")
     title = j.get("title") or "video"
     want_ext = os.path.splitext(j.get("filename") or "")[1]
+    out = None
+    out_id = None
+    out_fd = None
+    out_fd_handed = False     # v1.28 F3-05-R3：fd 是否已交给 os.fdopen（一旦交给它，失败后的归属就不再确定）
+    done_ok = False
+
+    def _close_out_fd():
+        # v1.28 F3-05-R3：返回 True=已确认本任务不再持有/无需再关 FD；False=无法安全确认，调用方不得删除文件。
+        # fd 先从状态里清零再处理 → 同一个编号最多操作一次。
+        nonlocal out_fd
+        fd, out_fd = out_fd, None
+        if fd is None:
+            return True
+        if not out_fd_handed:
+            # 创建阶段（尚未交给 fdopen）：fd 只可能在 fstat 失败后留给清理，删除/关闭权仍在本次调用
+            try:
+                os.close(fd)
+                return True
+            except OSError as ce:
+                return getattr(ce, "errno", None) == errno.EBADF
+        # fd 已交给 os.fdopen 且它抛了异常：可能已被它关闭，随后同编号被其它线程/资源复用。
+        # 因此不能仅凭编号 os.close —— 先用 fstat 核对这个编号是否仍指向本次创建的那个文件。
+        if out_id is None:
+            return False
+        try:
+            st = os.fstat(fd)
+        except OSError as fe:
+            if getattr(fe, "errno", None) == errno.EBADF:
+                return True              # fd 已关闭（无 fd 需要释放），也绝不再次按编号 close
+            return False
+        if (st.st_dev, st.st_ino) != out_id:
+            return False                 # 编号已被复用为其它资源：绝不关闭它
+        try:
+            os.close(fd)
+            return True
+        except OSError as ce:
+            return getattr(ce, "errno", None) == errno.EBADF   # EBADF=已关闭；其它错误=无法确认，交调用方按清理失败处理
+
+    def _drop_partial_out():
+        # v1.28 F3-05：只清理本次以 O_EXCL 独占创建、且身份仍属于本任务的文件；
+        # 写入全程使用最初创建的 fd（不再按路径重开），身份以创建时 fstat 的 (st_dev, st_ino) 为准；
+        # 路径不存在 → 视为已无残件；身份不符 / 未知 / FD 未确认关闭 → 不删，返回 False 让调用方记录残件诊断。
+        if not _close_out_fd():
+            return False
+        if not out:
+            return True
+        if out_id is None:
+            # v1.28 F3-05-R2：创建后 fstat 失败 → 无法证明清理时路径仍指向本任务的文件，绝不按路径删除。
+            return False
+        try:
+            st = os.lstat(out)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        if (st.st_dev, st.st_ino) != out_id:
+            return True
+        try:
+            os.unlink(out)
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+
     try:
         with requests.get(url, stream=True, timeout=30, headers={"User-Agent": UA, "Referer": referer_for(url)}) as r:
             if r.status_code != 200:
@@ -2091,27 +2159,50 @@ def _run_vendor_job(jid):
                 return
             ext = want_ext or _ext_from(url, r.headers.get("Content-Type"))
             name = safe_name(j.get("filename") or title) + ext
-            out = _unique_path(folder, name)
+            # v1.28 F3-05：原子独占创建（O_CREAT|O_EXCL）占位，证明输出文件归本任务所有；
+            # 命名序列与 _unique_path 完全一致（name、name (2)、…），不改全局 _unique_path。
+            vbase, vext = os.path.splitext(name)
+            vn = 1
+            while out is None:
+                cand = os.path.join(folder, name if vn == 1 else "%s (%d)%s" % (vbase, vn, vext))
+                try:
+                    fd = os.open(cand, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                except FileExistsError:
+                    vn += 1
+                    continue
+                out = cand          # 立即登记：后续 fstat / fdopen 异常也能关闭 fd 并安全清理占位文件
+                out_fd = fd
+                ost = os.fstat(fd)
+                out_id = (ost.st_dev, ost.st_ino)
+
             total = int(r.headers.get("Content-Length") or 0)
             got = 0
-            with open(out, "wb") as f:
+            out_fd_handed = True             # v1.28 F3-05-R3：交给 fdopen 后归属不再确定（失败时由 _close_out_fd 核对身份）
+            f = os.fdopen(out_fd, "wb")      # v1.28 F3-05-R1：保留最初 fd 直接写入，不再 open(out,"wb") 重开路径
+            out_fd = None                    # fd 所有权移交给 f
+            with f:
                 for chunk in r.iter_content(256 * 1024):
                     if not chunk:
                         continue
                     if _job_canceled(jid):
                         f.close()
-                        try:
-                            os.remove(out)
-                        except OSError:
-                            pass
-                        _job_update(jid, status="canceled", message="已取消", finishedAt=int(time.time()))
+                        cleaned = _drop_partial_out()
+                        _job_update(jid, status="canceled", message="已取消",
+                                    error="" if cleaned else "残件清理失败，下载目录可能残留：%s" % os.path.basename(out),
+                                    finishedAt=int(time.time()))
                         return
                     f.write(chunk)
                     got += len(chunk)
                     pct = (got * 100 // total) if total else 0
                     _job_update(jid, progress=pct, message=("正在下载 %d%%" % pct) if total else ("已下载 %.1f MB" % (got / 1048576)))
+        done_ok = True
         _finish_job_ok(jid, out, os.path.basename(out), j.get("platform"), title, "video", got)
     except Exception as e:
+        if out is not None and not done_ok and not _drop_partial_out():
+            # 清理失败：保留原始错误，同时留下可诊断信息（不伪装成清理成功）
+            _job_update(jid, status="error", error=(str(e)[:100] + "（残件未清理：%s）" % os.path.basename(out))[:200],
+                        message="下载失败", finishedAt=int(time.time()))
+            return
         _job_update(jid, status="error", error=str(e)[:120], message="下载失败", finishedAt=int(time.time()))
 
 
@@ -2201,7 +2292,10 @@ def _run_yt_job(jid):
     if not _ensure_dir(folder):
         _job_update(jid, status="error", error="下载目录不可写", message="下载目录不可写", finishedAt=int(time.time()))
         return
-    body = j.get("body") or {}
+    body = dict(j.get("body") or {})
+    # v1.28 F3-04：批量任务的最终历史由父任务（_finish_job_ok）统一写入；底层 yt 子任务不再单独写，
+    # 从源头避免同一次下载出现两条历史。标记随本次请求的 body 传入、只落在该子任务自己的 task 上（非全局开关）。
+    body["_no_history"] = True
     tid = uuid.uuid4().hex[:12]
     # 复用现有 yt 下载管线（/api/yt/start 的内部逻辑）：直接在本进程里用 test_client 调自己不行（线程），改成 requests 调本机
     try:
@@ -2388,6 +2482,18 @@ class _BiliItemError(RuntimeError):
         self.code = code
 
 
+class _BiliCancelled(RuntimeError):
+    """用户取消被下载循环直接观察到（必须穿透备用地址与宽泛 except，不能被当成普通下载错误）。"""
+
+
+# v1.28 F3-03：B 站任务层可接受的错误码白名单（只认已定义码；缺失/未知/非法一律兜底，
+# 不允许把解析层或外部的任意字符串直接写进任务状态）。
+BILI_TASK_ERR_CODES = frozenset({
+    "INVALID_CID", "STREAM_UNAVAILABLE", "QUALITY_MISMATCH", "CODEC_MISMATCH",
+    "AUDIO_UNAVAILABLE", "DOWNLOAD_FAILED", "MERGE_FAILED", "UNKNOWN",
+})
+
+
 def _bili_v_label(v):
     return BILI_QN_LABEL.get(v.get("qn")) or ("%dP" % v["height"] if v.get("height") else "原画")
 
@@ -2508,10 +2614,15 @@ def _bili_pick(streams, quality="auto", codec="any", strict=False):
             "degraded": bool(reasons), "degrade_reason": "；".join(reasons)}
 
 
-def _bili_dl_stream(urls, dest, on_progress=None, timeout=25):
-    """下载一个流（候选地址依次尝试）。on_progress(got, total)。返回字节数。"""
+def _bili_dl_stream(urls, dest, on_progress=None, timeout=25, should_stop=None):
+    """下载一个流（候选地址依次尝试）。on_progress(got, total)。返回字节数。
+    should_stop：可选回调，返回 True 表示所属任务已取消 —— 立即抛 _BiliCancelled，
+    不再继续读流、不再尝试后续备用地址；不传时行为与原实现完全一致。"""
     last = "下载失败"
+    sig_expired = None      # v1.28 F3-02：本次调用中真实出现过的 HTTP 403/410（不被后续地址的失败覆盖）
     for u in urls:
+        if should_stop and should_stop():
+            raise _BiliCancelled("cancelled")
         if not u:
             continue
         try:
@@ -2521,6 +2632,8 @@ def _bili_dl_stream(urls, dest, on_progress=None, timeout=25):
                     "Accept-Language": "zh-CN,zh;q=0.9", "Range": "bytes=0-"}) as r:
                 if r.status_code not in (200, 206):
                     last = "HTTP %s" % r.status_code
+                    if r.status_code in (403, 410) and sig_expired is None:
+                        sig_expired = last
                     continue
                 total = int(r.headers.get("Content-Length") or 0)
                 cr = str(r.headers.get("Content-Range") or "")
@@ -2534,8 +2647,8 @@ def _bili_dl_stream(urls, dest, on_progress=None, timeout=25):
                     for chunk in r.iter_content(chunk_size=256 * 1024):
                         if not chunk:
                             continue
-                        if _stop_dl[0]:
-                            raise RuntimeError("cancelled")
+                        if (should_stop and should_stop()) or _stop_dl[0]:
+                            raise _BiliCancelled("cancelled")
                         f.write(chunk)
                         got += len(chunk)
                         if on_progress:
@@ -2543,9 +2656,14 @@ def _bili_dl_stream(urls, dest, on_progress=None, timeout=25):
                 if got > 0:
                     return got
                 last = "空文件"
+        except _BiliCancelled:
+            raise
         except Exception as e:
             last = str(e)[:60]
             continue
+    if sig_expired:
+        # 既有刷新判定按 "HTTP 403|410" 识别；把真实出现过的 403/410 放在消息开头，末次错误保留在括号里便于诊断
+        raise RuntimeError(sig_expired if last == sig_expired else "%s（末次错误：%s）" % (sig_expired, last))
     raise RuntimeError(last)
 
 
@@ -2659,7 +2777,15 @@ def _run_bili_batch_job(jid):
         items = j.get("items") or []          # 同一个 list 对象，改元素即改 JOBS[jid]["items"]
     folder = _dl_dir()
     if not _ensure_dir(folder):
-        _job_update(jid, status="error", error="下载目录不可写", message="下载目录不可写", finishedAt=int(time.time()))
+        msg = "下载目录不可写（请检查目录权限或磁盘空间）"
+        with JOBS_LOCK:
+            for it in items:
+                it.update(state="failed", error=msg, error_code="UNKNOWN", speed=0)
+            jj = JOBS.get(jid)
+            if jj is not None:
+                jj.update(status="error", error="下载目录不可写", message="下载目录不可写",
+                          progress=100, done=0, failed=len(items), speed=0,
+                          finishedAt=int(time.time()))
         return
     bvid = j.get("bvid") or ""
     title = safe_name(j.get("title") or "B站视频")
@@ -2703,9 +2829,20 @@ def _run_bili_batch_job(jid):
                 return
             def resolve(fresh=False):
                 """取这一 P 的播放流并按全局配置严格选流（fresh=True 只用于签名失效后重新取一次）。"""
+                cid_ = it.get("cid") or 0
+                if not cid_ or cid_ <= 0:
+                    # v1.28 F3-03：无效 CID 在解析层就是 INVALID_CID，任务层保留原码与原文案
+                    raise _BiliItemError("INVALID_CID", "分 P 缺少有效 CID")
                 with sem_res:
-                    s = _bili_streams(bvid, it.get("cid") or 0, fresh=fresh)
+                    s = _bili_streams(bvid, cid_, fresh=fresh)
                 if not s.get("videos"):
+                    # v1.28 F3-03：解析层已给出的具体错误码（白名单内）原样传递，不与错误文本错配；
+                    # 缺失 / 未知 / 非法码 → 统一兜底 STREAM_UNAVAILABLE（不把外部字符串当内部错误码）
+                    code = s.get("error_code")
+                    code = code if isinstance(code, str) and code in BILI_TASK_ERR_CODES else ""
+                    if code:
+                        msg = str(s.get("error") or "").strip() or "拿不到这一 P 的播放流（可能受限 / 需要登录态）"
+                        raise _BiliItemError(code, msg)
                     raise _BiliItemError("STREAM_UNAVAILABLE", "拿不到这一 P 的播放流（可能受限 / 需要登录态）")
                 p = _bili_pick(s, quality, codec, strict=True)
                 if p.get("error_code"):
@@ -2739,18 +2876,18 @@ def _run_bili_batch_job(jid):
                 try:
                     with sem_dl:
                         if _job_canceled(jid):
-                            raise RuntimeError("cancelled")
+                            raise _BiliCancelled("cancelled")
                         if audio_only:
                             if a:
-                                _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 1, 94))
+                                _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 1, 94), should_stop=lambda: _job_canceled(jid))
                             else:
-                                _bili_dl_stream([v["url"]] + list(v.get("backups") or []), vsrc, prog(it, 1, 94))
+                                _bili_dl_stream([v["url"]] + list(v.get("backups") or []), vsrc, prog(it, 1, 94), should_stop=lambda: _job_canceled(jid))
                         else:
-                            _bili_dl_stream([v["url"]] + list(v.get("backups") or []), vsrc, prog(it, 1, 86))
+                            _bili_dl_stream([v["url"]] + list(v.get("backups") or []), vsrc, prog(it, 1, 86), should_stop=lambda: _job_canceled(jid))
                             if a:
-                                _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 86, 95))
+                                _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 86, 95), should_stop=lambda: _job_canceled(jid))
                 except Exception as de:
-                    if str(de) == "cancelled":
+                    if isinstance(de, _BiliCancelled) or str(de) == "cancelled":
                         raise
                     msg = str(de)[:140] or "下载中断"
                     if attempt == 0 and re.search(r"HTTP (403|410)\b", msg) and not _job_canceled(jid):
@@ -2767,32 +2904,71 @@ def _run_bili_batch_job(jid):
                     ext = ".mp3" if audio_fmt == "mp3" else ".m4a"
                 else:
                     ext = ".mp4"
-                out = _unique_path(folder, safe_name("%s P%d %s" % (title, idx, part)) + ext)
-                ff = _ffmpeg_bin()
-                if audio_only:
-                    src = asrc if os.path.exists(asrc) else vsrc
-                    if audio_fmt == "mp3":
-                        cmd = [ff, "-y", "-loglevel", "error", "-i", src, "-vn", "-c:a", "libmp3lame", "-b:a", "192k", out]
-                    else:
-                        cmd = [ff, "-y", "-loglevel", "error", "-i", src, "-vn", "-c:a", "copy", out]
-                else:
-                    cmd = [ff, "-y", "-loglevel", "error", "-i", vsrc]
-                    if os.path.exists(asrc):
+                # v1.28 F3-01-R1：原子占位（O_CREAT|O_EXCL）证明输出文件归属本任务 ——
+                # 命名序列与 _unique_path 完全一致（name、name (2)、…）；并发任务不会拿到同一个新名；
+                # 清理时再核对 (st_dev, st_ino) 仍是本次占位的那个文件，路径被替换则不删。
+                want = safe_name("%s P%d %s" % (title, idx, part)) + ext
+                wbase, wext = os.path.splitext(want)
+                out = None
+                n = 1
+                while out is None:
+                    cand = os.path.join(folder, want if n == 1 else "%s (%d)%s" % (wbase, n, wext))
+                    try:
+                        fd = os.open(cand, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                    except FileExistsError:
+                        n += 1
+                        continue
+                    try:
+                        ost = os.fstat(fd)
+                        out_id = (ost.st_dev, ost.st_ino)
+                    finally:
+                        os.close(fd)
+                    out = cand
+
+                def _drop_partial_out():
+                    # v1.28 F3-01：只清理本次合并以 O_EXCL 占位、且 inode 仍属于本任务的无效产物；
+                    # 无法确认归属时不删；清理失败不得覆盖原始错误。
+                    try:
+                        st = os.lstat(out)
+                    except OSError:
+                        return
+                    if (st.st_dev, st.st_ino) != out_id:
+                        return
+                    try:
+                        os.remove(out)
+                    except OSError:
+                        pass
+
+                try:
+                    ff = _ffmpeg_bin()
+                    if audio_only:
+                        src = asrc if os.path.exists(asrc) else vsrc
                         if audio_fmt == "mp3":
-                            cmd += ["-i", asrc, "-c:v", "copy", "-c:a", "libmp3lame", "-b:a", "192k"]
+                            cmd = [ff, "-y", "-loglevel", "error", "-i", src, "-vn", "-c:a", "libmp3lame", "-b:a", "192k", out]
                         else:
-                            cmd += ["-i", asrc, "-c:v", "copy", "-c:a", "copy"]
-                    elif audio_fmt == "mp3":
-                        # 单文件流（durl）没有独立音轨：音轨内嵌在 vsrc 里，也要真的转成 MP3 才算兑现配置
-                        cmd += ["-c:v", "copy", "-c:a", "libmp3lame", "-b:a", "192k"]
-                    cmd += ["-movflags", "+faststart", out]
-                rr = subprocess.run(cmd, capture_output=True, timeout=1800)
-                if rr.returncode != 0 or not os.path.exists(out):
-                    raise _BiliItemError("MERGE_FAILED", "合并失败：%s" % (
-                        (rr.stderr or b"")[:80].decode("utf-8", "replace") or "ffmpeg 出错"))
-            sz = os.path.getsize(out) if os.path.exists(out) else 0
-            if sz <= 0:
-                raise _BiliItemError("MERGE_FAILED", "合并完成但产物为空")
+                            cmd = [ff, "-y", "-loglevel", "error", "-i", src, "-vn", "-c:a", "copy", out]
+                    else:
+                        cmd = [ff, "-y", "-loglevel", "error", "-i", vsrc]
+                        if os.path.exists(asrc):
+                            if audio_fmt == "mp3":
+                                cmd += ["-i", asrc, "-c:v", "copy", "-c:a", "libmp3lame", "-b:a", "192k"]
+                            else:
+                                cmd += ["-i", asrc, "-c:v", "copy", "-c:a", "copy"]
+                        elif audio_fmt == "mp3":
+                            # 单文件流（durl）没有独立音轨：音轨内嵌在 vsrc 里，也要真的转成 MP3 才算兑现配置
+                            cmd += ["-c:v", "copy", "-c:a", "libmp3lame", "-b:a", "192k"]
+                        cmd += ["-movflags", "+faststart", out]
+                    rr = subprocess.run(cmd, capture_output=True, timeout=1800)
+                    if rr.returncode != 0 or not os.path.exists(out):
+                        err = "合并失败：%s" % ((rr.stderr or b"")[:80].decode("utf-8", "replace") or "ffmpeg 出错")
+                        raise _BiliItemError("MERGE_FAILED", err)
+                    # v1.28 F3-01-R2：输出存在性/大小校验也在清理保护内（getsize 等 OSError 同样清理本任务产物，原异常照常上抛）
+                    sz = os.path.getsize(out) if os.path.exists(out) else 0
+                    if sz <= 0:
+                        raise _BiliItemError("MERGE_FAILED", "合并完成但产物为空")
+                except BaseException:
+                    _drop_partial_out()
+                    raise
             upd(it, state="done", percent=100, speed=0, file=out, size=sz)
             try:
                 _hist_add({"id": jid, "file": "", "path": out, "name": os.path.basename(out),
@@ -2801,10 +2977,19 @@ def _run_bili_batch_job(jid):
             except Exception:
                 pass
         except Exception as e:
-            if isinstance(e, _BiliItemError):
-                upd(it, state="failed", error=str(e)[:140], speed=0, error_code=e.code)
-            elif str(e) == "cancelled" or _job_canceled(jid):
+            # 归类口径（非时间排序）：不看错误实际发生的时间，只看进入本分支时的取消标志。
+            # 因此：取消请求可能让「错误已发生、但尚未完成状态归类的运行期错误」最终记为 cancelled。
+            # 已写入终态（done/failed）的子项不会再进入本分支，保持原状。
+            if isinstance(e, _BiliCancelled):
                 upd(it, state="cancelled", speed=0)
+            elif isinstance(e, _BiliItemError) and e.code in (
+                    "QUALITY_MISMATCH", "CODEC_MISMATCH", "AUDIO_UNAVAILABLE"):
+                upd(it, state="failed", error=str(e)[:140], speed=0, error_code=e.code)
+            elif _job_canceled(jid):
+                upd(it, state="cancelled", speed=0, error=str(e)[:140],
+                    error_code=getattr(e, "code", "") or "")
+            elif isinstance(e, _BiliItemError):
+                upd(it, state="failed", error=str(e)[:140], speed=0, error_code=e.code)
             else:
                 upd(it, state="failed", error=str(e)[:140], speed=0, error_code="UNKNOWN")
 
