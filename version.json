@@ -1,52 +1,17 @@
 {
-  "version": "1.27",
-  "date": "2026-12-30",
-  "notes": "批量下载改版（逐条卡片：清晰度 / 类型 / 直接下载 + 批量设置 + 全部下载 + 新下载队列）；关于面板新增 Q&A、登录态页减负、浏览器扩展独立成页与真实界面指引；下载记录独立成页；三页头部/宽度/弹窗统一；macOS 启动器 v1.8.4",
+  "version": "1.30",
+  "date": "2026-12-31",
+  "notes": "v1.30：统一内容模型（INT-03）、B站多P/图集/预览/实况支持、更新窗口（UI-01..04）、启动器握手与回滚修复（F5/F6）、更新锁与并发闸门、Gitee 镜像回退保留；Windows 免安装包支持 1.27 增量补丁。",
   "url": "https://github.com/RintoTan/QYing-Local/releases/latest",
   "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases",
   "mirror": "https://gitee.com/rinto-tan/qying-local/raw/main/version.json",
   "patches": [
     {
-      "from": "1.21",
-      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.21-patch.zip",
-      "size": 2670503,
-      "sha256": "fb0af03ea60289d2096f1f6b4ef3cf6fad2e589073986d7d35fdf96fa899da18",
-      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.21-patch.zip"
-    },
-    {
-      "from": "1.22",
-      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.22-patch.zip",
-      "size": 2670503,
-      "sha256": "668d0e0bd81922ca44423af466824f0212e87810c17708c10e4132af68f04b21",
-      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.22-patch.zip"
-    },
-    {
-      "from": "1.23",
-      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.23-patch.zip",
-      "size": 2670503,
-      "sha256": "2e7e7cbcfda45a4a271ce7bc6b794be42c070e5578c5acd8c2292488e10c7d9f",
-      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.23-patch.zip"
-    },
-    {
-      "from": "1.24",
-      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.24-patch.zip",
-      "size": 2670503,
-      "sha256": "aec93143f6925a584ca4eaf6e2b645d6a88f8eac9b69bb79b1eb9168accb1bb8",
-      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.24-patch.zip"
-    },
-    {
-      "from": "1.25",
-      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.25-patch.zip",
-      "size": 2670503,
-      "sha256": "ee609fe54968e348fda5dded2ab414b6c2dfb75023657b9106f64e38cec94748",
-      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.25-patch.zip"
-    },
-    {
-      "from": "1.26",
-      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip",
-      "size": 2670503,
-      "sha256": "103bb46887b1002b8628c8d10eb11e6c1f299e4a448170348c180703fc021538",
-      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-from-1.26-patch.zip"
+      "from": "1.27",
+      "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.30/QYing-Local-v1.30-from-1.27-patch.zip",
+      "size": 316397,
+      "sha256": "4744630f7652448f6e5555efc944116dca160c7c01c6aea4295600baead1f0df",
+      "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.30/QYing-Local-v1.30-from-1.27-patch.zip"
     }
   ],
   "require_full": false,
@@ -54,9 +19,15 @@
   "runtime": "rt-b0c42796a19f",
   "proto": 2,
   "zip": {
-    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip",
-    "size": 77932404,
-    "sha256": "19f33d50f12723968a0d3c04328c2d914e95665a73b9e256ddffd694dd609cd0",
-    "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.27/QYing-Local-v1.27-windows-portable.zip"
+    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.30/QYing-Local-v1.30-windows-portable.zip",
+    "size": 78029851,
+    "sha256": "810b715fdc31efcc53ad96e2eb8a46c82d018f09a41dc1243d5721f4a3c7f2bc",
+    "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.30/QYing-Local-v1.30-windows-portable.zip"
+  },
+  "macos": {
+    "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.30/QYing-Local-v1.30-macos-source.zip",
+    "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.30/QYing-Local-v1.30-macos-source.zip",
+    "size": 3402345,
+    "sha256": "b09ede19e9fa07cc378b08506f7bc8d203bab4761669d720a1008bfb5b1d1022"
   }
 }

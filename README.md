@@ -6,7 +6,7 @@
 
 抖音 / 小红书 / 快手 / B 站 / 视频号 / 微博 / 知乎 等 50+ 平台，以及 YouTube / X（Twitter）/ TikTok —— 无水印视频、图集、实况、封面、音频一次拿全。
 
-![version](https://img.shields.io/badge/version-v1.27-FF6A2B?style=flat-square)
+![version](https://img.shields.io/badge/version-v1.30-FF6A2B?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![license](https://img.shields.io/badge/license-MIT-2EA043?style=flat-square)
@@ -209,3 +209,15 @@ LICENSE                      MIT
 - **生命周期绑定（macOS launcher v1.8 / qingying_run.py）**：启动器以 `qingying_run.py --parent-pid <launcher pid>` 启动服务，`qingying_run.py` 每 0.6 秒检查父进程（`getppid` 变成 1 或 pid 不存在）→ 立即停掉解析/页面两个子服务并退出；反过来启动器监听服务进程退出（非自身主动停止时）→ 启动器也退出。实测：`kill -9` 启动器 4 秒内 8070/8051 释放、无残留进程；`pkill qingying_run.py` 后启动器自动退出。
 
 - **服务恢复后的刷新策略（v1.8.3）**：网页点「重新启动清影」→ 启动器只拉起服务、**不再新开标签页**；页面自己 ping 到恢复后：若页面空闲（`#result` 无内容、输入框空、无弹层 / 批量页无解析行 / 无下载队列）则 `location.reload()` 原地刷新；若已有结果或任务在跑，则只隐藏横幅并刷新登录态/历史/队列数据，不打断当前页。
+
+## 历史版本升级到 v1.30
+
+| 当前版本 | 升级方式 |
+|---|---|
+| v1.20–v1.25 | 这批版本的原装启动器只支持增量补丁、没有「无补丁自动回退完整包」的能力，**请直接下载 v1.30 全量包（QYing-Local-v1.30-windows-portable.zip）覆盖安装**；覆盖不会清理 endor-media-parser/data、cookies.txt、.env、下载记录与缓存。 |
+| v1.26 | 原装启动器支持自动全量回退，可在「检查更新」里直接升级到 v1.30（以代码路径确认为准，未对该版本做单独实机升级测试）。 |
+| v1.27 | 原装启动器支持自动更新，命中 v1.27→v1.30 增量补丁。 |
+| v1.27 + f.5–f.8 启动器 | 已通过真实 E2E 验证（握手、健康失败回滚、解压中断恢复、SHA 校验失败回退全量）。 |
+| macOS 旧版本 | 原 macOS 包没有自动更新启动器，请手动下载 QYing-Local-v1.30-macos-source.zip 解压替换 pp/（保留 endor-media-parser/data、.env、cookies.txt）。 |
+
+> 提示：v1.30 已包含「更新窗口可拖动（UI-04）」「关闭后更新继续（UI-01）」「qying:// 离线重启协议（UI-02）」等改进；更新前建议先关闭正在进行的下载任务。
