@@ -6,6 +6,7 @@
 3. 代理下载（补 Referer / UA，支持 Range，直接以附件流式落盘）
 """
 import atexit
+import hashlib
 import json
 import os
 import re
@@ -2296,10 +2297,44 @@ def _bili_api_get(path, params, timeout=10):
     return r.json() or {}
 
 
-def _bili_streams(bvid, cid):
-    """按 CID 取这一 P 的播放流（DASH：video 列表 + audio 列表，含直链）。失败返回 {}。"""
+# v1.28 / Sprint1B-1：playurl 结果短期缓存（/api/bili/options、下载任务、查看实际画质共用，避免重复请求）
+BILI_STREAM_TTL = 240
+_BILI_STREAMS = {}          # (bvid, cid, 登录态指纹) -> (时间戳, streams)
+_BILI_STREAMS_LOCK = threading.Lock()
+
+
+def _bili_cookie_fp() -> str:
+    """缓存键的一部分：登录态不同，同一 P 能拿到的档位/编码也可能不同，不能共用缓存。"""
+    try:
+        ck = _bili_cookie() or ""
+    except Exception:
+        ck = ""
+    if not ck:
+        return "-"
+    try:
+        return hashlib.md5(ck.encode("utf-8")).hexdigest()[:10]
+    except Exception:
+        return "ck"
+
+
+def _bili_streams(bvid, cid, fresh: bool = False):
+    """按 CID 取这一 P 的播放流（DASH：video 列表 + audio 列表，含直链）。失败返回 {}。
+    v1.28 / Sprint1B-1：成功结果按 TTL 做进程内缓存；失败**不**缓存，且绝不返回伪造数据。"""
     if not bvid or not cid:
         return {}
+    try:
+        cid = int(cid)
+    except (TypeError, ValueError):
+        return {}
+    key = (str(bvid), cid, _bili_cookie_fp())
+    now = time.time()
+    if not fresh:
+        with _BILI_STREAMS_LOCK:
+            hit = _BILI_STREAMS.get(key)
+            if hit and now - hit[0] < BILI_STREAM_TTL:
+                return hit[1]
+            if hit:
+                _BILI_STREAMS.pop(key, None)
     try:
         d = _bili_api_get("/x/player/playurl",
                           {"bvid": bvid, "cid": cid, "qn": 127, "fnval": 4048, "fnver": 0, "fourk": 1}, timeout=12)
@@ -2321,6 +2356,7 @@ def _bili_streams(bvid, cid):
         for a in dash.get("audio") or []:
             auds.append({"id": int(a.get("id") or 0), "bandwidth": int(a.get("bandwidth") or 0),
                          "codecs": str(a.get("codecs") or ""),
+                         "mime": str(a.get("mimeType") or a.get("mime_type") or ""),
                          "url": a.get("baseUrl") or a.get("base_url") or "",
                          "backups": a.get("backupUrl") or a.get("backup_url") or []})
         if not vids:
@@ -2333,46 +2369,143 @@ def _bili_streams(bvid, cid):
                     break
         if not vids:
             return {}
-        return {"videos": vids, "audios": auds, "durl": not dash}
+        res = {"videos": vids, "audios": auds, "durl": not dash}
+        with _BILI_STREAMS_LOCK:
+            _BILI_STREAMS[key] = (time.time(), res)
+            if len(_BILI_STREAMS) > 400:
+                for k in [k for k, v in _BILI_STREAMS.items() if time.time() - v[0] > BILI_STREAM_TTL]:
+                    _BILI_STREAMS.pop(k, None)
+        return res
     except Exception:
         return {}
 
 
-def _bili_pick(streams, quality="auto", codec="any"):
-    """按全局配置挑一条视频流 + 一条音频流：优先所选编码/画质，不支持就自动降级（取最接近的较低档）。"""
+class _BiliItemError(RuntimeError):
+    """B 站子任务的可识别失败（带 error_code，供任务面板区分原因，而不是一律「下载失败」）。"""
+
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
+
+
+def _bili_v_label(v):
+    return BILI_QN_LABEL.get(v.get("qn")) or ("%dP" % v["height"] if v.get("height") else "原画")
+
+
+def _bili_aac(a):
+    """DASH 音轨是否 AAC（mp4a.*）：只有 AAC 才能 -c:a copy 无损封装成 .m4a / .mp4。"""
+    return str((a or {}).get("codecs") or "").lower().startswith("mp4a")
+
+
+def _bili_avail_labels(vids):
+    out = []
+    for v in sorted(vids, key=lambda x: -int(x.get("qn") or 0)):
+        lb = _bili_v_label(v)
+        if lb not in out:
+            out.append(lb)
+    return out
+
+
+def _bili_avail_codecs(vids):
+    out = []
+    for v in vids:
+        lb = BILI_CODEC_LABEL.get(v.get("codecid")) or str(v.get("codecs") or v.get("codecid") or "")
+        if lb and lb not in out:
+            out.append(lb)
+    return out
+
+
+def _bili_pick(streams, quality="auto", codec="any", strict=False):
+    """按全局配置挑一条视频流 + 一条音频流。
+
+    v1.28 / Sprint1B-1：
+    - strict=True（下载任务用）：用户明确指定的画质 / 编码必须**精确命中**，否则返回
+      {"error_code": "QUALITY_MISMATCH" | "CODEC_MISMATCH", "error": ..., "available": [...]}，
+      **不再静默降级**。
+    - strict=False（/api/bili/stream 的「查看实际画质 / 单独播放」诊断用）：保持原「最近档位」策略
+      （精确 → 最高的较低档 → 最近的较高档 → 最高），并在返回值里标注 degraded / degrade_reason，
+      绝不假装命中所选配置。
+    quality="auto" = 自动最高（按这一 P 真实可用资源取最高档）；codec="any" = 不限制编码。
+    """
     vids = streams.get("videos") or []
     if not vids:
-        return None
-    cand = vids
-    if codec in BILI_CODEC:
-        cand = [v for v in vids if v["codecid"] == BILI_CODEC[codec]]
-        if not cand:
-            cand = vids
-    qn = BILI_QN.get(str(quality or "auto").lower())
+        return {"error_code": "STREAM_UNAVAILABLE", "error": "没有拿到这一 P 的播放流（可能受限 / 需要登录态）"}
+
+    want_q = str(quality or "auto").lower()
+    qn = BILI_QN.get(want_q) or 0
+    want_codec = str(codec or "any").lower()
+    want_cc = BILI_CODEC.get(want_codec) or 0
 
     def best(xs):
         return max(xs, key=lambda v: (v["qn"], v["bandwidth"]))
 
-    if not qn:
-        chosen = best(cand)
-    else:
-        exact = [v for v in cand if v["qn"] == qn]
-        lower = [v for v in cand if v["qn"] < qn]
-        higher = [v for v in cand if v["qn"] > qn]
-        if exact:
-            chosen = best(exact)
-        elif lower:
-            chosen = best(lower)
-        elif higher:
-            chosen = min(higher, key=lambda v: v["qn"])
-        else:
+    # Sprint1B-1-R：strict=False 恢复 v1.28 之前的「最近档位」诊断策略（先编码偏好，再画质：
+    # 精确 → 最高的较低档 → 最近的较高档 → 最高）；strict=True 仍是精确命中，不命中报错。
+    if not strict:
+        cand = vids
+        if want_cc:
+            cand = [v for v in vids if v["codecid"] == want_cc] or vids
+        if not qn:
             chosen = best(cand)
+        else:
+            exact = [v for v in cand if v["qn"] == qn]
+            lower = [v for v in cand if v["qn"] < qn]
+            higher = [v for v in cand if v["qn"] > qn]
+            if exact:
+                chosen = best(exact)
+            elif lower:
+                chosen = best(lower)
+            elif higher:
+                chosen = min(higher, key=lambda v: v["qn"])
+            else:
+                chosen = best(cand)
+    else:
+        # 1) 画质（严格）
+        if not qn:
+            qpool = vids
+        else:
+            exact = [v for v in vids if v["qn"] == qn]
+            if exact:
+                qpool = exact
+            else:
+                avail = _bili_avail_labels(vids)
+                return {"error_code": "QUALITY_MISMATCH",
+                        "error": "这一 P 没有 %s（实际可用：%s）" % (
+                            BILI_QN_LABEL.get(qn, str(qn)), " / ".join(avail) or "无"),
+                        "available": avail}
+        # 2) 编码（只在已确定画质的候选里挑）
+        if not want_cc:
+            chosen = best(qpool)
+        else:
+            cc = [v for v in qpool if v["codecid"] == want_cc]
+            if cc:
+                chosen = best(cc)
+            else:
+                avail_c = _bili_avail_codecs(qpool)
+                return {"error_code": "CODEC_MISMATCH",
+                        "error": "这一 P 所选画质没有 %s 编码（可用：%s）" % (
+                            BILI_CODEC_LABEL.get(want_cc, str(want_cc)), " / ".join(avail_c) or "无"),
+                        "available_codecs": avail_c}
+
     auds = streams.get("audios") or []
-    aud = max(auds, key=lambda a: a["bandwidth"]) if auds else None
-    label = BILI_QN_LABEL.get(chosen["qn"]) or ("%dP" % chosen["height"] if chosen["height"] else "原画")
+    # M4A 原声 = AAC 无损封装：优先挑 AAC 音轨（若有），并在结果里标出 audio_aac 供严格校验
+    aacs = [x for x in auds if _bili_aac(x)]
+    apool = aacs or auds
+    aud = max(apool, key=lambda a: a["bandwidth"]) if apool else None
+    label = _bili_v_label(chosen)
+    reasons = []
+    if qn and chosen["qn"] != qn:
+        reasons.append("画质 %s → %s" % (BILI_QN_LABEL.get(qn, str(qn)), label))
+    if want_cc and chosen["codecid"] != want_cc:
+        reasons.append("编码 %s → %s" % (
+            BILI_CODEC_LABEL.get(want_cc, str(want_cc)),
+            BILI_CODEC_LABEL.get(chosen["codecid"], str(chosen.get("codecid")))))
     return {"video": chosen, "audio": aud, "qn": chosen["qn"], "label": label,
             "codec": BILI_CODEC_LABEL.get(chosen["codecid"], chosen.get("codecs") or ""),
-            "audio_kbps": int(round((aud or {}).get("bandwidth", 0) / 1000.0)) if aud else 0}
+            "codec_id": chosen["codecid"], "durl": bool(streams.get("durl")),
+            "has_dash_audio": bool(auds), "audio_aac": bool(aud and _bili_aac(aud)),
+            "audio_kbps": int(round((aud or {}).get("bandwidth", 0) / 1000.0)) if aud else 0,
+            "degraded": bool(reasons), "degrade_reason": "；".join(reasons)}
 
 
 def _bili_dl_stream(urls, dest, on_progress=None, timeout=25):
@@ -2419,9 +2552,87 @@ def _bili_dl_stream(urls, dest, on_progress=None, timeout=25):
 _stop_dl = [False]
 
 
+# v1.28 / Sprint1B-1：把一页的 playurl 结果整理成「真实可用资源」（供前端生成全局配置选项）
+def _bili_page_options(pg, st):
+    vids = st.get("videos") or []
+    qmap = {}
+    for v in vids:
+        qn = int(v.get("qn") or 0)
+        lb = _bili_v_label(v)
+        item = qmap.setdefault(qn, {"qn": qn, "label": lb, "codecs": []})
+        cc = int(v.get("codecid") or 0)
+        if cc not in item["codecs"]:
+            item["codecs"].append(cc)
+    qualities = sorted(qmap.values(), key=lambda x: -x["qn"])
+    for q in qualities:
+        q["codecs"].sort()
+        q["codec_labels"] = [BILI_CODEC_LABEL.get(c) or ("#%d" % c) for c in q["codecs"]]
+    auds = st.get("audios") or []
+    aacs = [a for a in auds if _bili_aac(a)]
+    durl = bool(st.get("durl"))
+    modes = []
+    if aacs:
+        modes.append("m4a")           # 只有真实 AAC 音轨才声明 M4A 原声（-c:a copy 无损封装）
+    if auds or durl:
+        modes.append("mp3")           # 有任何独立音轨、或单文件流内嵌音轨，都能转码 MP3
+    best = max([int(a.get("bandwidth") or 0) for a in auds] or [0])
+    return {"i": pg["i"], "cid": pg["cid"], "ok": True,
+            "qualities": qualities, "max_qn": qualities[0]["qn"] if qualities else 0,
+            "audio": {"ok": bool(modes), "modes": modes, "streams": len(auds), "aac_streams": len(aacs),
+                      "best_kbps": int(round(best / 1000.0)) if best else 0, "durl": durl}}
+
+
+@app.post("/api/bili/options")
+def bili_options():
+    """v1.28 / Sprint1B-1：查询这些 P 各自**真实**可用的清晰度 / 编码 / 音频（playurl，带 240s 缓存）。
+    入参 {bvid, pages:[{i, cid}]}；每页返回 ok / error_code，绝不用默认值填充失败页。"""
+    body = request.get_json(silent=True) or {}
+    bvid = _bili_bvid(str(body.get("bvid") or body.get("url") or ""))
+    if not bvid:
+        return jsonify(ok=False, error="缺少 bvid"), 400
+    pages = body.get("pages")
+    if not isinstance(pages, list) or not pages:
+        return jsonify(ok=False, error="缺少 pages"), 400
+    # Sprint1B-1-R：输入的每一页都必须有结果 —— 无效 CID 不再跳过，而是返回 INVALID_CID；
+    # 否则前端按原始 parts 索引等待，会把这一页永远当成「还在读取」，下载按钮一直不可用。
+    reqs = []
+    for k, pg in enumerate(pages[:200]):
+        raw_i = pg.get("i") if isinstance(pg, dict) else None
+        try:
+            idx = int(raw_i) if raw_i is not None else (k + 1)
+        except (TypeError, ValueError):
+            idx = k + 1
+        cid = 0
+        if isinstance(pg, dict):
+            try:
+                cid = int(pg.get("cid") or 0)
+            except (TypeError, ValueError):
+                cid = 0
+        reqs.append({"i": idx, "cid": cid})
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(pg):
+        if pg["cid"] <= 0:
+            return {"i": pg["i"], "cid": 0, "ok": False, "error_code": "INVALID_CID", "error": "分 P 缺少有效 CID"}
+        st = _bili_streams(bvid, pg["cid"])
+        if not st.get("videos"):
+            return {"i": pg["i"], "cid": pg["cid"], "ok": False, "error_code": "STREAM_UNAVAILABLE",
+                    "error": "没拿到播放流（可能受限 / 需要登录态）"}
+        return _bili_page_options(pg, st)
+
+    workers = max(1, int(BILI_BATCH_CONC.get("resolve") or 4))
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        out = list(ex.map(one, reqs))
+    okn = sum(1 for x in out if x.get("ok"))
+    return jsonify(ok=True, bvid=bvid, count=len(out), ok_count=okn,
+                   partial=(okn != len(out)), pages=out)
+
+
 @app.post("/api/bili/stream")
 def bili_stream_info():
-    """给「查看实际画质」「单独播放」用：按全局配置解析这一 P 的真实播放流（不下载）。"""
+    """给「查看实际画质」「单独播放」用：按全局配置解析这一 P 的真实播放流（不下载）。
+    诊断用途：按最接近档位取值，并在 degraded / degrade_reason 里说明是否偏离了所选配置。"""
     body = request.get_json(silent=True) or {}
     bvid = _bili_bvid(str(body.get("bvid") or body.get("url") or ""))
     cid = int(body.get("cid") or 0)
@@ -2431,13 +2642,12 @@ def bili_stream_info():
     if not st.get("videos"):
         return jsonify(ok=False, error="没拿到播放流（可能需要登录态，或这一 P 受限）"), 502
     pk = _bili_pick(st, body.get("quality") or "auto", body.get("codec") or "any")
-    avail = []
-    for v in sorted(st["videos"], key=lambda x: -x["qn"]):
-        lb = BILI_QN_LABEL.get(v["qn"]) or ("%dP" % v["height"] if v["height"] else str(v["qn"]))
-        if lb not in avail:
-            avail.append(lb)
+    if pk.get("error_code"):
+        return jsonify(ok=False, error=pk.get("error") or "没拿到播放流"), 502
     return jsonify(ok=True, actual=pk["label"], qn=pk["qn"], codec=pk["codec"],
-                   available=avail, audio_kbps=pk["audio_kbps"],
+                   available=_bili_avail_labels(st["videos"]),
+                   available_codecs=_bili_avail_codecs(st["videos"]), audio_kbps=pk["audio_kbps"],
+                   degraded=bool(pk.get("degraded")), degrade_reason=pk.get("degrade_reason") or "",
                    preview=proxied(pk["video"]["url"], inline=True) if pk["video"].get("url") else "",
                    width=pk["video"].get("width") or 0, height=pk["video"].get("height") or 0)
 
@@ -2491,30 +2701,63 @@ def _run_bili_batch_job(jid):
             if _job_canceled(jid):
                 upd(it, state="cancelled")
                 return
-            upd(it, state="resolving", percent=0, speed=0)
-            with sem_res:
-                st = _bili_streams(bvid, it.get("cid") or 0)
-            if _job_canceled(jid):
-                upd(it, state="cancelled")
-                return
-            if not st.get("videos"):
-                raise RuntimeError("拿不到这一 P 的播放流（可能受限 / 需要登录态）")
-            pk = _bili_pick(st, quality, codec)
-            v = pk["video"]
-            a = pk["audio"]
-            upd(it, actual=pk["label"], codec_label=pk["codec"])
-            vsrc = os.path.join(work_dir, "%s.v.m4s" % idx)
-            asrc = os.path.join(work_dir, "%s.a.m4s" % idx)
-            upd(it, state="downloading", percent=1)
-            with sem_dl:
+            def resolve(fresh=False):
+                """取这一 P 的播放流并按全局配置严格选流（fresh=True 只用于签名失效后重新取一次）。"""
+                with sem_res:
+                    s = _bili_streams(bvid, it.get("cid") or 0, fresh=fresh)
+                if not s.get("videos"):
+                    raise _BiliItemError("STREAM_UNAVAILABLE", "拿不到这一 P 的播放流（可能受限 / 需要登录态）")
+                p = _bili_pick(s, quality, codec, strict=True)
+                if p.get("error_code"):
+                    raise _BiliItemError(p["error_code"], p.get("error") or "所选配置这一 P 不可用")
+                return p
+
+            # Sprint1B-1-R：直链 403/410（可能只是 240s 缓存里的签名过期）时，最多强制刷新一次 playurl 再试；
+            # 刷新后仍走同一套严格匹配（不改用户配置），仍失败就明确报错，不做无限重试。
+            for attempt in (0, 1):
+                upd(it, state="resolving", percent=0, speed=0)
+                pk = resolve(fresh=(attempt == 1))
                 if _job_canceled(jid):
-                    raise RuntimeError("cancelled")
-                if audio_only and a:
-                    _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 1, 94))
-                else:
-                    _bili_dl_stream([v["url"]] + list(v.get("backups") or []), vsrc, prog(it, 1, 86))
-                    if a:
-                        _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 86, 95))
+                    upd(it, state="cancelled")
+                    return
+                v = pk["video"]
+                a = pk["audio"]
+                durl = bool(pk.get("durl"))
+                if not a and not durl:
+                    raise _BiliItemError("AUDIO_UNAVAILABLE", "这一 P 没有可用音轨")
+                if audio_only and audio_fmt == "m4a" and not a:
+                    raise _BiliItemError("AUDIO_UNAVAILABLE", "这一 P 只有单文件流，导不出 M4A 原声（可改用 MP3）")
+                if audio_fmt == "m4a" and a and not pk.get("audio_aac"):
+                    raise _BiliItemError("AUDIO_UNAVAILABLE", "这一 P 的音轨不是 AAC，无法无损封装为 M4A 原声（请改用 MP3）")
+                audio_mode = ("仅音频 " if audio_only else "") + ("MP3 192k" if audio_fmt == "mp3" else "M4A 原声")
+                upd(it, actual=("" if audio_only else pk["label"]), codec_label=("" if audio_only else pk["codec"]),
+                    actual_qn=(0 if audio_only else pk["qn"]), actual_codec_id=(0 if audio_only else pk["codec_id"]),
+                    audio_mode=audio_mode, error_code="", error="")
+                vsrc = os.path.join(work_dir, "%s.v.m4s" % idx)
+                asrc = os.path.join(work_dir, "%s.a.m4s" % idx)
+                upd(it, state="downloading", percent=1)
+                try:
+                    with sem_dl:
+                        if _job_canceled(jid):
+                            raise RuntimeError("cancelled")
+                        if audio_only:
+                            if a:
+                                _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 1, 94))
+                            else:
+                                _bili_dl_stream([v["url"]] + list(v.get("backups") or []), vsrc, prog(it, 1, 94))
+                        else:
+                            _bili_dl_stream([v["url"]] + list(v.get("backups") or []), vsrc, prog(it, 1, 86))
+                            if a:
+                                _bili_dl_stream([a["url"]] + list(a.get("backups") or []), asrc, prog(it, 86, 95))
+                except Exception as de:
+                    if str(de) == "cancelled":
+                        raise
+                    msg = str(de)[:140] or "下载中断"
+                    if attempt == 0 and re.search(r"HTTP (403|410)\b", msg) and not _job_canceled(jid):
+                        continue      # 直链可能过期：刷新一次 playurl 后再试（只此一次）
+                    raise _BiliItemError("DOWNLOAD_FAILED", msg)
+                break
+
             if _job_canceled(jid):
                 upd(it, state="cancelled")
                 return
@@ -2539,11 +2782,17 @@ def _run_bili_batch_job(jid):
                             cmd += ["-i", asrc, "-c:v", "copy", "-c:a", "libmp3lame", "-b:a", "192k"]
                         else:
                             cmd += ["-i", asrc, "-c:v", "copy", "-c:a", "copy"]
+                    elif audio_fmt == "mp3":
+                        # 单文件流（durl）没有独立音轨：音轨内嵌在 vsrc 里，也要真的转成 MP3 才算兑现配置
+                        cmd += ["-c:v", "copy", "-c:a", "libmp3lame", "-b:a", "192k"]
                     cmd += ["-movflags", "+faststart", out]
                 rr = subprocess.run(cmd, capture_output=True, timeout=1800)
                 if rr.returncode != 0 or not os.path.exists(out):
-                    raise RuntimeError("合并失败：%s" % ((rr.stderr or b"")[:80].decode("utf-8", "replace") or "ffmpeg 出错"))
+                    raise _BiliItemError("MERGE_FAILED", "合并失败：%s" % (
+                        (rr.stderr or b"")[:80].decode("utf-8", "replace") or "ffmpeg 出错"))
             sz = os.path.getsize(out) if os.path.exists(out) else 0
+            if sz <= 0:
+                raise _BiliItemError("MERGE_FAILED", "合并完成但产物为空")
             upd(it, state="done", percent=100, speed=0, file=out, size=sz)
             try:
                 _hist_add({"id": jid, "file": "", "path": out, "name": os.path.basename(out),
@@ -2552,10 +2801,12 @@ def _run_bili_batch_job(jid):
             except Exception:
                 pass
         except Exception as e:
-            if str(e) == "cancelled" or _job_canceled(jid):
+            if isinstance(e, _BiliItemError):
+                upd(it, state="failed", error=str(e)[:140], speed=0, error_code=e.code)
+            elif str(e) == "cancelled" or _job_canceled(jid):
                 upd(it, state="cancelled", speed=0)
             else:
-                upd(it, state="failed", error=str(e)[:140], speed=0)
+                upd(it, state="failed", error=str(e)[:140], speed=0, error_code="UNKNOWN")
 
     ths = [threading.Thread(target=work, args=(it,), daemon=True) for it in items]
     for t in ths:
@@ -2571,6 +2822,13 @@ def _run_bili_batch_job(jid):
                     message="%d / %d 已完成" % (done, total), done=done, failed=failed, speed=spd)
         time.sleep(0.6)
     with JOBS_LOCK:
+        # 收尾归一化：子线程若异常退出（BaseException / 被杀）没写结果，不能让父任务把它算成「未完成」
+        for x in items:
+            if x.get("state") not in ("done", "failed", "cancelled"):
+                x["state"] = "failed"
+                x["error"] = "子任务异常结束（未写入结果）"
+                x["error_code"] = "UNKNOWN"
+                x["speed"] = 0
         states = [x.get("state") for x in items]
         done = sum(1 for s in states if s == "done")
         failed = sum(1 for s in states if s == "failed")
@@ -2643,7 +2901,8 @@ def jobs_create():
                            "title": str(pg.get("title") or "")[:200],
                            "duration": int(pg.get("duration") or 0),
                            "state": "pending", "percent": 0, "speed": 0, "error": "",
-                           "file": "", "size": 0, "actual": "", "codec_label": ""})
+                           "file": "", "size": 0, "actual": "", "codec_label": "",
+                           "error_code": "", "audio_mode": "", "actual_qn": 0, "actual_codec_id": 0})
         j["items"] = items_
     else:
         j["body"] = body.get("body") or {}

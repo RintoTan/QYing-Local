@@ -454,6 +454,7 @@
   .bchip.on{border-color:var(--accent);background:var(--accent-soft);color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
   .bchip.bchip-ao.on{background:var(--accent);color:#fff;box-shadow:none}
   .bcfg-note{margin-top:6px;font-size:12px;line-height:1.6;color:var(--faint)}
+  .bcfg-note.bpwarn{color:var(--err-fg,#c0392b);font-weight:600}
   .bplist{margin-top:18px}
   .bplist-h{display:flex;align-items:baseline;gap:10px;margin:0 2px 8px}
   .bplist-h b{font-size:13.5px;font-weight:700;color:var(--ink)}
@@ -2011,6 +2012,9 @@
   var BQ = [['auto', '自动最高'], ['4k', '4K'], ['1080p+', '1080P+'], ['1080p', '1080P'], ['720p', '720P'], ['480p', '480P'], ['360p', '360P']];
   var BC = [['any', '自动'], ['avc', 'H.264'], ['hevc', 'H.265'], ['av1', 'AV1']];
   var BA = [['m4a', 'M4A 原声'], ['mp3', 'MP3 192k']];
+  /* v1.28 / Sprint1B-1：BQ/BC 只是「可选值 + 文案」表；某一项到底能不能选，由 /api/bili/options 返回的真实资源决定 */
+  var BQN = {auto: 0, '4k': 120, '1080p+': 112, '1080p': 80, '720p': 64, '480p': 32, '360p': 16};
+  var BCC = {any: 0, avc: 7, hevc: 12, av1: 13};
 
   function bpLabel(list, v){ for (let i = 0; i < list.length; i++) if (list[i][0] === v) return list[i][1]; return v || ''; }
   function bpDurText(n){
@@ -2029,6 +2033,188 @@
   function bpCfgText(cfg){
     const q = bpLabel(BQ, cfg.quality), c = bpLabel(BC, cfg.codec), a = bpLabel(BA, cfg.audio);
     return cfg.audio_only ? ('仅音频 · ' + a) : (q + ' · ' + c + ' · ' + a);
+  }
+
+  /* v1.28 / Sprint1B-1：B站多P 的全局选项按「已选 P 的真实可用资源（公共交集）」动态生成。
+     数据来自 POST /api/bili/options（后端 playurl + 240s 缓存，4 并发）；不在这里逐 P 调 /api/bili/stream。
+     默认配置仍是 1080P / H.264 / M4A；不可用时只提示并要求重选，绝不自动替换。 */
+  var BQN_LABEL = {127: '8K', 126: '杜比视界', 125: 'HDR', 120: '4K', 116: '1080P60', 112: '1080P+', 80: '1080P', 64: '720P', 32: '480P', 16: '360P', 6: '240P'};
+
+  function bpOptState(d){
+    return d._bopt || (d._bopt = {pages: {}, loading: false, err: '', token: 0, promise: null});
+  }
+
+  /* v1.28 / Sprint1B-1-R：还需要（重新）读取资源的分 P 数量：从未读到，或读失败但不是「无效 CID」（重试无意义） */
+  function bpRetryableCount(d){
+    const st = bpOptState(d);
+    let n = 0;
+    (d.parts || []).forEach((p, i) => {
+      const pg = st.pages[i];
+      if (!pg) n++;
+      else if (!pg.ok && pg.error_code !== 'INVALID_CID') n++;
+    });
+    return n;
+  }
+
+  async function bpEnsureOpts(d, retry){
+    const P = d.parts || [];
+    const st = bpOptState(d);
+    if (st.loading) return st.promise;
+    if (retry) {
+      // 只重试失败页：已成功的 P 保留缓存不重复请求；「无效 CID」重试也不会变，保留失败结果
+      Object.keys(st.pages).forEach(k => {
+        const pg = st.pages[k];
+        if (pg && !pg.ok && pg.error_code !== 'INVALID_CID') delete st.pages[k];
+      });
+      st.err = '';
+    }
+    const need = P.map((p, i) => i).filter(i => !st.pages[i]);
+    if (!need.length) {
+      if (st.err) st.err = '';
+      bpCfgPaint(d);
+      return true;
+    }
+    st.loading = true;
+    const tok = ++st.token;
+    st.promise = (async () => {
+      try {
+        for (let k = 0; k < need.length; k += 8) {
+          const chunk = need.slice(k, k + 8);
+          const r = await jpost('/api/bili/options', {bvid: bpBvid(d), pages: chunk.map(i => ({i: i, cid: (P[i] || {}).cid || 0}))});
+          if (tok !== st.token) return false;
+          if (!r || !r.ok) { st.err = (r && r.error) || '读取真实可用资源失败'; break; }
+          (r.pages || []).forEach(pg => { st.pages[pg.i] = pg; });
+          st.err = '';
+          bpCfgPaint(d);   // 每 8 个 P 刷新一次：进度 + 已到数据的可用性
+        }
+      } catch (e) { if (tok === st.token) st.err = '读取真实可用资源失败：' + (e.message || e); }
+      if (tok !== st.token) return false;
+      st.loading = false;
+      bpCfgPaint(d);
+      return !st.err;
+    })();
+    return st.promise;
+  }
+
+  function bpCommonAvail(d, idxs){
+    const st = bpOptState(d);
+    const list = (idxs || [...(d._bsel || [])]).slice().sort((a, b) => a - b);
+    const res = {n: list.length, ok: 0, missing: 0, fail: [], qn: [], codecAny: [], atQn: {}, audio: {m4a: true, mp3: true}, anyAudio: true};
+    if (!list.length) return res;
+    let qi = null, ca = null, per = null;
+    list.forEach(i => {
+      const pg = st.pages[i];
+      if (!pg) { res.missing++; return; }
+      if (!pg.ok) { res.fail.push(pg); return; }
+      res.ok++;
+      const map = {}, allC = new Set();
+      (pg.qualities || []).forEach(q => { map[q.qn] = (q.codecs || []).slice(); (q.codecs || []).forEach(c => allC.add(c)); });
+      const qset = new Set(Object.keys(map).map(Number));
+      qi = qi ? qi.filter(x => qset.has(x)) : [...qset];
+      ca = ca ? ca.filter(x => allC.has(x)) : [...allC];
+      if (!per) { per = {}; Object.keys(map).forEach(k => { per[k] = map[k].slice(); }); }
+      else { Object.keys(per).forEach(k => { per[k] = per[k].filter(c => (map[k] || []).indexOf(c) >= 0); }); }
+      const au = pg.audio || {};
+      if ((au.modes || []).indexOf('m4a') < 0) res.audio.m4a = false;
+      if ((au.modes || []).indexOf('mp3') < 0) res.audio.mp3 = false;
+      if (!au.ok) res.anyAudio = false;
+    });
+    res.qn = (qi || []).sort((a, b) => b - a);
+    res.codecAny = (ca || []).sort((a, b) => a - b);
+    res.atQn = per || {};
+    return res;
+  }
+
+  function bpCfgProblem(d, ca){
+    const cfg = d._bcfg || {};
+    const st = bpOptState(d);
+    if (st.err) return st.err;
+    if (st.loading || ca.missing) return '正在读取所选分 P 的真实可用资源…';
+    if (!ca.n) return '还没有选择要下载的分 P';
+    if (!ca.ok) {
+      const e = ca.fail[0] || {};
+      if (e.error_code === 'INVALID_CID') return '所选分 P 缺少有效 CID，读不到可用资源；请重新解析这条视频';
+      return '所选分 P 都拿不到播放流' + (e.error ? '：' + e.error : '') + (e.error_code ? '（' + e.error_code + '）' : '') + '，检查登录态或换一条';
+    }
+    const out = [];
+    let qBad = false;
+    if (cfg.quality !== 'auto') {
+      const qn = BQN[cfg.quality];
+      if (ca.qn.indexOf(qn) < 0) {
+        qBad = true;
+        const can = [];
+        BQ.forEach(x => { if (x[0] !== 'auto' && ca.qn.indexOf(BQN[x[0]]) >= 0) can.push(x[1]); });
+        out.push('所选分 P 不都支持 ' + bpLabel(BQ, cfg.quality) + '（公共可用：' + (can.join(' / ') || '仅「自动最高」') + '）');
+      }
+    }
+    if (cfg.codec !== 'any' && !qBad) {
+      const need = BCC[cfg.codec];
+      const pool = cfg.quality === 'auto' ? ca.codecAny : (ca.atQn[BQN[cfg.quality]] || []);
+      if (pool.indexOf(need) < 0) out.push('所选画质下这些 P 不都提供 ' + bpLabel(BC, cfg.codec) + ' 编码');
+    }
+    if (cfg.audio === 'm4a' && !ca.audio.m4a) out.push('所选 P 不都提供 M4A 原声（有的只有单文件流，请改用 MP3）');
+    if (cfg.audio === 'mp3' && !ca.audio.mp3) out.push('所选 P 不都支持 MP3 转码');
+    return out.join('；');
+  }
+
+  function bpCfgPaint(d){
+    const box = resultEl.querySelector('#biliPlan');
+    if (!box) return;
+    if (box.__biliD && box.__biliD !== d) return;   // 结果已被新的解析替换：旧面板的异步回调不再改 DOM
+    const cfg = d._bcfg || {};
+    const st = bpOptState(d);
+    const ca = bpCommonAvail(d);
+    const busy = st.loading || ca.missing > 0 || !!st.err;
+    const prob = busy ? '' : bpCfgProblem(d, ca);
+    const blocked = busy || !!prob;
+
+    const chip = (val, text, on, en, tip) =>
+      `<button class="bchip${on ? ' on' : ''}" type="button" data-bc="${val}"${en ? '' : ' disabled'}${(tip && !en) ? ` title="${esc(tip)}"` : ''}>${text}</button>`;
+
+    const qBox = box.querySelector('[data-bcfg="quality"]');
+    if (qBox) qBox.innerHTML = BQ.map(x => {
+      const en = busy ? false : (x[0] === 'auto' ? ca.ok > 0 : ca.qn.indexOf(BQN[x[0]]) >= 0);
+      return chip(x[0], x[1], cfg.quality === x[0], en, '所选分 P 未全部提供该画质');
+    }).join('');
+    const cBox = box.querySelector('[data-bcfg="codec"]');
+    if (cBox) cBox.innerHTML = BC.map(x => {
+      let en;
+      if (busy) en = false;
+      else if (x[0] === 'any') en = ca.ok > 0;
+      else {
+        const pool = cfg.quality === 'auto' ? ca.codecAny : (ca.atQn[BQN[cfg.quality]] || []);
+        en = ca.ok > 0 && pool.indexOf(BCC[x[0]]) >= 0;
+      }
+      return chip(x[0], x[1], cfg.codec === x[0], en, '所选画质 / 分 P 未全部提供该编码');
+    }).join('');
+    const aBox = box.querySelector('[data-bcfg="audio"]');
+    if (aBox) {
+      const enM4a = !busy && ca.anyAudio && ca.audio.m4a;
+      const enMp3 = !busy && ca.anyAudio && ca.audio.mp3;
+      const enOnly = !busy && ca.anyAudio;
+      aBox.innerHTML = BA.map(x => x[0] === 'm4a'
+        ? chip('m4a', x[1], cfg.audio === 'm4a', enM4a, '所选 P 未全部提供 M4A 原声')
+        : chip('mp3', x[1], cfg.audio === 'mp3', enMp3, '所选 P 未全部支持 MP3 转码')).join('')
+        + `<button class="bchip bchip-ao${cfg.audio_only ? ' on' : ''}" type="button" data-bc="only"${enOnly ? '' : ' disabled'}>仅音频</button>`;
+    }
+    // 有失败 / 缺失页时给一个轻量「重新读取」：只请求失败或缺失的 P，已成功的保留缓存
+    const rbtn = (!st.loading && (!!st.err || bpRetryableCount(d) > 0))
+      ? ' <button class="blink" type="button" data-bretry="1">重新读取</button>' : '';
+    const note = box.querySelector('#bpCfgNote');
+    if (note) {
+      if (st.err) { note.innerHTML = '⚠ ' + esc(st.err) + rbtn; note.className = 'bcfg-note bpwarn'; }
+      else if (st.loading || ca.missing) { note.textContent = '正在读取各 P 的真实可用资源（已读 ' + Object.keys(st.pages).length + ' / ' + (d.parts || []).length + ' P）…'; note.className = 'bcfg-note'; }
+      else if (prob) { note.innerHTML = '⚠ ' + esc(prob) + '。请改选可用配置；不会自动换成别的画质 / 编码。' + rbtn; note.className = 'bcfg-note bpwarn'; }
+      else {
+        let t = '配置统一应用于所有已选 P；选项来自这些 P 的真实播放资源（公共交集）。所选配置不可用时会明确失败，不会静默降级。';
+        if (ca.fail.length) t += ' 注意：' + ca.fail.length + ' 个 P 读不到播放流，下载时会单独标记失败，其余 P 照常进行。';
+        note.innerHTML = esc(t) + rbtn; note.className = 'bcfg-note';
+      }
+    }
+    const f = box.querySelector('#bpFootCfg');
+    if (f) f.textContent = bpCfgText(cfg) + (blocked ? (busy ? ' · 读取中…' : ' · 当前不可用') : '');
+    const go = box.querySelector('#bpGo');
+    if (go) go.disabled = blocked || !(d._bsel && d._bsel.size);
   }
 
   function biliPlanBlock(d){
@@ -2054,10 +2240,10 @@
     return `<div class="bplan" id="biliPlan">
       <div class="bcfg">
         <div class="bcfg-h"><b>下载配置</b><span class="bcfg-badge">全局生效</span></div>
-        <div class="bcfg-row"><span class="bk">清晰度</span><div class="bchips" data-bcfg="quality">${BQ.map(x => `<button class="bchip${cfg.quality === x[0] ? ' on' : ''}" type="button" data-bc="${x[0]}">${x[1]}</button>`).join('')}</div></div>
-        <div class="bcfg-row"><span class="bk">视频编码</span><div class="bchips" data-bcfg="codec">${BC.map(x => `<button class="bchip${cfg.codec === x[0] ? ' on' : ''}" type="button" data-bc="${x[0]}">${x[1]}</button>`).join('')}</div></div>
-        <div class="bcfg-row"><span class="bk">音频格式</span><div class="bchips" data-bcfg="audio">${BA.map(x => `<button class="bchip${cfg.audio === x[0] ? ' on' : ''}" type="button" data-bc="${x[0]}">${x[1]}</button>`).join('')}<button class="bchip bchip-ao${cfg.audio_only ? ' on' : ''}" type="button" data-bc="only">仅音频</button></div></div>
-        <div class="bcfg-note">配置统一应用于所有已选 P；个别 P 不支持所选画质 / 编码时自动降级，并在任务里标注实际画质。</div>
+        <div class="bcfg-row"><span class="bk">清晰度</span><div class="bchips" data-bcfg="quality"></div></div>
+        <div class="bcfg-row"><span class="bk">视频编码</span><div class="bchips" data-bcfg="codec"></div></div>
+        <div class="bcfg-row"><span class="bk">音频格式</span><div class="bchips" data-bcfg="audio"></div></div>
+        <div class="bcfg-note" id="bpCfgNote">正在读取各 P 的真实可用资源…</div>
       </div>
       <div class="bplist" id="bpList">
         <div class="bplist-h"><b>分 P 列表</b><span class="bpsub">共 ${P.length} P · 总时长约 ${bpDurText(total)}</span><span class="grow"></span><span class="bpcn">已选择 <b id="bpSelN">${P.length}</b> / ${P.length}</span></div>
@@ -2080,29 +2266,18 @@
   function wireBiliPlan(d){
     const box = resultEl.querySelector('#biliPlan');
     if (!box) return;
+    box.__biliD = d;
     const P = d.parts || [];
     const cfg = d._bcfg || (d._bcfg = {quality: '1080p', codec: 'avc', audio: 'm4a', audio_only: false});
     if (!d._bsel) d._bsel = new Set(P.map((_, i) => i));
     const rowsEl = box.querySelector('#bpRows');
     const more = box.querySelector('#bpMore');
 
-    const cfgSync = () => {
-      box.querySelectorAll('.bchips[data-bcfg]').forEach(g => {
-        const key = g.dataset.bcfg;
-        g.querySelectorAll('[data-bc]').forEach(b => {
-          const v = b.dataset.bc;
-          if (v === 'only') b.classList.toggle('on', !!cfg.audio_only);
-          else b.classList.toggle('on', cfg[key] === v);
-        });
-      });
-      const f = box.querySelector('#bpFootCfg');
-      if (f) f.textContent = bpCfgText(cfg);
-    };
+    const cfgSync = () => { bpCfgPaint(d); };
     const selSync = () => {
       const n = d._bsel.size;
       const sn = box.querySelector('#bpSelN'); if (sn) sn.textContent = n;
       const fn = box.querySelector('#bpFootN'); if (fn) fn.textContent = n;
-      const go = box.querySelector('#bpGo'); if (go) go.disabled = n === 0;
       box.querySelectorAll('[data-bsel]').forEach(c => {
         const i = +c.dataset.bsel;
         c.checked = d._bsel.has(i);
@@ -2111,6 +2286,7 @@
         const r = c.closest('.bprow');
         if (r) r.classList.toggle('off', !c.checked);
       });
+      bpCfgPaint(d);   // 已选 P 变化 → 重新计算公共可用配置
     };
     const applyFold = () => {
       const fold = d._bcol !== false;   // 默认折叠：只显示前 5 个 P
@@ -2123,6 +2299,7 @@
       if (more) more.textContent = fold ? ('展开其余 ' + Math.max(0, P.length - 5) + ' 个分 P') : '收起分 P 列表';
     };
     cfgSync(); selSync(); applyFold();
+    bpEnsureOpts(d);   // 打开面板时读取各 P 真实可用资源（分块 8 个，带 240s 缓存）
 
     box.addEventListener('change', e => {
       const t = e.target;
@@ -2137,6 +2314,7 @@
       if (!e.target.closest('.bpmenu') && !e.target.closest('[data-bmore]')) {
         box.querySelectorAll('.bpmenu').forEach(m => { m.hidden = true; });
       }
+      if (e.target.closest('[data-bretry]')) { bpEnsureOpts(d, true); return; }
       const chip = e.target.closest('[data-bc]');
       if (chip) {
         const g = chip.closest('.bchips');
@@ -2175,7 +2353,13 @@
         return;
       }
       if (e.target.closest('#bpGo')) {
-        if (d._bsel.size) await bpStartJob(d, box, [...d._bsel].sort((a, b) => a - b));
+        if (!d._bsel.size) return;
+        const ost = bpOptState(d);
+        if (ost.loading) { try { await ost.promise; } catch (err) {} }
+        // 前端先按真实资源拦一次；提交后后端 _bili_pick(strict=True) 还会再校验一次
+        const prob = bpCfgProblem(d, bpCommonAvail(d));
+        if (prob) { bpCfgPaint(d); showError('还不能开始：' + prob); return; }
+        await bpStartJob(d, box, [...d._bsel].sort((a, b) => a - b));
         return;
       }
     });
@@ -2186,25 +2370,32 @@
     if (!p) return;
     const cfg = d._bcfg || {};
     const bvid = bpBvid(d);
+    if (act === 'one') {
+      // 单独下载：先用这一 P 自己的真实资源核对当前配置；不可用就直接说明原因（提交后后端仍会严格校验）
+      const ost = bpOptState(d);
+      if (ost.loading) { try { await ost.promise; } catch (err) {} }
+      const prob = bpCfgProblem(d, bpCommonAvail(d, [i]));
+      if (prob) { showError('这一 P 不能按当前配置下载：' + prob); return; }
+      await bpStartJob(d, box, [i]);
+      return;
+    }
+    if (act !== 'preview' && act !== 'look') return;
+    // 只有「单独播放 / 查看实际画质」才请求 /api/bili/stream（诊断用，非严格）；打开面板、提交任务都不调它
     const st = await jpost('/api/bili/stream', {bvid: bvid, cid: p.cid || 0, quality: cfg.quality, codec: cfg.codec}).catch(() => ({ok: false, error: '请求失败'}));
     if (act === 'preview') {
       if (!st.ok) { showError(st.error || '拿不到这一 P 的播放流'); return; }
       showVideoPreview([{label: st.actual || '原画', preview: st.preview, mute: true, sid: null}], 0, d.cover || '', d);
       return;
     }
-    if (act === 'one') { await bpStartJob(d, box, [i]); return; }
-    if (act === 'look') {
-      const el = box.querySelector(`[data-blook="${i}"]`);
-      if (!el) return;
-      if (!el.hidden) { el.hidden = true; return; }
-      el.hidden = false;
-      if (!st.ok) { el.textContent = st.error || '拿不到这一 P 的播放流（可能受限 / 需要登录态）'; return; }
-      const want = bpLabel(BQ, cfg.quality);
-      let tip = '';
-      if (cfg.quality !== 'auto' && st.actual && want !== st.actual) tip = '（按当前配置 ' + want + ' 会降级为 ' + st.actual + '）';
-      el.textContent = '这一 P 实际可用：' + st.actual + ' · ' + st.codec + ' · 音频约 ' + st.audio_kbps + ' kbps；可选：' + (st.available || []).join(' / ') + tip;
-      return;
-    }
+    const el = box.querySelector(`[data-blook="${i}"]`);
+    if (!el) return;
+    if (!el.hidden) { el.hidden = true; return; }
+    el.hidden = false;
+    if (!st.ok) { el.textContent = st.error || '拿不到这一 P 的播放流（可能受限 / 需要登录态）'; return; }
+    let tip = '（与当前配置一致）';
+    if (st.degraded) tip = st.degrade_reason ? '（按当前配置：' + st.degrade_reason + '）' : '（与当前配置有差异）';
+    const codecs = (st.available_codecs || []).join(' / ');
+    el.textContent = '这一 P 实际可用：' + st.actual + ' · ' + st.codec + ' · 音频约 ' + st.audio_kbps + ' kbps；可选画质：' + (st.available || []).join(' / ') + (codecs ? '；可选编码：' + codecs : '') + tip;
   }
 
   async function bpStartJob(d, box, idxs){
@@ -2236,8 +2427,8 @@
         if (it.state === 'resolving') { s = '获取播放流…'; cls = 'run'; }
         else if (it.state === 'downloading') { s = '下载中 ' + (it.percent || 0) + '%'; cls = 'run'; }
         else if (it.state === 'merging') { s = '合并中…'; cls = 'run'; }
-        else if (it.state === 'done') { s = '已完成' + (it.actual ? ' · ' + it.actual : '') + (it.file ? '' : ''); cls = 'ok'; }
-        else if (it.state === 'failed') { s = '失败' + (it.error ? '：' + it.error : ''); cls = 'bad'; }
+        else if (it.state === 'done') { const bits = [it.actual, it.codec_label, it.audio_mode].filter(Boolean); s = '已完成' + (bits.length ? ' · ' + bits.join(' · ') : ''); cls = 'ok'; }
+        else if (it.state === 'failed') { s = '失败' + (it.error_code ? ' · ' + it.error_code : '') + (it.error ? '：' + it.error : ''); cls = 'bad'; }
         else if (it.state === 'cancelled') { s = '已取消'; cls = 'wait'; }
         return `<div class="bjrow"><span class="bjno">P${it.i}</span><span class="bjttl">${esc2(it.title || '')}</span><span class="bjst ${cls}">${esc2(s)}</span></div>`;
       }).join('');
