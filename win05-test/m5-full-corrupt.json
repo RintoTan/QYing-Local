@@ -1,0 +1,22 @@
+{
+ "version": "1.30",
+ "date": "2026-12-31",
+ "notes": "WIN-05C/D 隔离测试清单（临时测试 Release win05-test-v130-20261231；非正式发布资产，测完即删）。",
+ "url": "https://github.com/RintoTan/QYing-Local/releases/tag/win05-test-v130-20261231",
+ "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases",
+ "patches": [],
+ "require_full": true,
+ "zip": {
+  "url": "https://github.com/RintoTan/QYing-Local/releases/download/win05-test-v130-20261231/QYing-Local-v1.30-corrupt-full.zip",
+  "size": 6251,
+  "sha256": "4b83f5dfd68edabdeac456fd615a2e90dd523106f228618f99a1ba78d5f72b3a",
+  "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/win05-test-v130-20261231/QYing-Local-v1.30-corrupt-full.zip"
+ },
+ "macos": {
+  "file": "",
+  "url": "",
+  "url_gitee": "",
+  "size": 0,
+  "sha256": ""
+ }
+}
