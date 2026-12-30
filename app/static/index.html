@@ -1112,7 +1112,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.28</span>本地去水印解析 · 2026-12-30</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.30</span>本地去水印解析 · 2026-12-30</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -1129,6 +1129,13 @@
       <button class="atab" type="button" role="tab" data-tab="qa">Q&amp;A</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.30</b><span>2026-12-30</span></div><ul>
+        <li>统一内容模型：解析结果的内容条目、资源档位与平台扩展覆盖全部平台，主页与批量页使用同一套结果</li>
+        <li>更新窗口：关闭后更新继续在后台进行，重复入口复用同一窗口，窗口可拖动并显示品牌图标</li>
+        <li>更新可靠性：新启动器就绪握手与失败超时回滚、旧启动器备份清理、解压中断恢复、补丁校验失败改为完整包并独立校验 SHA256</li>
+        <li>离线恢复：页面离线启动入口通过 qying:// 协议重新拉起本机启动器</li>
+        <li>更新与诊断：更新进行中阻止开始新的下载任务，v1.27 等旧服务端按兼容模式继续更新</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.28</b><span>2026-12-30</span></div><ul>
         <li>B 站多 P 下载重做 ——「一次解析、统一配置、批量执行」：解析只取一次合集元数据（标题 / CID / 时长）；「下载配置」清晰度（自动最高 / 4K / 1080P+ / 1080P / 720P / 480P / 360P）、视频编码（自动 / H.264 / H.265 / AV1）、音频格式（M4A / MP3，可勾「仅音频」）全局生效、作用于所有已选 P，个别 P 不支持时自动降级并在任务里标注实际画质；「分 P 列表」默认全选，全选 / 反选 / 清空，默认只显示前 5 个 P 可展开，每行提供单独播放 / 单独下载与「查看实际画质」（常用操作直接外提，⋯ 菜单保留「查看实际画质」）；「下载所选」创建父任务（播放流并发获取 → 限流下载 → 限流合并），任务面板显示总体进度、每个 P 的状态，可取消，完成后在文件夹中显示</li>
         <li>视频预览补全：所有解析到的视频都能预览——YouTube / B 站（含 Cookie 通道）的每一档、分P 列表里的每一个 P、X 多视频的每一条都有自己的预览地址；分轨档只有画面轨，预览显示「无声预览 · 下载时本机合并音视频」。点卡片封面默认从最高档开始，灯箱里可切「预览画质」，底栏「下载这档」就下当前预览的那一档；分P 卡片每行多了 ▶ 预览按钮</li>
@@ -1477,7 +1484,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新<i class="u-dot" id="verDot" hidden></i></div>
-        <div class="maint-sub" id="verSub">当前 v1.28 · 2026-12-30</div>
+        <div class="maint-sub" id="verSub">当前 v1.30 · 2026-12-30</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><button class="mini-btn" id="updDo" type="button" disabled>一键更新</button><span class="stat-msg" id="updMsg"></span><div class="upd-bar" id="updBar" hidden><i id="updBarFill"></i></div></div>
       </div>
       <div class="maint-card">
