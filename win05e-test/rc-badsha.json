@@ -1,0 +1,30 @@
+{
+ "version": "1.30",
+ "date": "2026-12-31",
+ "notes": "WIN-05E 隔离测试清单（临时测试 Release win05e-test-v130r2-20261231；非正式发布，测完删除）",
+ "url": "https://github.com/RintoTan/QYing-Local/releases/tag/win05e-test-v130r2-20261231",
+ "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases",
+ "patches": [
+  {
+   "from": "1.27",
+   "url": "https://github.com/RintoTan/QYing-Local/releases/download/win05e-test-v130r2-20261231/QYing-Local-v1.30rc-final-from-1.27-patch.zip",
+   "size": 312407,
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/win05e-test-v130r2-20261231/QYing-Local-v1.30rc-final-from-1.27-patch.zip"
+  }
+ ],
+ "require_full": true,
+ "zip": {
+  "url": "https://github.com/RintoTan/QYing-Local/releases/download/win05e-test-v130r2-20261231/QYing-Local-v1.30rc-final-windows-portable.zip",
+  "size": 78025816,
+  "sha256": "813d5879fef8ebeb65a444e83c29ad2b0f9294f3df7f3f57277b7374016c980d",
+  "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/win05e-test-v130r2-20261231/QYing-Local-v1.30rc-final-windows-portable.zip"
+ },
+ "macos": {
+  "file": "",
+  "url": "",
+  "url_gitee": "",
+  "size": 0,
+  "sha256": ""
+ }
+}
