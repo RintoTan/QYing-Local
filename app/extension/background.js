@@ -128,15 +128,15 @@ async function resolveTarget(tab) {
 }
 
 function setupMenu() {
-  /* v1.30 INT-04-03：分两个父菜单，避免「解析」和「加入批量列表」被误看成同一件事；
-     子项只说对象（链接 / 当前页面），平台范围与识别逻辑保持不变。 */
+  /* v1.31：右键菜单精简为一级 —— 原来「父菜单 → 子菜单」两层、点两次才到；现在按点击对象直接给出一项：
+     链接上只出现「解析这个链接 / 把这个链接加入批量列表」，页面上只出现「解析当前页面 / 把当前页面加入批量列表」。
+     菜单项 id 与点击处理逻辑保持不变（qy-parse-link / qy-parse-page / qy-batch-link / qy-batch-page）。 */
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: 'qy-m-parse', title: '用清影解析并下载', contexts: ['link', 'page', 'video', 'image'] });
-    chrome.contextMenus.create({ id: 'qy-parse-link', parentId: 'qy-m-parse', title: '解析这个链接', contexts: ['link'] });
-    chrome.contextMenus.create({ id: 'qy-parse-page', parentId: 'qy-m-parse', title: '解析当前页面', contexts: ['page', 'video', 'image'] });
-    chrome.contextMenus.create({ id: 'qy-m-batch', title: '加入清影批量列表', contexts: ['link', 'page', 'video', 'image'] });
-    chrome.contextMenus.create({ id: 'qy-batch-link', parentId: 'qy-m-batch', title: '加入这个链接', contexts: ['link'] });
-    chrome.contextMenus.create({ id: 'qy-batch-page', parentId: 'qy-m-batch', title: '加入当前页面', contexts: ['page', 'video', 'image'] });
+    chrome.contextMenus.create({ id: 'qy-parse-link', title: '用清影解析这个链接', contexts: ['link'] });
+    chrome.contextMenus.create({ id: 'qy-parse-page', title: '用清影解析当前页面', contexts: ['page', 'video', 'image'] });
+    chrome.contextMenus.create({ id: 'qy-sep-1', type: 'separator', contexts: ['link', 'page', 'video', 'image'] });
+    chrome.contextMenus.create({ id: 'qy-batch-link', title: '把这个链接加入清影批量列表', contexts: ['link'] });
+    chrome.contextMenus.create({ id: 'qy-batch-page', title: '把当前页面加入清影批量列表', contexts: ['page', 'video', 'image'] });
   });
 }
 

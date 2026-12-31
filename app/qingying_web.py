@@ -54,8 +54,8 @@ UA = (
 )
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】\]]+")
 CHUNK = 64 * 1024
-VERSION = "1.30"
-VERSION_DATE = "2026-12-30"
+VERSION = "1.31"
+VERSION_DATE = "2026-12-31"
 # v1.17：公开仓库里的更新源（仓库根目录 version.json）。想换成自己的镜像 / 私有源，
 # 在环境变量或 vendor-media-parser/.env 里写 QINGYING_UPDATE_URL 覆盖即可。
 DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/RintoTan/QYing-Local/refs/heads/main/version.json"
@@ -1360,6 +1360,7 @@ def _audio_remote_worker(tid):
                 _hist_add({"id": tid, "task_id": tid, "file": fname, "name": task.get("out_name") or fname,
                            "title": task.get("title") or task.get("out_name") or fname,
                            "platform": task.get("platform") or "", "size": size,
+                           "thumb": _safe_thumb(task.get("thumb") or ""),
                            "at": int(time.time()), "kind": "audio"})
             except Exception:
                 pass
@@ -1462,6 +1463,7 @@ def _yt_worker(tid):
                 _hist_add({"id": tid, "task_id": tid, "file": fname, "name": task.get("out_name") or fname,
                            "title": task.get("title") or task.get("out_name") or fname,
                            "platform": task.get("platform") or "", "size": size,
+                           "thumb": _safe_thumb(task.get("thumb") or ""),
                            "at": int(time.time()), "kind": task.get("mode") or "video"})
             except Exception:
                 pass
@@ -2153,6 +2155,22 @@ def _hist_save(items):
         pass
 
 
+def _hist_thumb_of(src):
+    """v1.31：下载记录缩略图来源。优先任务自带的 thumb；图片类任务取第一张原图链接
+    （记录仍按原始链接/图集记为一条，不拆成单张图片记录）。只接受 http(s) 或本机 /api/ 地址。"""
+    if not isinstance(src, dict):
+        return ""
+    t = _safe_thumb(src.get("thumb") or "")
+    if t:
+        return t
+    urls = src.get("urls") if isinstance(src.get("urls"), list) else []
+    for u in urls:
+        t = _safe_thumb(u)
+        if t:
+            return t
+    return _safe_thumb(src.get("url") or "") if src.get("media_kind") == "image" else ""
+
+
 def _hist_add(rec):
     """v1.30 INT-03-03：写入下载记录。
     - 同一任务+同一文件路径不重复写入（父/子/重试不会产生重复记录）；
@@ -2241,6 +2259,51 @@ def _dir_stats(p):
     return cnt, size
 
 
+_HIST_IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".bmp")
+
+
+def _hist_first_image(p):
+    """v1.31：记录对应本机文件里的首张图片（文件本身就是图片 / 图集目录里的第一张图）。"""
+    try:
+        if os.path.isfile(p) and p.lower().endswith(_HIST_IMG_EXT):
+            return p
+        if os.path.isdir(p):
+            for fn in sorted(os.listdir(p)):
+                fp = os.path.join(p, fn)
+                if os.path.isfile(fp) and fn.lower().endswith(_HIST_IMG_EXT):
+                    return fp
+    except OSError:
+        pass
+    return ""
+
+
+def _hist_thumb_src(row, p, root):
+    """v1.31：下载记录缩略图地址。优先记录里的资源链接（走本机图片代理），其次本机已下载的图片文件；
+    都没有（音频、已清理、视频无封面）返回空串，由前端显示默认图标。"""
+    t = _safe_thumb(row.get("thumb") or "")
+    if t:
+        return proxied(t, inline=True) if t.lower().startswith("http") else t
+    if p and root and row.get("exists") and _hist_first_image(p):
+        return "/api/history/thumb?" + urllib.parse.urlencode({"id": str(row.get("id") or "")})
+    return ""
+
+
+@app.get("/api/history/thumb")
+def history_thumb():
+    """只读本机下载目录/缓存里的图片文件（不接受外部地址，防止被当作任意文件读取）。"""
+    rec = _hist_find(request.args.get("id"))
+    if not rec:
+        return ("", 404)
+    p = _hist_target(rec)
+    fp = _hist_first_image(p) if (p and _path_root(p)) else ""
+    if not fp or not _path_root(fp):
+        return ("", 404)
+    try:
+        return send_from_directory(os.path.dirname(fp), os.path.basename(fp), conditional=True, max_age=3600)
+    except Exception:
+        return ("", 404)
+
+
 @app.get("/api/history")
 def history_list():
     items = []
@@ -2275,6 +2338,10 @@ def history_list():
         else:
             row["exists"] = False
             row["missing_reason"] = "文件已清理"
+        try:
+            row["thumb_src"] = _hist_thumb_src(row, p, root)
+        except Exception:
+            row["thumb_src"] = ""
         items.append(row)
     return jsonify(ok=True, items=items)
 
@@ -2467,6 +2534,7 @@ def _gallery_zip_run(zipfile, body, base, urls):
     dl_name = base + ".zip"
     _hist_add({"id": tid, "file": fname, "name": dl_name, "title": base,
                "platform": str(body.get("platform") or ""), "size": size,
+               "thumb": _safe_thumb(urls[0] if urls else ""),
                "at": int(time.time()), "kind": "zip"})
     return jsonify(ok=True, count=okn, size=size, file=fname,
                    download="/api/local?" + urllib.parse.urlencode({"f": fname, "name": dl_name}))
@@ -2839,6 +2907,7 @@ def _finish_job_ok(jid, path, name, platform, title, kind, size=None):
                    "title": title or name, "platform": platform or "", "size": sz,
                    "at": int(time.time()), "kind": kind,
                    "source_url": jj.get("source_url") or "",
+                   "thumb": _hist_thumb_of(jj),
                    "selected_variant": jj.get("selected_variant") or jj.get("quality") or ""})
     except Exception:
         pass
@@ -3052,7 +3121,8 @@ def _run_images_job(jid):
                         finishedAt=int(time.time()), error="")
             try:
                 _hist_add({"id": jid, "file": "", "path": sub, "name": title + "/", "title": title,
-                           "platform": j.get("platform") or "", "size": 0, "at": int(time.time()), "kind": "images"})
+                           "platform": j.get("platform") or "", "size": 0, "at": int(time.time()), "kind": "images",
+                           "thumb": _hist_thumb_of(j)})
             except Exception:
                 pass
     except Exception as e:
@@ -3459,7 +3529,8 @@ def _run_group_job(gid):
                     try:
                         _hist_add({"id": gid, "task_id": gid, "parent_id": "", "item_id": "", "file": "",
                                    "path": zip_path, "name": os.path.basename(zip_path), "title": title,
-                                   "platform": platform, "size": sz, "at": now, "kind": "zip"})
+                                   "platform": platform, "size": sz, "at": now, "kind": "zip",
+                                   "thumb": _hist_thumb_of(pg)})
                     except Exception:
                         pass
                     _job_update(gid, **upd)
@@ -3512,7 +3583,7 @@ def _run_group_job(gid):
                 try:
                     _hist_add({"id": gid, "task_id": gid, "parent_id": "", "item_id": "", "file": "",
                                "path": folder, "name": title + "/", "title": title, "platform": platform,
-                               "size": sz, "at": now, "kind": "images"})
+                               "size": sz, "at": now, "kind": "images", "thumb": _hist_thumb_of(pg)})
                 except Exception:
                     pass
                 _job_update(gid, **upd)
@@ -3560,7 +3631,7 @@ def _run_group_job(gid):
             try:
                 _hist_add({"id": gid, "task_id": gid, "parent_id": "", "item_id": "", "file": "",
                            "path": folder, "name": title + "-图片/", "title": title, "platform": platform,
-                           "size": sz, "at": now, "kind": "images"})
+                           "size": sz, "at": now, "kind": "images", "thumb": _hist_thumb_of(pg)})
             except Exception:
                 pass
             _job_update(gid, **upd)

@@ -36,6 +36,7 @@
   }
   *{box-sizing:border-box}
   [hidden]{display:none !important}
+  html{scrollbar-gutter:stable}
   html,body{margin:0;padding:0}
   body{
     background:radial-gradient(900px 480px at 85% -10%, rgba(255,90,42,.10), transparent 60%),
@@ -83,10 +84,13 @@
   .lrow{display:flex; align-items:center; gap:14px; padding:14px 18px; border-bottom:1px solid var(--line)}
   .lrow:last-child{border-bottom:0}
   .lrow:hover{background:var(--hover)}
-  .lic{width:38px; height:38px; border-radius:11px; flex:none; display:flex; align-items:center; justify-content:center; background:var(--chip); color:var(--muted); font-size:11px; font-weight:700; letter-spacing:.02em}
+  /* v1.31：记录左侧资源缩略图（图片/图集取原图，视频取封面；拿不到或加载失败回落到类型角标） */
+  .lic{position:relative; width:52px; height:52px; border-radius:12px; flex:none; overflow:hidden; display:flex; align-items:center; justify-content:center; background:var(--chip); color:var(--muted); font-size:11px; font-weight:700; letter-spacing:.02em}
+  .lic img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; background:var(--chip)}
   .lrow.video .lic{background:rgba(255,90,42,.12); color:var(--accent-ink)}
   .lrow.audio .lic{background:rgba(20,159,110,.12); color:var(--green)}
   .lrow.gone .lic{opacity:.55}
+  .lrow.gone .lic img{filter:grayscale(.5)}
   .lmain{flex:1; min-width:0}
   .lname{font-size:13px; font-weight:650; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   .lrow.gone .lname{color:var(--muted); font-weight:600}
@@ -125,9 +129,23 @@
   .empty b{font-size:13.5px; margin:0}
   .empty span:last-child{font-size:12.5px; line-height:1.6; max-width:420px}
   .note{margin-top:16px; padding:12px 14px; border-radius:14px; background:var(--chip); font-size:11.5px; line-height:1.7; color:var(--muted)}
+  /* v1.31：页头断点与主页 / 批量页一致 */
+  /* v1.31：页头统一基准 —— 主页 / 批量页 / 下载记录页共用同一组尺寸与滚动条预留，切换页面不再跳动 */
+  html{scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:var(--line-2) transparent; overflow-y:scroll}
+  .wrap{max-width:780px; margin-left:auto; margin-right:auto}
+  .top{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:34px; min-height:33px}
+  .top .brand{flex:none; height:26px; line-height:26px; white-space:nowrap}
+  .top-right{display:flex; align-items:center; gap:10px}
+  .top .pill{display:inline-flex; align-items:center; height:30px; padding:0 11px; line-height:1; white-space:nowrap}
+  .top .theme-btn{height:33px; width:33px; padding:0; line-height:1; flex:none}
+  .top .about-btn{height:33px; padding:0 12px; line-height:1; font-size:12.5px; white-space:nowrap; flex:none}
   @media (max-width:640px){
-    .top{flex-wrap:wrap}
-    .pill{display:none}
+    .wrap{padding:18px 16px 70px}
+    .top{margin-bottom:30px; gap:8px}
+    .top-right{gap:6px}
+    .top .pill{display:none}
+    .about-btn{padding:8px}
+    .about-btn span{display:none}
     .lrow{flex-wrap:wrap}
     .lb{width:100%; justify-content:flex-end}
   }
@@ -153,8 +171,8 @@
         <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z"/></svg>
         <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg>
       </button>
-      <a class="about-btn" href="/records" title="下载记录：重新下载 / 打开位置 / 删除" style="text-decoration:none">下载记录</a>
-      <a class="about-btn" href="/batch" title="批量解析与批量下载" style="text-decoration:none">批量解析</a>
+      <a class="about-btn" id="recordsBtn" href="/records" title="下载记录：重新下载 / 打开位置 / 删除" aria-label="下载记录" style="text-decoration:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.2v5l3.2 2"/></svg><span>下载记录</span></a>
+      <a class="about-btn" id="batchBtn" href="/batch" title="批量解析与批量下载" aria-label="批量解析" style="text-decoration:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3.5 7.6 12 12.2l8.5-4.6L12 3Z"/><path d="m3.5 12.4 8.5 4.6 8.5-4.6"/></svg><span>批量解析</span></a>
       <button class="about-btn" id="aboutBtn2" type="button" title="关于清影" aria-label="关于清影">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.2"/></svg>
         <span>关于清影</span>
@@ -235,7 +253,7 @@
         }
         acts += '<button class="btn mini danger" data-a="del" data-i="' + esc(it.id) + '" type="button">删除</button>';
         return '<div class="lrow ' + kd.k + (gone ? ' gone' : '') + '">'
-          + '<div class="lic">' + esc(kd.label) + '</div>'
+          + '<div class="lic">' + (it.thumb_src ? '<img src="' + esc(it.thumb_src) + '" alt="" loading="lazy" onerror="this.remove()">' : '') + '<span>' + esc(kd.label) + '</span></div>'
           + '<div class="lmain"><div class="lname" title="' + esc(it.name || it.file || '') + '">' + esc(it.name || it.file || '（未命名）') + '</div>'
           + '<div class="lmeta"><span>' + esc(it.platform || '本地下载') + '</span><span class="dot">·</span>'
           + metaSize

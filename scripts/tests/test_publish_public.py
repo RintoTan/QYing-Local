@@ -1350,7 +1350,7 @@ class GoldenTests(unittest.TestCase):
         if missing or extra:
             self.fail("公开文件集合与 golden 不一致：\n  - 从公开集合消失（%d）：%s\n  + 新增进入公开（%d）：%s"
                       % (len(missing), missing[:20], len(extra), extra[:20]))
-        self.assertEqual(len(got), 190)
+        self.assertEqual(len(got), 193)
 
     def test_golden_set_excludes_and_keeps(self):
         with open(self.GOLDEN, encoding="utf-8") as f:

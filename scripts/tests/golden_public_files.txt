@@ -184,7 +184,10 @@ launcher/app.manifest
 launcher/build.ps1
 launcher/macos/Info.plist
 launcher/macos/QYingLocal.swift
+launcher/macos/QyUpdateCore.swift
 launcher/macos/build.sh
+launcher/macos/cli/main.swift
+launcher/macos/main.swift
 launcher/macos/makeicon.swift
 launcher/macos/makemenubar.swift
 version.json

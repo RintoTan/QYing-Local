@@ -59,7 +59,7 @@
   *{box-sizing:border-box}
   [hidden]{display:none !important}
   html,body{margin:0;padding:0}
-  html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scrollbar-gutter:stable}
   body{
     background:
       radial-gradient(900px 480px at 85% -10%, rgba(255,90,42,.10), transparent 60%),
@@ -73,7 +73,7 @@
   .wrap{max-width:780px;margin:0 auto;padding:26px 20px 90px}
 
   /* 顶栏 */
-  .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:44px}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:34px}
   .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:.01em}
   a.brand{text-decoration:none;color:inherit;cursor:pointer}
   a.brand:hover span{color:var(--accent)}
@@ -221,6 +221,15 @@
   .diag-foot{display:flex;align-items:center;gap:9px;margin-top:9px;flex-wrap:wrap}
   .diag-foot .stat-msg{flex:1 1 auto}
   .diag-warn{margin-top:8px;padding:8px 10px;border-radius:10px;font-size:11.5px;line-height:1.55}
+  /* v1.31：页头统一基准 —— 主页 / 批量页 / 下载记录页共用同一组尺寸与滚动条预留，切换页面不再跳动 */
+  html{scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:var(--line-2) transparent; overflow-y:scroll}
+  .wrap{max-width:780px; margin-left:auto; margin-right:auto}
+  .top{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:34px; min-height:33px}
+  .top .brand{flex:none; height:26px; line-height:26px; white-space:nowrap}
+  .top-right{display:flex; align-items:center; gap:10px}
+  .top .pill{display:inline-flex; align-items:center; height:30px; padding:0 11px; line-height:1; white-space:nowrap}
+  .top .theme-btn{height:33px; width:33px; padding:0; line-height:1; flex:none}
+  .top .about-btn{height:33px; padding:0 12px; line-height:1; font-size:12.5px; white-space:nowrap; flex:none}
   @media (max-width:520px){ .diag-grid{grid-template-columns:1fr} }
   /* 解析结果里的登录态弱提醒（v1.17）：虚线浅底，只提一句 + 一个文字按钮，不抢结果卡的视觉 */
   .ck-tip{display:flex;align-items:flex-start;gap:8px;margin:11px 0 0;padding:9px 11px;border:1px dashed var(--line-2);border-radius:12px;background:var(--soft);font-size:12px;line-height:1.62}
@@ -427,7 +436,7 @@
   .share-flash.show{opacity:1;transform:none}
 
   /* 图集 */
-  .thumbs{display:grid;grid-template-columns:repeat(var(--cols,5),minmax(0,1fr));gap:10px;margin-top:18px}
+  .thumbs{display:grid;grid-template-columns:repeat(var(--cols,5),minmax(0,1fr));gap:12px;margin-top:20px}
   .thumbs.cap{grid-template-columns:repeat(var(--cols,2),minmax(0,300px))}
   @media (max-width:720px){.thumbs,.thumbs.cap{grid-template-columns:repeat(3,minmax(0,1fr))}}
   .thumb{position:relative;display:block;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--thumb-bg);aspect-ratio:1/1;padding:0;margin:0;font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -621,7 +630,7 @@
   .pall input:indeterminate + .box{background:var(--accent);border-color:var(--accent)}
   .pall input:indeterminate + .box::after{content:'';width:8px;height:2px;background:#fff;border-radius:1px}
   /* v1.28：图集工具条（默认视图 / 选择模式同一块工具条切换） */
-  .gtools{margin:2px 0 4px}
+  .gtools{margin:16px 0 4px}
   .gtools-row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
   .gtools .gbtn{height:40px;padding:0 15px;font-size:13.5px;border-radius:12px}
   .gtools .gbtn[disabled]{opacity:.42;cursor:default;box-shadow:none}
@@ -630,7 +639,7 @@
   .gtools .seln b{color:var(--ink);font-weight:700}
   .btn-ghost{background:transparent;color:var(--muted);border:1px dashed var(--line-2);box-shadow:none}
   .btn-ghost:hover{color:var(--ink);border-color:var(--muted);background:var(--soft)}
-  .pickbar{display:flex;align-items:center;gap:12px;padding:7px 8px 7px 14px;border:1px solid var(--line);border-radius:14px;background:var(--soft)}
+  .pickbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:8px 8px 8px 14px;border:1px solid var(--line);border-radius:14px;background:var(--soft)}
   .pickbar .gbtn{height:34px;padding:0 13px;font-size:13px}
   .thumb-chk{position:absolute;top:7px;right:7px;width:22px;height:22px;border-radius:50%;border:1.5px solid rgba(255,255,255,.92);background:rgba(0,0,0,.32);display:flex;align-items:center;justify-content:center;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);transition:background .12s,border-color .12s,transform .12s;z-index:2}
   .thumb-chk::after{content:'';width:5px;height:9px;border:2px solid #fff;border-top:0;border-left:0;transform:rotate(45deg) translate(-1px,-1px);opacity:0;transition:opacity .1s}
@@ -651,6 +660,8 @@
   .lb-media.playing .lb-livehint{opacity:0}
   .lb-dl.lb-ghost{background:rgba(255,255,255,.14);color:#fff;box-shadow:none;border:1px solid rgba(255,255,255,.24)}
   .lb-dl.lb-ghost:hover{background:rgba(255,255,255,.24)}
+  .lb-dl.lb-bad{background:rgba(229,72,77,.92);border-color:rgba(229,72,77,.92);color:#fff}
+  .lb-dl[disabled]{opacity:.72;cursor:default}
   .lb-dl[hidden]{display:none!important}
   .lb-mute{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(0,0,0,.55);color:#fff;font-size:12px;font-weight:600;padding:6px 12px;border-radius:999px;pointer-events:none;white-space:nowrap;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);z-index:2}
   .ppv{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer}
@@ -732,7 +743,7 @@
   .lightbox.multi .lb-nav{display:grid}
   .lb-prev{left:20px}
   .lb-next{right:20px}
-  .lb-bar{position:absolute;left:0;right:0;bottom:24px;z-index:3;display:flex;align-items:center;justify-content:center;gap:14px;color:#fff}
+  .lb-bar{position:absolute;left:0;right:0;bottom:24px;z-index:3;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px 14px;padding:0 16px;color:#fff}
   .lb-count{font-size:13px;letter-spacing:.06em;color:rgba(255,255,255,.78);font-variant-numeric:tabular-nums;display:none}
   .lightbox.multi .lb-count{display:inline}
   .lb-dl{border:0;cursor:pointer;font:inherit;font-size:13.5px;font-weight:650;border-radius:999px;padding:10px 18px;background:#fff;color:#16171B;display:inline-flex;align-items:center;gap:7px;box-shadow:0 10px 30px rgba(0,0,0,.35);transition:transform .15s}
@@ -754,7 +765,7 @@
     .wrap{padding:18px 16px 70px}
     .top{margin-bottom:30px; gap:8px}
     .top-right{gap:6px}
-    .pill{display:none}
+    .top .pill{display:none}
     .about-btn{padding:8px}
     .about-btn span{display:none}
     .body{padding:16px 16px 18px}
@@ -1112,7 +1123,7 @@
   <div class="about-sheet" role="dialog" aria-modal="true" aria-label="关于清影">
     <button class="about-close" id="aboutClose" type="button" aria-label="关闭">✕</button>
     <div class="about-head"><span class="mark about-mark"></span><div><b>清影</b><em>LOCAL</em></div></div>
-    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.30</span>本地去水印解析 · 2026-12-30</p>
+    <p class="about-sub"><span class="about-ver" id="aboutVer">v1.31</span>本地去水印解析 · 2026-12-31</p>
     <div class="about-meta">
       <span>仅本机运行 · 127.0.0.1:8070</span>
       <span>解析引擎 media-parser（MIT）</span>
@@ -1129,6 +1140,14 @@
       <button class="atab" type="button" role="tab" data-tab="qa">Q&amp;A</button>
     </div>
     <div class="apane on" id="apane-log" role="tabpanel"><div class="log">
+      <div class="logv"><div class="logv-h"><b>v1.31</b><span>2026-12-31</span></div><ul>
+        <li>解析结果排版：多图工具条、选择下载条、缩略图网格的内外边距统一调整，窄窗口下不再挤压或贴边</li>
+        <li>浏览器扩展右键菜单精简：去掉二级菜单，「解析这个链接 / 解析当前页面 / 加入批量列表」一步直达</li>
+        <li>图片预览新增「复制图片」：把当前预览的图片直接写进系统剪贴板，并给出成功或失败原因</li>
+        <li>批量解析新增「最近解析记录」：保留最近的批量任务，点一下即可回看并重新解析</li>
+        <li>下载记录新增资源缩略图；图片类下载按原始链接记为一条，加载失败时显示默认图标</li>
+        <li>三个页面页头统一：同一容器宽度、同一间距与对齐基准，切换页面不再出现位置跳动</li>
+      </ul></div>
       <div class="logv"><div class="logv-h"><b>v1.30</b><span>2026-12-30</span></div><ul>
         <li>统一内容模型：解析结果的内容条目、资源档位与平台扩展覆盖全部平台，主页与批量页使用同一套结果</li>
         <li>更新窗口：关闭后更新继续在后台进行，重复入口复用同一窗口，窗口可拖动并显示品牌图标</li>
@@ -1387,7 +1406,7 @@
                   <div class="xgb-col">
                     <div class="xgb-sec">所有扩展程序</div>
                     <div class="xgb-card">
-                      <div class="xgb-ct"><span class="xgb-ic"></span><div><b>清影 Cookie 助手 <em>1.3.0</em></b><p>读取当前浏览器里已登录平台的 Cookie，一键发送给本机清影（127.0.0.1:8070）</p></div></div>
+                      <div class="xgb-ct"><span class="xgb-ic"></span><div><b>清影 Cookie 助手 <em>1.4.0</em></b><p>读取当前浏览器里已登录平台的 Cookie，一键发送给本机清影（127.0.0.1:8070）</p></div></div>
                       <div class="xgb-meta">ID：hfafbgpmiekmcbiedfneedlmlfhnofep<br>检查视图：<u>Service Worker</u></div>
                       <div class="xgb-cb"><span class="xgb-btn sm">详情</span><span class="xgb-btn sm">移除</span><span class="xgb-rr">↻ <i class="xg-tog on"></i></span></div>
                     </div>
@@ -1412,7 +1431,7 @@
                     <span class="xgb-btn ghost">更新</span>
                   </div>
                   <div class="xgb-card">
-                    <div class="xgb-ct"><span class="xgb-ic"></span><div><b>清影 Cookie 助手 <em>1.3.0</em></b><p>读取当前浏览器里已登录平台的 Cookie，一键发送给本机清影（127.0.0.1:8070）</p></div></div>
+                    <div class="xgb-ct"><span class="xgb-ic"></span><div><b>清影 Cookie 助手 <em>1.4.0</em></b><p>读取当前浏览器里已登录平台的 Cookie，一键发送给本机清影（127.0.0.1:8070）</p></div></div>
                     <div class="xgb-meta">ID：hfafbgpmiekmcbiedfneedlmlfhnofep<br>检查视图：<u>服务工作进程</u></div>
                     <div class="xgb-cb"><span class="xgb-btn sm">详细信息</span><span class="xgb-btn sm">删除</span><span class="xgb-rr">↻ <i class="xg-tog on"></i></span></div>
                   </div>
@@ -1484,7 +1503,7 @@
       </div>
       <div class="maint-card">
         <div class="maint-title">版本与更新<i class="u-dot" id="verDot" hidden></i></div>
-        <div class="maint-sub" id="verSub">当前 v1.30 · 2026-12-30</div>
+        <div class="maint-sub" id="verSub">当前 v1.31 · 2026-12-31</div>
         <div class="stat-act"><button class="mini-btn" id="updCheck" type="button">检查更新</button><button class="mini-btn" id="updDo" type="button" disabled>一键更新</button><span class="stat-msg" id="updMsg"></span><div class="upd-bar" id="updBar" hidden><i id="updBarFill"></i></div></div>
       </div>
       <div class="maint-card">
@@ -1586,6 +1605,7 @@
     <div class="lb-sizes" id="lbSizes"></div>
     <span class="lb-count" id="lbCount"></span>
     <button class="lb-dl" id="lbDl" type="button"></button>
+    <button class="lb-dl lb-ghost" id="lbCopy" type="button" hidden></button>
     <button class="lb-dl lb-ghost" id="lbDlLive" type="button" hidden></button>
     <button class="lb-dl lb-ghost" id="lbDlLivp" type="button" hidden></button>
   </div>
@@ -1614,7 +1634,9 @@
     share: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4"/><path d="m8 7.5 4-3.5 4 3.5"/><path d="M5 12.5V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5.5"/></svg>',
     folder: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2 2 0 0 1 5 5.5h3.6l2 2H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>',
     zip: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3.2"/><path d="M12 4.5v2.2M12 8.4v1.8M12 11.9v1.8M12 15.4v1.6M10.4 7.3h3.2M10.4 10.8h3.2"/></svg>',
-    pick: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4.2"/><path d="m8.2 12.3 2.5 2.5 5.1-5.3"/></svg>'
+    pick: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4.2"/><path d="m8.2 12.3 2.5 2.5 5.1-5.3"/></svg>',
+    copy: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.4"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></svg>',
+    ok: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 12.5 5 5 10-11"/></svg>',
   };
 
   function showError(msg, action){
@@ -3458,8 +3480,66 @@ function multiBlock(d){
 
   /* ---- 预览层（视频 / 图片，点蒙层或 Esc 关闭） ---- */
   const lb = $('#lightbox'), lbStage = $('#lbStage'), lbCount = $('#lbCount'),
-        lbPrev = $('#lbPrev'), lbNext = $('#lbNext'), lbDl = $('#lbDl'), lbDlLive = $('#lbDlLive'), lbDlLivp = $('#lbDlLivp');
+        lbPrev = $('#lbPrev'), lbNext = $('#lbNext'), lbDl = $('#lbDl'), lbDlLive = $('#lbDlLive'), lbDlLivp = $('#lbDlLivp'),
+        lbCopy = $('#lbCopy');
   let viewer = {type: null, images: [], index: 0, dlLabel: '', sizes: null, sizeIdx: 0, onSize: null};
+
+  /* v1.31：图片预览「复制图片」——读本机代理的图片字节（同源，不涉及跨域），统一转成 PNG 再写入系统剪贴板。
+     只对图片预览显示；视频 / 失败兜底层隐藏。任何一步失败都保留按钮并给出原因，不会退而求其次去复制链接。 */
+  let lbCopyTimer = null;
+  function lbCopyLabel(){ lbCopy.innerHTML = `${svg.copy} 复制图片`; }
+  function lbCopyReset(delay){
+    clearTimeout(lbCopyTimer);
+    lbCopyTimer = setTimeout(() => { if (viewer.type === 'image') { lbCopyLabel(); lbCopy.classList.remove('lb-bad'); } }, delay || 1800);
+  }
+  function lbCopyFlash(html, bad, sticky){
+    clearTimeout(lbCopyTimer);
+    lbCopy.innerHTML = html;
+    lbCopy.classList.toggle('lb-bad', !!bad);
+    if (!sticky) lbCopyReset(bad ? 2600 : 1800);
+  }
+  function lbReadImage(src){
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => { try { resolve(img); } catch (e) { reject(e); } };
+      img.onerror = () => reject(new Error('图片读取失败'));
+      img.src = src;
+    });
+  }
+  async function lbImagePng(src){
+    let bmp = null;
+    try { bmp = await createImageBitmap(await (await fetch(src, {cache: 'force-cache'})).blob()); } catch (e) { bmp = null; }
+    let w, h, draw;
+    if (bmp && bmp.width && bmp.height) { w = bmp.width; h = bmp.height; draw = (ctx) => ctx.drawImage(bmp, 0, 0); }
+    else { const img = await lbReadImage(src); w = img.naturalWidth; h = img.naturalHeight; draw = (ctx) => ctx.drawImage(img, 0, 0); }
+    if (!w || !h) throw new Error('图片尺寸无效');
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    draw(c.getContext('2d'));
+    const png = await new Promise(res => c.toBlob(res, 'image/png'));
+    if (!png) throw new Error('图片转换失败');
+    return png;
+  }
+  async function copyCurrentImage(){
+    const im = viewer.type === 'image' && viewer.images[viewer.index];
+    if (!im || lbCopy.dataset.busy === '1') return;
+    if (!im.src) { lbCopyFlash('这张图暂时没有可复制的地址', true); return; }
+    if (!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem)) { lbCopyFlash('当前浏览器不支持复制图片', true); return; }
+    lbCopy.dataset.busy = '1'; lbCopy.disabled = true; lbCopy.classList.remove('lb-bad');
+    lbCopy.innerHTML = '正在复制…';
+    try {
+      const png = await lbImagePng(im.src);
+      await navigator.clipboard.write([new ClipboardItem({'image/png': png})]);
+      lbCopy.dataset.busy = ''; lbCopy.disabled = false;
+      lbCopyFlash(`${svg.ok} 已复制到剪贴板`, false);
+    } catch (e) {
+      lbCopy.dataset.busy = ''; lbCopy.disabled = false;
+      const msg = (e && e.name === 'NotAllowedError') ? '剪贴板权限被拒绝，请允许后重试'
+                : (e && e.name === 'NotReadableError') ? '系统剪贴板暂时不可用'
+                : ((e && e.message) || '图片复制失败');
+      lbCopyFlash('复制失败：' + msg, true, false);
+    }
+  }
+  if (lbCopy) { lbCopy.innerHTML = `${svg.copy} 复制图片`; lbCopy.addEventListener('click', (e) => { e.stopPropagation(); copyCurrentImage(); }); }
 
   function setScrollLock(on){ document.documentElement.style.overflow = on ? 'hidden' : ''; }
 
@@ -3543,6 +3623,7 @@ function multiBlock(d){
     lbDl.onclick = () => previewDownload(o, lbDl);
     if (lbDlLive) lbDlLive.hidden = true;
     if (lbDlLivp) lbDlLivp.hidden = true;
+    if (lbCopy) lbCopy.hidden = true;
     lb.classList.add('show');
     setScrollLock(true);
     const szEl = $('#lbSizes');
@@ -3597,6 +3678,7 @@ function multiBlock(d){
       lbDl.onclick = downloadFlow;
       if (lbDlLive) lbDlLive.hidden = true;
       if (lbDlLivp) lbDlLivp.hidden = true;
+      if (lbCopy) lbCopy.hidden = true;
       lb.classList.add('show');
       setScrollLock(true);
     };
@@ -3611,6 +3693,7 @@ function multiBlock(d){
     lbDl.onclick = downloadFlow;
     if (lbDlLive) lbDlLive.hidden = true;
     if (lbDlLivp) lbDlLivp.hidden = true;
+    if (lbCopy) lbCopy.hidden = true;
     lb.classList.add('show');
     setScrollLock(true);
     const vid = lbStage.querySelector('video');
@@ -3643,6 +3726,12 @@ function multiBlock(d){
       if (lbDlLivp) { lbDlLivp.hidden = true; lbDlLivp.onclick = null; }
     }
     lbDl.onclick = () => trigger(im.download);
+    if (lbCopy) {
+      lbCopy.hidden = false;
+      lbCopy.disabled = false; lbCopy.dataset.busy = '';
+      lbCopy.classList.remove('lb-bad');
+      clearTimeout(lbCopyTimer); lbCopyLabel();
+    }
     lb.classList.toggle('multi', images.length > 1);
     const szEl = $('#lbSizes');
     if (viewer.sizes && viewer.sizes.length > 1) {

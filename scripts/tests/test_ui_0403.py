@@ -151,19 +151,24 @@ module.exports = { created, calls, get onClicked() { return onClicked; }, get on
             except OSError:
                 pass
 
-    def test_menu_has_two_parent_groups(self):
+    def test_menu_is_single_level(self):
+        """v1.31：右键菜单精简为一级 —— 不再有父菜单，链接与页面各自只出现对应的一层菜单项。"""
         menus = {m["id"]: m for m in self.out["menus"]}
-        self.assertEqual(menus["qy-m-parse"]["title"], "用清影解析并下载")
-        self.assertEqual(menus["qy-m-batch"]["title"], "加入清影批量列表")
-        self.assertEqual(menus["qy-parse-link"]["parentId"], "qy-m-parse")
-        self.assertEqual(menus["qy-parse-page"]["parentId"], "qy-m-parse")
-        self.assertEqual(menus["qy-batch-link"]["parentId"], "qy-m-batch")
-        self.assertEqual(menus["qy-batch-page"]["parentId"], "qy-m-batch")
-        self.assertEqual(menus["qy-parse-link"]["title"], "解析这个链接")
-        self.assertEqual(menus["qy-batch-link"]["title"], "加入这个链接")
+        self.assertNotIn("qy-m-parse", menus)
+        self.assertNotIn("qy-m-batch", menus)
+        for mid in ("qy-parse-link", "qy-parse-page", "qy-batch-link", "qy-batch-page"):
+            self.assertIn(mid, menus)
+            self.assertNotIn("parentId", menus[mid], mid)
+        self.assertEqual(menus["qy-parse-link"]["contexts"], ["link"])
+        self.assertEqual(menus["qy-batch-link"]["contexts"], ["link"])
+        self.assertEqual(menus["qy-parse-page"]["contexts"], ["page", "video", "image"])
+        self.assertEqual(menus["qy-batch-page"]["contexts"], ["page", "video", "image"])
+        self.assertEqual(menus["qy-parse-link"]["title"], "用清影解析这个链接")
+        self.assertEqual(menus["qy-batch-link"]["title"], "把这个链接加入清影批量列表")
         # 平台范围提示不再塞在括号里（避免误读）
         for m in menus.values():
-            self.assertNotIn("自动找视频帖子", m["title"])
+            if "title" in m:
+                self.assertNotIn("自动找视频帖子", m["title"])
 
     def test_unsupported_page_parse_feedback(self):
         t = self.out["afterBadParse"]["toast"]

@@ -6,7 +6,7 @@
 
 抖音 / 小红书 / 快手 / B 站 / 视频号 / 微博 / 知乎 等 50+ 平台，以及 YouTube / X（Twitter）/ TikTok —— 无水印视频、图集、实况、封面、音频一次拿全。
 
-![version](https://img.shields.io/badge/version-v1.30-FF6A2B?style=flat-square)
+![version](https://img.shields.io/badge/version-v1.31-FF6A2B?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![license](https://img.shields.io/badge/license-MIT-2EA043?style=flat-square)
@@ -197,6 +197,16 @@ LICENSE                      MIT
 
 本项目代码以 [MIT License](LICENSE) 开源。内嵌的解析引擎 [media-parser](app/vendor-media-parser) 同样为 MIT；`yt-dlp`（Unlicense）、`ffmpeg`、`quickjs-ng`（MIT）等组件版权归各自作者，本项目仅做本机集成，不代表它们认可本工具的使用方式。
 
+
+## 最近一次改动要点（v1.31）
+
+- **解析结果排版**：多图工具条与上方标题 / 描述之间补足间距，选择下载条、缩略图网格允许换行，窄窗口下不再挤压或贴边；所有平台共用同一套解析结果卡片与图片预览层。
+- **扩展右键菜单精简为一级**：原来「父菜单 → 子菜单」两层，现在链接上直接是「用清影解析这个链接 / 把这个链接加入清影批量列表」，页面上直接是「用清影解析当前页面 / 把当前页面加入清影批量列表」，菜单项 id 与点击逻辑不变。
+- **图片预览新增「复制图片」**：底栏「下载这张」旁边新增按钮，把当前预览图片按 PNG 写入系统剪贴板（读本机代理的同源图片字节，不是复制链接）；成功 / 失败都有明确提示，剪贴板权限被拒、系统剪贴板不可用时显示原因。
+- **批量解析页新增「最近解析记录」**：保留最近 8 次批量任务的链接组与结果概况（成功 / 失败条数、时间），点一条即可把链接回填并重新解析；支持单条删除与清空全部。与主页「最近解析」分开存放（`qingying.batch.history.v1`）。
+- **下载记录新增资源缩略图**：记录写入时带上缩略图来源（任务封面或图片原始链接），列表左侧显示 52px 缩略图；没有外链时用本机已下载图片（`/api/history/thumb`，只读下载目录 / 缓存内的图片），加载失败自动回落到类型角标；旧记录没有 `thumb` 字段仍可正常显示。
+- **三个页面页头统一**：同一容器宽度（780）、同一内边距与 `gap:12px / margin-bottom:34px`，右侧按钮结构一致（胶囊 · 主题 · 下载记录 · 批量解析 · 关于清影），开启 `scrollbar-gutter: stable`，切换页面不再出现位置跳动；≤640px 断点三页一致。
+- 浏览器扩展 `1.4.0`（仅右键菜单结构调整）；Windows 增量补丁支持 v1.26 / v1.27 / v1.30 → v1.31，macOS 仍为完整包更新（`patches_macos: []`）。
 
 ## 最近一次改动要点（v1.30）
 
