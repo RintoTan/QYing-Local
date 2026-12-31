@@ -207,18 +207,30 @@ class VersionCheckTests(unittest.TestCase):
         self.assertEqual(p.returncode, 1)
         self.assertIn("CHANGELOG.md", p.stdout)
 
-    # ---- 真实仓库只读 ----
+    # ---- 真实仓库只读（按仓库当前版本动态断言，不再写死历史版本号）----
+    def _repo_version(self):
+        import re, os
+        here = os.path.dirname(os.path.abspath(__file__))
+        root = os.path.dirname(os.path.dirname(here))
+        t = open(os.path.join(root, "app", "qingying_web.py"), encoding="utf-8").read()
+        m = re.search(r'^VERSION\s*=\s*"([^"]+)"', t, re.M)
+        self.assertTrue(m, "qingying_web.py 里找不到 VERSION")
+        return m.group(1)
+
     def test_real_repo_dev_state_passes_dev_check(self):
         p = run(VCHECK)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("1.28", p.stdout)
-        self.assertIn("1.27", p.stdout)
+        self.assertIn(self._repo_version(), p.stdout)
+        self.assertIn("通过", p.stdout)
 
-    def test_real_repo_not_ready_for_130(self):
-        p = run(VCHECK, "--version", "1.30")
-        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+    def test_real_repo_version_flag_covers_all_sources(self):
+        v = self._repo_version()
+        p = run(VCHECK, "--version", v)
         for name in ("app/qingying_web.py", "version.json", "README.md", "关于面板"):
             self.assertIn(name, p.stdout)
+        # 允许的已知差异只有「开发版 VERSION_DATE 与清单 date 不同」；其余任何文件级不一致都视为失败
+        bad = [ln for ln in p.stdout.splitlines() if ln.strip().startswith("✗") and "VERSION_DATE" not in ln]
+        self.assertEqual(bad, [], "版本一致性存在非 VERSION_DATE 的问题：%s" % bad)
 
 
 # --------------------------------------------------------------------------- manifest_check
@@ -344,12 +356,21 @@ class ManifestCheckTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("date 格式错误", r.stdout)
 
-    def test_patches_must_be_empty(self):
+    def test_patches_scheme_b_validated(self):
+        # 方案 B（v1.20–v1.30 已发布版式）：patches 非空时逐条校验 from/url/size/sha256；
+        # 缺字段的补丁条目必须被拒（不再要求 patches 必须为空）
         d = good_manifest()
         d["patches"] = [{"from": "1.27", "url": "https://github.com/x/p.zip"}]
         r = self.check(self.save(d))
         self.assertEqual(r.returncode, 1)
-        self.assertIn("patches 必须为空数组", r.stdout)
+        self.assertIn("patches[0].size", r.stdout)
+        self.assertIn("patches[0].sha256", r.stdout)
+        ok = good_manifest()
+        ok["patches"] = [{"from": "1.27", "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.30/QYing-Local-v1.30-from-1.27-patch.zip",
+                          "size": 123, "sha256": "a" * 64}]
+        ok["require_full"] = False
+        r2 = self.check(self.save(ok))
+        self.assertEqual(r2.returncode, 0, r2.stdout)
 
     def test_require_full_must_be_true(self):
         r = self.check(self.save(good_manifest(require_full=False)))

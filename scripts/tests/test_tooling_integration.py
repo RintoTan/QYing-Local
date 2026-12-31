@@ -433,7 +433,7 @@ class E2ETests(unittest.TestCase):
         e.source = e.commit("bad manifest")
         rc, o, _ = e.plan()
         self.assertEqual(rc, 1, o)
-        self.assertIn("patches 必须为空数组", o["error"])
+        self.assertIn("patches[0].size", o["error"])
 
     def test_asset_error_rejected_by_plan(self):
         e = self.e

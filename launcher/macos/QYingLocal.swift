@@ -10,14 +10,15 @@ import CryptoKit
 import Foundation
 import UniformTypeIdentifiers
 
-let kLauncherVersion = "v1.8.4"
+let kLauncherVersion = "v1.9.0"
 let kRepoSlug = "RintoTan/QYing-Local"
 let kDefaultVersionURL = "https://raw.githubusercontent.com/RintoTan/QYing-Local/main/version.json"
 let kGithubVersionAPIURL = "https://api.github.com/repos/RintoTan/QYing-Local/contents/version.json?ref=main"
 let kGiteeRawVersionURL = "https://gitee.com/rinto-tan/qying-local/raw/main/version.json"
 let kGiteeAPIVersionURL = "https://gitee.com/api/v5/repos/rinto-tan/qying-local/contents/version.json?ref=main"
-let kWebPort = 8070
-let kParserPort = 8051
+// 端口可用环境变量覆盖（测试沙箱用；默认 8070 / 8051）
+let kWebPort = Int(ProcessInfo.processInfo.environment["QYING_WEB_PORT"] ?? "") ?? 8070
+let kParserPort = Int(ProcessInfo.processInfo.environment["QYING_PARSER_PORT"] ?? "") ?? 8051
 
 // MARK: - v1.28 INT-02B-03：更新元数据解析 / 完整性校验（纯函数，便于 macOS 侧单测）
 
@@ -37,31 +38,6 @@ struct QyUpdateInfo {
 struct QyVersionSource {
     let url: URL
     let apiWrapped: Bool              // true = GitHub/Gitee API contents（base64 包裹）
-}
-
-/// 更新地址只允许 HTTPS（明文 HTTP 一律拒绝，即使后续有 SHA-256 校验）
-func qyIsHTTPURL(_ u: URL) -> Bool {
-    return (u.scheme ?? "").lowercased() == "https"
-}
-
-func qyAllowedUpdateHost(_ host: String?) -> Bool {
-    guard let h = host?.lowercased(), !h.isEmpty else { return false }
-    if h == "github.com" || h.hasSuffix(".github.com") || h == "githubusercontent.com" || h.hasSuffix(".githubusercontent.com") { return true }
-    if h == "gitee.com" || h.hasSuffix(".gitee.com") || h == "gitee.io" || h.hasSuffix(".gitee.io") { return true }
-    return false
-}
-
-func qyIsValidSHA256(_ s: String) -> Bool {
-    let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard t.count == 64 else { return false }
-    return t.unicodeScalars.allSatisfy { v in
-        (v.value >= 48 && v.value <= 57) || (v.value >= 65 && v.value <= 70) || (v.value >= 97 && v.value <= 102)
-    }
-}
-
-func qyNormalizeSHA256(_ s: String) -> String? {
-    let t = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    return qyIsValidSHA256(t) ? t : nil
 }
 
 /// 解析 version.json。返回 (info, nil) 或 (nil, 错误说明)。
@@ -259,6 +235,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // 运行状态
     var version = ""
+    var gateToken = ""
+    var startupRecoverNote: String?
+    var pendingSelftest: QyManifestV2?
+    var selfTest = false
+    var installTest = false
     var state: SvcState = .stopped
     var startDeadline: Date?
     var autoOpen = false
@@ -282,12 +263,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         buildMenu()
         log("==== launcher \(kLauncherVersion) start · appDir=\(appDir.path) ====")
 
+        // MAC-03：上次更新中断的恢复（必须在启动服务之前处理）
+        let recDeps = QyUpdateDeps(fetch: { _, _ in false }, stopServices: {}, startServices: {}, healthCheck: { _ in false },
+                                   acquireGate: { false }, releaseGate: {}, log: { self.log("recover: " + $0) }, healthTimeout: 1)
+        if let note = qyRecoverIfNeeded(appDir: appDir, stateDir: updateStateDir(), deps: recDeps) {
+            log("startup recovery: \(note)")
+            startupRecoverNote = note
+        }
+
         // CLI: --install-zip <zip>  离线安装/测试用（无界面）
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--install-zip"), i + 1 < args.count {
             let zip = URL(fileURLWithPath: args[i + 1])
             silentInstall(zip: zip)
             return
+        }
+
+        // CLI: --selftest-install  干净环境首次安装自检：建 venv → 起服务 → ping（RESET-03B）
+        if args.contains("--selftest-install") {
+            selfTest = true
+            installTest = true
+        }
+
+        // CLI: --selftest-fetch <manifest.json>  只用真实 HTTPS 下载 + 校验这一段（RESET-03B）
+        if let i = args.firstIndex(of: "--selftest-fetch"), i + 1 < args.count {
+            runSelfTestFetch(args[i + 1])
+            return
+        }
+
+        // CLI: --selftest-update <manifest.json>  MAC-04：无界面走完整更新链路（真实服务 + 真实文件 + 真实闸门）
+        if let i = args.firstIndex(of: "--selftest-update"), i + 1 < args.count {
+            selfTest = true
+            beginSelfTestUpdate(args[i + 1])
+            // 不 return：继续走正常启动（起服务），服务就绪后由 startSelfTestIfNeeded 接管
         }
 
         // CLI: --ui-preview <dir>  离屏渲染 关于/日志 窗口快照（开发自检）
@@ -322,6 +330,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let py = py else { return }
             self.pythonURL = py
             self.startServices(open: ProcessInfo.processInfo.environment["QYING_AUTOSTART"] != "1")
+            self.startSelfTestIfNeeded()
+            self.startInstallTestIfNeeded()
+            if let note = self.startupRecoverNote {
+                self.startupRecoverNote = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    _ = self.alert("上次更新未完成", note + "\n\n日志：\(self.launcherLogURL.path)")
+                }
+            }
         }
         launched = true
 
@@ -373,6 +389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// 首次启动就绪提示（只出现一次）；退回菜单栏/托盘继续运行的心智
     func showReadyTipOnce() {
+        if selfTest { return }
         let key = "qy_ready_tip_v1"
         if UserDefaults.standard.bool(forKey: key) { return }
         UserDefaults.standard.set(true, forKey: key)
@@ -407,6 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var pendingOpen = false
     var exitAfterServiceGone = false
     var intentionalStop = false
+    var stoppedPids = Set<Int32>()          // 由我们主动停掉的子进程 pid（其退出不得触发启动器退出）
     var launched = false
 
     // MARK: - 路径
@@ -417,6 +435,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var candidates = [bundleParent, bundleParent.appendingPathComponent("app"), bundleParent.deletingLastPathComponent()]
         if let i = CommandLine.arguments.firstIndex(of: "--app-dir"), i + 1 < CommandLine.arguments.count {
             candidates.insert(URL(fileURLWithPath: CommandLine.arguments[i + 1]), at: 0)
+        }
+        if let envDir = ProcessInfo.processInfo.environment["QYING_APP_DIR"], !envDir.isEmpty {
+            candidates.insert(URL(fileURLWithPath: envDir), at: 0)
         }
         for c in candidates {
             if fm.fileExists(atPath: c.appendingPathComponent("qingying_run.py").path) {
@@ -598,6 +619,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func stopServicesSync() {
         if let p = child, p.isRunning {
+            stoppedPids.insert(p.processIdentifier)
+            if stoppedPids.count > 16 { stoppedPids.removeAll() ; stoppedPids.insert(p.processIdentifier) }
             kill(p.processIdentifier, SIGTERM)
             let deadline = Date().addingTimeInterval(5)
             while p.isRunning && Date() < deadline { usleep(120_000) }
@@ -625,6 +648,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         p.terminationHandler = { [weak self] proc in
             DispatchQueue.main.async {
                 guard let self = self else { return }
+                // 主动停止的旧子进程（重启 / 更新 / 退出流程）：只清引用，绝不触发启动器退出
+                if self.stoppedPids.remove(proc.processIdentifier) != nil {
+                    if self.child === proc { self.child = nil }
+                    return
+                }
                 if self.child === proc {
                     self.child = nil
                     if self.intentionalStop || self.state == .stopping { return }
@@ -658,13 +686,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         FileManager.default.isExecutableFile(atPath: u.path)
     }
 
+    /// 探测 python3 的 major*100+minor（不能执行/解析失败返回 nil）
+    func pythonMajorMinor(_ exe: String) -> Int? {
+        let (rc, out) = runCapture(exe, ["-c", "import sys;print(sys.version_info[0]*100+sys.version_info[1])"])
+        guard rc == 0 else { return nil }
+        return Int(out.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// 选一个 >= 3.10 的 python3（requirements 里 requests==2.33 需要 3.10+；系统自带的 /usr/bin/python3 是 3.9）
     func findSystemPython() -> String? {
-        for c in ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"] where FileManager.default.isExecutableFile(atPath: c) {
-            return c
+        var cands: [String] = []
+        let (_, shOut) = runCapture("/bin/sh", ["-c", "command -v python3 2>/dev/null"])
+        let viaPath = shOut.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !viaPath.isEmpty { cands.append(viaPath) }
+        cands += ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/Library/Frameworks/Python.framework/Versions/Current/bin/python3", "/usr/bin/python3"]
+        var best: String? = nil
+        var bestV = 0
+        for c in cands where FileManager.default.isExecutableFile(atPath: c) {
+            if let v = pythonMajorMinor(c), v >= 310, v > bestV { best = c; bestV = v }
         }
-        let (_, p) = runCapture("/usr/bin/which", ["python3"])
-        let t = p.trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? nil : t
+        return best
     }
 
     func ensurePython(_ done: @escaping (URL?) -> Void) {
@@ -675,7 +716,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         if let bundled = mainBundledPython() { done(bundled); return }
         guard let sys = findSystemPython() else {
-            alert("没有找到 Python 3", "macOS 启动器需要 Python 3 来运行清影。\n\n请先安装 Python 3（官网或 Homebrew），或运行 app/start.command。")
+            alert("没有找到可用的 Python 3.10+", "macOS 启动器需要 Python 3.10 或更高版本（系统自带的 /usr/bin/python3 是 3.9，依赖装不上）。\n\n请安装 Python 3.10+（python.org 官方安装包，或 Homebrew：brew install python），或运行 app/start.command。")
+            if installTest {
+                print("SELFTEST_INSTALL ok=false msg=no python>=3.10")
+                fflush(stdout)
+                exit(4)
+            }
             done(nil)
             return
         }
@@ -930,12 +976,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         log("check update, current=\(cur), sources=\(sources.count)")
         DispatchQueue.global().async {
             var best: QyUpdateInfo?
+            var bestV2: QyManifestV2?
             var lastErr = ""
             for src in sources {
                 let (payload, err) = qyFetchVersionSource(src)
                 if let payload = payload {
                     let (info, perr) = qyParseVersionManifest(payload)
                     if let info = info {
+                        let (v2, _) = qyParseManifestV2(payload)
+                        if let v2 = v2, bestV2 == nil || qyVerCmp(v2.version, bestV2!.version) > 0 { bestV2 = v2 }
                         if best == nil || self.compareVer(info.version, best!.version) > 0 { best = info }
                         if self.compareVer(info.version, cur) > 0 { break }   // 已拿到比当前新的清单，不再查后续源
                     } else {
@@ -961,10 +1010,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.alert("已是最新版本", "当前 v\(cur)，仓库最新 v\(latest)。")
                     return
                 }
-                let msg = "当前 v\(cur) → 最新 v\(latest)\(info.date.isEmpty ? "" : "（\(info.date)）")\n\n\(shortNotes)\n\n「安装更新」会下载 macOS 源码包，保留登录态 / 下载记录 / 历史。\n\(qyUpdateModeNote(info))"
+                let patch = bestV2.flatMap { qySelectPatch($0, current: cur, launcherVersion: kLauncherVersion) }
+                var modeLine = qyUpdateModeNote(info)
+                if let p = patch {
+                    let kb = max(1, (p.asset.size ?? 0) / 1024)
+                    modeLine = "本次为增量更新：只下载变化的文件（约 \(kb) KB，补丁 SHA-256 校验），备份当前程序文件后替换；下载记录 / 登录态 / 设置保持不变。"
+                } else if let f = bestV2?.full {
+                    let mb = max(1.0, Double(f.size ?? 0) / 1048576.0)
+                    modeLine = String(format: "本次为完整包更新（约 %.1f MB，SHA-256 校验），备份后替换程序文件；用户数据保持不变。", mb)
+                }
+                let msg = "当前 v\(cur) → 最新 v\(latest)\(info.date.isEmpty ? "" : "（\(info.date)）")\n\n\(shortNotes)\n\n「安装更新」会下载 macOS 更新包，保留登录态 / 下载记录 / 历史。\n\(modeLine)"
                 let r = self.alert("发现新版本 v\(latest)", msg, ["安装更新", "前往 Releases", "以后再说"])
                 if r == 0 {
-                    self.resolveAssetAndInstall(info: info)
+                    if let v2 = bestV2, v2.full != nil || patch != nil {
+                        self.runUpdateFlow(v2)
+                    } else {
+                        self.resolveAssetAndInstall(info: info)
+                    }
                 } else if r == 1 {
                     if let u = URL(string: "https://github.com/\(kRepoSlug)/releases/latest") { NSWorkspace.shared.open(u) }
                 }
@@ -1013,6 +1075,264 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     }
                 }
             }
+        }
+    }
+
+    // MARK: - MAC-03：macOS 原生更新（补丁 / 完整包 / 状态机 / 锁 / 启动器自更新）
+
+    func updateStateDir() -> URL {
+        if let e = ProcessInfo.processInfo.environment["QYING_STATE_DIR"], !e.isEmpty {
+            let u = URL(fileURLWithPath: e)
+            try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+            return u
+        }
+        let u = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support/QYingLocal/update")
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
+
+    func backupRootDir() -> URL {
+        if let e = ProcessInfo.processInfo.environment["QYING_BACKUP_DIR"], !e.isEmpty {
+            let u = URL(fileURLWithPath: e)
+            try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+            return u
+        }
+        let u = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support/QYingLocal/backups")
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
+
+    /// 同步 POST 到本机服务的更新锁接口（与 Windows 启动器共用同一闸门）
+    func gateCall(_ path: String, _ body: [String: Any]) -> (Int, [String: Any]) {
+        guard let u = URL(string: "http://127.0.0.1:\(kWebPort)\(path)") else { return (0, [:]) }
+        var req = URLRequest(url: u)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 3
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        let sem = DispatchSemaphore(value: 0)
+        var code = 0
+        var obj: [String: Any] = [:]
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 3
+        cfg.connectionProxyDictionary = [:]
+        let sess = URLSession(configuration: cfg)
+        let task = sess.dataTask(with: req) { d, r, _ in
+            code = (r as? HTTPURLResponse)?.statusCode ?? 0
+            if let d = d, let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] { obj = o }
+            sem.signal()
+        }
+        task.resume()
+        _ = sem.wait(timeout: .now() + 4)
+        sess.finishTasksAndInvalidate()
+        return (code, obj)
+    }
+
+    func gateAcquire() -> Bool {
+        let (code, obj) = gateCall("/api/update/lock/acquire", ["owner": "macos-launcher", "pid": Int(getpid())])
+        if code == 200, let t = obj["token"] as? String, !t.isEmpty {
+            gateToken = t
+            return true
+        }
+        log("gate acquire refused: HTTP \(code) \(obj["error"] as? String ?? "")")
+        return false
+    }
+
+    func gateRelease() {
+        guard !gateToken.isEmpty else { return }
+        _ = gateCall("/api/update/lock/release", ["token": gateToken])
+        gateToken = ""
+    }
+
+    /// 用新引擎执行一次更新（补丁优先，无匹配补丁走完整包）；状态机/备份/回滚/锁都在 QyUpdateCore 里
+    func runUpdateFlow(_ mf: QyManifestV2) {
+        guard !busy else { return }
+        busy = true
+        updateUI()
+        let cur = installedVersion()
+        let installRoot = appDir.deletingLastPathComponent()
+        let stateDir = updateStateDir()
+        let bRoot = backupRootDir()
+        log("runUpdateFlow to=\(mf.version) current=\(cur) launcher=\(kLauncherVersion)")
+        DispatchQueue.global().async {
+            let deps = QyUpdateDeps(
+                fetch: { url, dest in self.download(url: url, to: dest) },
+                stopServices: { DispatchQueue.main.sync { self.stopServicesSync() } },
+                startServices: { DispatchQueue.main.sync { self.startServices(open: false) } },
+                healthCheck: { expected in (self.pingVersionSync() ?? "") == expected },
+                acquireGate: { self.gateAcquire() },
+                releaseGate: { self.gateRelease() },
+                log: { self.log("update: " + $0) },
+                healthTimeout: 90)
+            let outcome = qyRunUpdate(installRoot: installRoot, appDir: self.appDir, stateDir: stateDir,
+                                      backupRoot: bRoot, manifest: mf, current: cur,
+                                      launcherVersion: qyNormVer(kLauncherVersion), deps: deps)
+            self.log("runUpdateFlow outcome ok=\(outcome.ok) mode=\(outcome.mode) msg=\(outcome.message)")
+            DispatchQueue.main.async {
+                self.busy = false
+                self.updateUI()
+                if outcome.ok {
+                    if let la = mf.launcher, qyVerCmp(la.version, kLauncherVersion) > 0 {
+                        let r = self.alert("应用已更新到 v\(mf.version)",
+                                           "启动器可从 v\(kLauncherVersion) 升级到 v\(la.version)。\n升级时启动器会自动重启；若新启动器启动失败会自动回到旧版。",
+                                           ["升级启动器", "以后再说"])
+                        if r == 0 { self.startLauncherUpdate(la) } else { self.alert("更新完成", "已更新到 v\(mf.version)。") }
+                    } else {
+                        self.alert("更新完成", "已更新到 v\(mf.version)（\(outcome.mode == "patch" ? "增量补丁" : "完整包")）。")
+                    }
+                } else {
+                    self.alert("更新失败", outcome.message + "\n\n日志：\(self.launcherLogURL.path)")
+                }
+            }
+        }
+    }
+
+    /// RESET-03B：只跑「清单资产 → 真实 HTTPS 下载 → size/SHA-256 校验」这一段，用启动器自己的下载代码路径
+    func runSelfTestFetch(_ manifestPath: String) {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: manifestPath)) else {
+            print("SELFTEST_FETCH ok=false msg=manifest unreadable"); exit(2)
+        }
+        let parsed = qyParseManifestV2(data)
+        guard let m = parsed.0 else {
+            print("SELFTEST_FETCH ok=false msg=\(parsed.1 ?? "invalid manifest")"); exit(2)
+        }
+        let asset = m.full ?? m.patches.first?.asset
+        guard let a = asset else { print("SELFTEST_FETCH ok=false msg=no macos asset"); exit(2) }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("qy-fetch-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        let dest = tmp.appendingPathComponent("asset.zip")
+        let t0 = Date()
+        let got = qyDownloadVerified(candidates: a.urls, dest: dest, expectedSha: a.sha256, expectedSize: a.size,
+                                     fetch: { u, d in self.download(url: u, to: d) },
+                                     log: { self.log("fetch: " + $0) })
+        let secs = String(format: "%.1f", Date().timeIntervalSince(t0))
+        let bytes = qyFileSize(dest) ?? 0
+        let sha = qySha256File(dest) ?? ""
+        self.log("selftest-fetch ok=\(got.ok) bytes=\(bytes) secs=\(secs) msg=\(got.message)")
+        print("SELFTEST_FETCH ok=\(got.ok) bytes=\(bytes) sha256=\(sha) secs=\(secs) msg=\(got.message)")
+        try? FileManager.default.removeItem(at: tmp)
+        exit(got.ok ? 0 : 1)
+    }
+
+    // MARK: - MAC-04：整链路自检（GUI 二进制 + 真实服务 + 真实更新核心）
+
+    func beginSelfTestUpdate(_ manifestPath: String) {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: manifestPath)) else {
+            print("SELFTEST_UPDATE ok=false msg=manifest unreadable")
+            exit(2)
+        }
+        let (mf, err) = qyParseManifestV2(data)
+        guard let manifest = mf else {
+            print("SELFTEST_UPDATE ok=false msg=\(err ?? "invalid manifest")")
+            exit(2)
+        }
+        pendingSelftest = manifest
+    }
+
+    func startInstallTestIfNeeded() {
+        guard installTest else { return }
+        installTest = false
+        DispatchQueue.global().async {
+            let dl = Date().addingTimeInterval(120)
+            while Date() < dl {
+                if let v = self.pingVersionSync() {
+                    print("SELFTEST_INSTALL ok=true version=\(v) appDir=\(self.appDir.path) venv=\(self.pythonURL?.path ?? "-")")
+                    fflush(stdout)
+                    DispatchQueue.main.sync { self.stopServicesSync() }
+                    exit(0)
+                }
+                usleep(300_000)
+            }
+            print("SELFTEST_INSTALL ok=false msg=ping timeout")
+            fflush(stdout)
+            exit(3)
+        }
+    }
+
+    func startSelfTestIfNeeded() {
+        guard let mf = pendingSelftest else { return }
+        pendingSelftest = nil
+        let stateDir = updateStateDir()
+        let bRoot = backupRootDir()
+        let cur = installedVersion()
+        let installRoot = appDir.deletingLastPathComponent()
+        DispatchQueue.global().async {
+            var up = false
+            let deadline = Date().addingTimeInterval(40)
+            while Date() < deadline {
+                if self.pingVersionSync() != nil { up = true; break }
+                usleep(300_000)
+            }
+            if !up {
+                print("SELFTEST_UPDATE ok=false msg=service not up")
+                exit(3)
+            }
+            self.log("selftest: service up, version=\(self.pingVersionSync() ?? "?"), starting update to \(mf.version)")
+            let deps = QyUpdateDeps(
+                fetch: { url, dest in self.download(url: url, to: dest) },
+                stopServices: { DispatchQueue.main.sync { self.stopServicesSync() } },
+                startServices: { DispatchQueue.main.sync { self.startServices(open: false) } },
+                healthCheck: { expected in (self.pingVersionSync() ?? "") == expected },
+                acquireGate: { self.gateAcquire() },
+                releaseGate: { self.gateRelease() },
+                log: { self.log("update: " + $0) },
+                healthTimeout: 90)
+            let outcome = qyRunUpdate(installRoot: installRoot, appDir: self.appDir, stateDir: stateDir,
+                                      backupRoot: bRoot, manifest: mf, current: cur,
+                                      launcherVersion: qyNormVer(kLauncherVersion), deps: deps)
+            self.log("selftest outcome ok=\(outcome.ok) mode=\(outcome.mode) msg=\(outcome.message)")
+            print("SELFTEST_UPDATE ok=\(outcome.ok) mode=\(outcome.mode) rolledBack=\(outcome.rolledBack) msg=\(outcome.message)")
+            fflush(stdout)
+            // 自检结束：停掉自己起的服务，避免留下孤儿进程
+            DispatchQueue.main.sync { self.stopServicesSync() }
+            exit(outcome.ok ? 0 : 1)
+        }
+    }
+
+    /// 启动器自更新：下载 macos_launcher 资产 → 校验 → 暂存 → 由助手在旧进程退出后原子替换（失败回滚）
+    func startLauncherUpdate(_ la: QyLauncherAsset) {
+        busy = true
+        updateUI()
+        DispatchQueue.global().async {
+            let fm = FileManager.default
+            let tmp = fm.temporaryDirectory.appendingPathComponent("qy-launcher-up-\(UUID().uuidString)")
+            try? fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: tmp) }
+            let zip = tmp.appendingPathComponent("launcher.zip")
+            let got = qyDownloadVerified(candidates: la.asset.urls, dest: zip, expectedSha: la.asset.sha256,
+                                         expectedSize: la.asset.size,
+                                         fetch: { u, d in self.download(url: u, to: d) },
+                                         log: { self.log("launcher: " + $0) })
+            if !got.ok {
+                DispatchQueue.main.async { self.busy = false; self.updateUI(); self.alert("启动器更新失败", got.message) }
+                return
+            }
+            let (_, lerr) = qyZipListSafe(zip)
+            if let e = lerr {
+                DispatchQueue.main.async { self.busy = false; self.updateUI(); self.alert("启动器更新失败", e) }
+                return
+            }
+            let x = tmp.appendingPathComponent("x")
+            if let e = qyExtractZip(zip, to: x) {
+                DispatchQueue.main.async { self.busy = false; self.updateUI(); self.alert("启动器更新失败", e) }
+                return
+            }
+            let installRoot = self.appDir.deletingLastPathComponent()
+            let (script, perr) = qyPrepareLauncherUpdate(installRoot: installRoot, extracted: x, stateDir: self.updateStateDir(), pid: getpid())
+            guard let sc = script else {
+                DispatchQueue.main.async { self.busy = false; self.updateUI(); self.alert("启动器更新失败", perr ?? "未知错误") }
+                return
+            }
+            self.log("launcher update staged: \(sc.path) -> v\(la.version)")
+            DispatchQueue.main.sync { self.stopServicesSync() }
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = [sc.path]
+            do { try p.run() } catch {
+                DispatchQueue.main.async { self.busy = false; self.updateUI(); self.alert("启动器更新失败", "无法启动替换助手：\(error.localizedDescription)") }
+                return
+            }
+            DispatchQueue.main.async { self.alert("正在升级启动器", "启动器将重启完成升级到 v\(la.version)。"); exit(0) }
         }
     }
 
@@ -1199,6 +1519,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - 弹窗
 
     func alert(_ title: String, _ msg: String, _ buttons: [String] = ["好"]) -> Int {
+        if selfTest { print("ALERT \(title): \(msg)"); return 0 }
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
         a.alertStyle = .informational
@@ -1673,10 +1994,3 @@ final class QyLogWindow: NSObject {
         }
     }
 }
-
-// MARK: - main
-
-let app = NSApplication.shared
-let delegate = AppDelegate()
-app.delegate = delegate
-app.run()

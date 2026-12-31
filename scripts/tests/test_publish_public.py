@@ -537,11 +537,12 @@ class CandidateTests(Base):
         out = self.assertPlanOk(self.sb.plan())
         self.assertEqual(out["manifest_check"], {"ok": True, "errors": 0, "todos": 0})
 
-    def test_plan_rejects_non_empty_patches(self):
+    def test_plan_rejects_malformed_patches(self):
+        # 方案 B 允许 patches 非空，但每条必须完整（from/url/size/sha256）；残缺条目必须被清单门禁拒绝
         self._put_manifest(self.sb.manifest_with(patches=[{"from": "1.27", "url": "https://github.com/x/p.zip"}]))
         rc, out, _ = self.sb.plan()
         self.assertEqual(rc, 1, out)
-        self.assertIn("patches 必须为空数组", out["error"])
+        self.assertIn("patches[0].size", out["error"])
 
     def test_plan_rejects_require_full_false(self):
         self._put_manifest(self.sb.manifest_with(require_full=False))

@@ -108,19 +108,21 @@
 
 ## macOS
 
-仓库里的 `app/` 就是全套跨平台源码（后端与前端没有 Windows 依赖）。macOS 现在也有和 Windows 对等的**启动器** `app/QYingLocal.app`（Swift / AppKit，v1.8.4，Apple Silicon，macOS 12+；只驻菜单栏（不占 Dock）；与 Python 服务**生命周期互相绑定**；菜单各控件（打开/日志/关于/扩展/更新/批量/重启/退出）均已闭合可执行）：
+macOS 与 Windows 是同一个产品（清影 LOCAL）的两个平台，共用同一份界面与后端源码（`app/`，没有 Windows 专属依赖）和同一个 `version.json`；启动器与更新实现各自原生。
 
-1. 首次：在 `app/QYingLocal.app` 上右键（或双击）。启动器会自己检查 `app/.venv`，没有就自动 `python3 -m venv .venv` + `pip install -r requirements.txt`（第一次需要网络），然后拉起 8051 + 8070 并在就绪后打开 <http://127.0.0.1:8070>。
-2. 菜单栏（Finder 顶栏）出现清影品牌字形（日落半轮 + 地平线，模板字形随深浅自动反白）；启动器只驻菜单栏、不占 Dock（点 Dock 图标会打开清影；启动器自身有标准 macOS 应用菜单）。菜单：状态行 / **打开清影** / 查看日志 / 关于启动器 / **浏览器扩展…**（直达 `/#ext`）/ **检查更新…** / **批量解析…**（`/batch`）/ 重启清影 / 停止并退出 —— 与 Windows `QYingLocal.exe` 同一套顺序与文案。「查看日志」在启动器里直接打开日志窗口（可切 启动器 / 页面 web.log / 解析 parser.log，1.5 秒自动刷新，只读末尾 200 KB），不再跳 Finder；Windows 启动器 v1.13 同步改为内置日志窗口（不再开记事本）。
-3. 「检查更新…」读仓库 `version.json`，有新版本时可**一键安装**：下载 `QYing-Local-vX.Y-macos-source.zip` → 停服务 → 备份当前 `app/` → 覆盖源码（保留 `.venv`、`vendor-media-parser/data`、`.env`、`cookies.txt`、`cache`、日志、启动器自身）→ 补装依赖 → 启动并核对 `/api/ping` 版本 → 失败自动回滚到备份。没有新版时提示已是最新。
-4. 不想用启动器：`app/start.command`（或 `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python qingying_run.py`）仍然可用；`qingying_run.py --stop` 停服务。
-5. 想自己编译启动器：`bash launcher/macos/build.sh` → 生成 `app/QYingLocal.app`（ad-hoc 签名；`launcher/macos/QYingLocal.swift` 单文件源码 + `Info.plist`）。改了 `QYingLocal.swift` 顶部 `kLauncherVersion` 后重编即可。
+**安装（v1.30 起的新包）**：需要本机有 **Python 3.10+**（macOS 包不自带 Python；系统自带的 `/usr/bin/python3` 是 3.9 装不上依赖，请装 python.org 包或 `brew install python`）。从 [Releases](https://github.com/RintoTan/QYing-Local/releases/latest) 下载 `QYing-Local-vX.Y-macos.zip`，解压后得到 `清影-macOS/`（`README-macOS.txt` + `app/`，其中 `app/QYingLocal.app` 是菜单栏启动器）。双击 `app/QYingLocal.app`（首次若被 Gatekeeper 拦，右键 → 打开）。启动器会自己检查 `app/.venv`，没有就 `python3 -m venv .venv` + `pip install -r requirements.txt`（第一次需要网络），然后拉起 8051 + 8070 并在就绪后打开 <http://127.0.0.1:8070>。
+
+1. 启动器只驻菜单栏、不占 Dock（点 Dock 图标会打开清影；启动器自身有标准 macOS 应用菜单）；菜单项与 Windows `QYingLocal.exe` 同一套顺序与文案：状态行 / **打开清影** / 查看日志 / 关于启动器 / **浏览器扩展…**（直达 `/#ext`）/ **检查更新…** / **批量解析…**（`/batch`）/ 重启清影 / 停止并退出 。「查看日志」直接打开日志窗口（可切 启动器 / 页面 web.log / 解析 parser.log，1.5 秒自动刷新，只读末尾 200 KB）。启动器与 Python 服务**生命周期互相绑定**（`qingying_run.py --parent-pid`）。
+2. **检查更新…** 读同一个 `version.json`：命中 `patches_macos` 里 `from == 当前版本` 的条目就下**增量补丁**（几百 KB），否则下 `macos` 完整包（约 3–4 MB）。流程：校验 size + SHA-256 → 解压到暂存 → 逐文件校验 + 路径白名单 → 备份当前程序文件 → 申请更新锁（与下载/转码任务互斥）→ 停服务 → 写入 → 重启 → `/api/ping` 版本核对（60 秒）→ 成功提交；失败自动回滚并重启旧版。
+3. **更新不会碰用户数据**：`app/cache/`（下载记录 `downloads.json`、设置 `settings.json`）、`app/vendor-media-parser/data/`、`cookies.txt`、`.env`、`app/.venv/`、`app/QYingLocal.app` 都在白名单之外；回滚用 `rsync --delete` 还原程序文件，被排除的数据目录不受影响。
+4. **启动器自更新**：`version.json` 的 `macos_launcher` 指向新启动器包时，启动器下载并校验后放到 `QYingLocal.new.app`，由助手脚本在旧进程退出后原子替换并重新打开；新启动器 20 秒内没写「启动成功」标记就自动回到旧包。更新失败或中途退出，下次启动会按 `state.json` 自动恢复。
+5. 不想用启动器：`app/start.command` 仍可用；`qingying_run.py --stop` 停服务。想自己编译启动器：`bash launcher/macos/build.sh` → 生成 `app/QYingLocal.app`（ad-hoc 签名，Apple Silicon + macOS 12+）。改了 `QYingLocal.swift` 顶部 `kLauncherVersion` 后重编即可。
 
 > macOS 上的「浏览器扩展」页：Chrome/Edge 会忽略命令行里的 chrome:// / edge:// 地址（Windows 与 macOS 都是），所以清影统一改用 AppleScript 在现有窗口新建标签并激活（Windows 端仍用「新窗口 + 模拟输入地址栏」）；扩展目录会同时写入 macOS 剪贴板（`pbcopy`），在「加载解压缩的扩展」选择框里 ⌘V 即可。
 >
 > 自动检测已装扩展要读浏览器的配置目录（`~/Library/Application Support/Google/Chrome`、`Microsoft Edge`）：macOS 的隐私保护默认不允许别的程序读，可在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」里给终端 / QYingLocal 授权；没授权时扩展页会显示提示（不影响走引导安装）。
 >
-> 说明：`QYingLocal.exe` 与 `QYingLocal.app` 是两个平台各自的启动器实现，界面代码（`app/`）共用；Windows 端的一键补丁（`scripts/build_patch.py`、`update\apply_update.cmd`）仍只服务 Windows；macOS 走上面的源码包整包更新。Releases 里的 `QYing-Local-vX.Y-macos-source.zip` 是同一份源码打包，方便不想 clone 的人。
+> 说明：`QYingLocal.exe` 与 `QYingLocal.app` 是两个平台各自的启动器实现，界面代码（`app/`）共用。Windows 的增量补丁用 `patches[]` + `scripts/build_patch.py`；macOS 的增量补丁用 `patches_macos[]` + `scripts/mac_patch.py`，两者互不影响。
 
 ## 浏览器扩展「清影 Cookie 助手」（可选）
 
@@ -156,18 +158,19 @@ app/
   qingying_dev.py            开发热重载守护（不进发布包）
   static/index.html          主页（CSS / JS / 模板全内联）
   static/batch.html          批量解析页（独立单文件）
-  extension/                 「清影 Cookie 助手」MV3 扩展（1.2.1）
+  extension/                 「清影 Cookie 助手」MV3 扩展（1.3.0）
   vendor-media-parser/       内嵌解析引擎（MIT，见其 LICENSE）
   tools/qjs/                 quickjs-ng，给 yt-dlp 解 YouTube 的 JS 挑战
   requirements.txt            Python 依赖
   start.command / start.bat  macOS / Windows 兜底启动脚本
   QYingLocal.exe             Windows 托盘启动器 v1.12
-  QYingLocal.app             macOS 菜单栏启动器 v1.0（Swift，可由 launcher/macos/build.sh 重编）
+  QYingLocal.app             macOS 菜单栏启动器 v1.9.0（Swift；含完整包 / 增量补丁 / 自更新）
   使用说明.txt                面向用户的功能与排障说明
 launcher/                    QYingLocal.exe 启动器源码（C# WinForms + DPI 清单 + 构建脚本）
-  macos/                     QYingLocal.app 源码（QYingLocal.swift + Info.plist + build.sh）
+  macos/                     QYingLocal.app 源码（QYingLocal.swift + QyUpdateCore.swift + main.swift + cli/ + Info.plist + build.sh）
 docs/screenshots/            界面截图（README 用）
-version.json                 更新检查源 / 更新清单（见上文「更新机制」）
+version.json                 更新检查源 / 更新清单（Windows 与 macOS 共用；见上文「更新机制」与「macOS」）
+scripts/mac_patch.py         macOS 增量补丁构建 / 校验（patches_macos）
 LICENSE                      MIT
 ```
 
@@ -179,8 +182,9 @@ LICENSE                      MIT
 2. 需要改启动器时改 `launcher/QYingLocal.cs` 的 `LauncherVersion` 并重新编译 `app/QYingLocal.exe`；macOS 改 `launcher/macos/QYingLocal.swift` 的 `kLauncherVersion` 并跑 `bash launcher/macos/build.sh`。
 3. 重打包 `release/清影-Windows-免安装.zip`；`python scripts/build_patch.py snapshot <版本>` 记录基线；`python scripts/build_patch.py make <版本> --recent 5` 按规则 A–F 生成补丁与 `index-<版本>.json`。
 4. 用 `index-<版本>.json` 写 `version.json`（`zip` 放最后，含 `size` / `sha256`）。
-5. 新建 tag 与 Release，上传完整包 `QYing-Local-vX.Y-windows-portable.zip`、各补丁 `QYing-Local-vX.Y-from-A.B-patch.zip`、macOS 源码包 `QYing-Local-vX.Y-macos-source.zip`；旧 Release 说明顶部标注「已被 vX.Y 取代」。
-6. 提交 `version.json` 到 `main`。客户端下次「检查更新」即可看到。
+5. macOS：`bash launcher/macos/build.sh` 重编 `app/QYingLocal.app`，按 `清影-macOS-源码/`（含 `README-macOS.txt`）打 `QYing-Local-vX.Y-macos.zip`，`python3 scripts/macos_meta.py release/<zip> --version X.Y --json` 得到 `macos{size,sha256}`；有上一版时 `python3 scripts/mac_patch.py build --old <上一版macOS包> --new <本版macOS包> --to X.Y --out QYing-Local-vX.Y-macos-from-<上一版>-patch.zip` 生成 `patches_macos` 条目；启动器自身有改动时另打 `QYing-Local-vX.Y-macos-launcher.zip` 写进 `macos_launcher`；`python3 scripts/manifest_check.py check version.json --expect-version X.Y` 必须 0 错。
+6. 新建 tag 与 Release，上传完整包 `QYing-Local-vX.Y-windows-portable.zip`、各补丁 `QYing-Local-vX.Y-from-A.B-patch.zip`、macOS 完整包 `QYing-Local-vX.Y-macos.zip`、macOS 补丁 `QYing-Local-vX.Y-macos-from-A.B-patch.zip`（如有）、启动器 `QYing-Local-vX.Y-macos-launcher.zip`（如有）；旧 Release 说明顶部标注「已被 vX.Y 取代」。
+7. 提交 `version.json` 到 `main`。客户端下次「检查更新」即可看到。
 
 ## 免责声明
 
@@ -194,7 +198,7 @@ LICENSE                      MIT
 本项目代码以 [MIT License](LICENSE) 开源。内嵌的解析引擎 [media-parser](app/vendor-media-parser) 同样为 MIT；`yt-dlp`（Unlicense）、`ffmpeg`、`quickjs-ng`（MIT）等组件版权归各自作者，本项目仅做本机集成，不代表它们认可本工具的使用方式。
 
 
-## 最近一次改动要点（2026-12-29，未发版，版本号仍 1.26）
+## 最近一次改动要点（v1.30）
 
 - **浏览器扩展独立成页（v1.26.5）**：「关于清影」里「登录态」与「浏览器扩展」拆回两个页签（`#ext` 直达扩展页）；扩展安装指引还原了窗口标签栏、工具条（导航箭头 / 地址栏 / 固定图标在拼图左侧 / 头像 / ⋮）、Edge 独立版式（大标题「扩展」、搜索框、我的扩展、开发人员选项、已安装的扩展、Edge 菜单提示与「获取 Microsoft Edge 扩展」）。
 
@@ -217,7 +221,6 @@ LICENSE                      MIT
 | v1.20 | 原装启动器只支持增量补丁（且不会通过补丁替换自身启动器）、没有「无补丁自动回退完整包」。请手动下载 v1.30 Windows 完整包（QYing-Local-v1.30-windows-portable.zip）覆盖安装；按安装逻辑覆盖不会清理 vendor-media-parser/data、cookies.txt、.env、下载记录与缓存（该版本覆盖路径未单独做数据哨兵实测）。 |
 | v1.21–v1.26 | 原装启动器可在「检查更新」中直接升级到 v1.30：命中对应版本的直达增量补丁（逐版本隔离实机升级验证，含 data/cookies/.env 哨兵核对）。 |
 | v1.27 | 原装启动器可在「检查更新」中直接升级到 v1.30（命中 v1.27→v1.30 增量补丁）。 |
-| macOS 旧版本 | 原 macOS 包没有自动更新启动器，请手动下载 QYing-Local-v1.30-macos-source.zip 解压替换 app/（保留 vendor-media-parser/data、.env、cookies.txt）。 |
 
-> 说明：v1.30 Windows 完整包用于首次安装、重装与手动修复；`-from-1.2x-patch.zip` 是给应用内更新用的增量补丁，不能当安装包用；`-macos-source.zip` 仅供 macOS 使用（源码包内 macOS 启动器未实机验证）。清单中的 SHA256 仅用于文件完整性核对，不是代码签名或发布者身份认证。更完整的版本说明见 [docs/v1.30-release.md](docs/v1.30-release.md)。
-> 已知限制：旧启动器（v1.20–v1.27 原装）在「补丁内 exe 损坏」等极端情况下没有新启动器握手回滚能力（属旧架构限制）；macOS 包未在 macOS 实机验证；Windows 暂未做代码签名，SmartScreen 可能提示未知发布者。
+> 说明：v1.30 Windows 完整包用于首次安装、重装与手动修复；`-from-1.2x-patch.zip` 是给应用内更新用的增量补丁，不能当安装包用。**macOS 只支持以 v1.30 为起点**：v1.30 之前的 macOS 包没有更新器，不提供应用内升级；旧用户请先自行备份个人数据，再安装 v1.30 的 macOS 完整包，并按包内 `README-macOS.txt` 的数据保留说明恢复必要数据（`.venv` 由新包重建，不要复制）。清单中的 SHA256 仅用于文件完整性核对，不是代码签名或发布者身份认证。更完整的版本说明见 [docs/v1.30-release.md](docs/v1.30-release.md)。
+> 已知限制：旧启动器（v1.20–v1.27 原装）在「补丁内 exe 损坏」等极端情况下没有新启动器握手回滚能力（属旧架构限制）；Windows 与 macOS 均未做代码签名（macOS 为 ad-hoc 签名，首次打开需右键「打开」；该首次打开流程尚未在干净用户环境实测），SmartScreen / Gatekeeper 可能提示未知发布者。macOS 启动器**仅 arm64**（Apple Silicon），Intel 暂不支持；macOS 需要本机 Python 3.10+（不自带）。

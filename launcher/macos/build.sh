@@ -5,15 +5,17 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 APP="$ROOT/app/QYingLocal.app"
 SRC="$HERE/QYingLocal.swift"
+CORE="$HERE/QyUpdateCore.swift"
+ENTRY="$HERE/main.swift"
 ICON_PNG="$ROOT/app/static/apple-touch-icon.png"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 echo "== 编译 Swift（arm64 + x86_64，能编出来就做通用二进制）"
 ARM="$TMP/QYingLocal-arm64"; X86="$TMP/QYingLocal-x86_64"
-swiftc -O -swift-version 5 -target arm64-apple-macos12.0 -framework Cocoa -o "$ARM" "$SRC"
+swiftc -O -swift-version 5 -target arm64-apple-macos12.0 -framework Cocoa -o "$ARM" "$CORE" "$SRC" "$ENTRY"
 BIN="$ARM"
-if swiftc -O -swift-version 5 -target x86_64-apple-macos12.0 -framework Cocoa -o "$X86" "$SRC" 2>/dev/null; then
+if swiftc -O -swift-version 5 -target x86_64-apple-macos12.0 -framework Cocoa -o "$X86" "$CORE" "$SRC" "$ENTRY" 2>/dev/null; then
   lipo -create "$ARM" "$X86" -output "$TMP/QYingLocal-universal"
   BIN="$TMP/QYingLocal-universal"
   echo "   universal ✓"

@@ -3,6 +3,7 @@
 """v1.30 更新清单（version.json）模板生成与结构校验（INT-02B-08-03）。
 
 方案 A（全量优先）：`patches=[]`、`require_full=true`。
+方案 B（增量优先，v1.20–v1.30 已发布版式）：`patches[]` 非空，每条含 from/url/size/sha256。
 
 用法：
     python3 scripts/manifest_check.py template --version 1.30 [--out PATH] [--base version.json]
@@ -237,21 +238,49 @@ def check_manifest(data, expect_version=None, assets_dir=None, allow_template=Fa
         elif not url_ok(val):
             err("%s 不是合法的 https GitHub/Gitee 地址：%r" % (k, val))
 
-    # patches（方案 A：必须为空）
+    # patches：支持两种发布形态
+    #   方案 A（全量优先）：patches=[] 且 require_full=true
+    #   方案 B（增量优先，v1.20–v1.30 已发布版式）：patches 非空，每条都要有 from/url/size/sha256
     ps = data.get("patches")
+    scheme = "A"
     if not isinstance(ps, list):
         err("patches 必须是数组")
-    elif len(ps) != 0:
-        err("patches 必须为空数组（方案 A 全量发布，不得保留旧补丁条目；当前 %d 条）" % len(ps))
+    else:
+        scheme = "A" if len(ps) == 0 else "B"
+        if scheme == "B":
+            seen_from = set()
+            for i, it in enumerate(ps):
+                tag = "patches[%d]" % i
+                if not isinstance(it, dict):
+                    err("%s 必须是对象" % tag)
+                    continue
+                f = it.get("from")
+                if not isinstance(f, str) or not VERSION_RE.match(f or ""):
+                    err("%s.from 格式错误：%r" % (tag, f))
+                elif f in seen_from:
+                    err("%s.from=%s 重复" % (tag, f))
+                else:
+                    seen_from.add(f)
+                if not isinstance(it.get("url"), str) or not url_ok(it.get("url")):
+                    err("%s.url 不是合法的 https GitHub/Gitee 地址：%r" % (tag, it.get("url")))
+                sz = it.get("size")
+                if not is_int(sz) or sz <= 0:
+                    err("%s.size 必须是正整数：%r" % (tag, sz))
+                sh = it.get("sha256")
+                if not isinstance(sh, str) or not HEX64_RE.match(sh or ""):
+                    err("%s.sha256 不是 64 位十六进制：%r" % (tag, sh))
 
-    # require_full
+    # require_full：方案 A 必须为 true；方案 B 只要求是布尔值（v1.30 已发布版为 false + 逐版本补丁）
     rf = data.get("require_full")
-    if rf is not True:
-        err("require_full 必须为 true（方案 A 全量发布），当前 %r" % (rf,))
+    if scheme == "A":
+        if rf is not True:
+            err("require_full 必须为 true（方案 A 全量发布），当前 %r" % (rf,))
+    elif not isinstance(rf, bool):
+        err("require_full 必须是布尔值，当前 %r" % (rf,))
 
     # 旧单补丁字段
     if "patch" in data and data.get("patch") not in (None, "", {}, []):
-        err("存在旧版顶层 patch 字段且非空，违反方案 A（不得保留旧补丁条目）")
+        err("存在旧版顶层 patch 字段且非空（增量补丁应由 patches[] 承载）")
 
     # zip（Windows 完整包）
     z = data.get("zip")
@@ -328,6 +357,71 @@ def check_manifest(data, expect_version=None, assets_dir=None, allow_template=Fa
             todo("macos.sha256 未填写")
         elif not HEX64_RE.match(mh):
             err("macos.sha256 不是 64 位十六进制：%r" % (mh,))
+
+    # patches_macos（MAC-03：macOS 增量补丁，可选出现；出现即严格校验）
+    pm = data.get("patches_macos")
+    if pm is not None:
+        if not isinstance(pm, list):
+            err("patches_macos 必须是数组")
+        else:
+            seen_from = set()
+            for i, it in enumerate(pm):
+                tag = "patches_macos[%d]" % i
+                if not isinstance(it, dict):
+                    err("%s 必须是对象" % tag)
+                    continue
+                f = it.get("from")
+                t = it.get("to")
+                if not isinstance(f, str) or not VERSION_RE.match(f or ""):
+                    err("%s.from 格式错误：%r" % (tag, f))
+                if not isinstance(t, str) or not VERSION_RE.match(t or ""):
+                    err("%s.to 格式错误：%r" % (tag, t))
+                elif isinstance(v, str) and t != v:
+                    err("%s.to=%s 与清单 version=%s 不一致" % (tag, t, v))
+                if isinstance(f, str) and isinstance(t, str) and f in seen_from:
+                    err("%s.from=%s 重复" % (tag, f))
+                if isinstance(f, str):
+                    seen_from.add(f)
+                if not isinstance(it.get("url"), str) or not url_ok(it.get("url")):
+                    err("%s.url 不是合法的 https GitHub/Gitee 地址：%r" % (tag, it.get("url")))
+                g = it.get("url_gitee")
+                if g not in (None, "") and (not isinstance(g, str) or not url_ok(g)):
+                    err("%s.url_gitee 不是合法的 https GitHub/Gitee 地址：%r" % (tag, g))
+                sz = it.get("size")
+                if sz is not None and (not is_int(sz) or sz <= 0):
+                    err("%s.size 必须是正整数：%r" % (tag, sz))
+                sh = it.get("sha256")
+                if not isinstance(sh, str) or not HEX64_RE.match(sh or ""):
+                    err("%s.sha256 不是 64 位十六进制：%r" % (tag, sh))
+                ml = it.get("min_launcher")
+                if ml is not None and (not isinstance(ml, str) or not VERSION_RE.match(ml)):
+                    err("%s.min_launcher 格式错误：%r" % (tag, ml))
+
+    # macos_launcher（MAC-03：启动器独立升级资产，可选出现）
+    ml_obj = data.get("macos_launcher")
+    if ml_obj is not None:
+        if not isinstance(ml_obj, dict):
+            err("macos_launcher 必须是对象")
+        else:
+            lv = ml_obj.get("version")
+            if not isinstance(lv, str) or not VERSION_RE.match(lv or ""):
+                err("macos_launcher.version 格式错误：%r" % (lv,))
+            if not isinstance(ml_obj.get("url"), str) or not url_ok(ml_obj.get("url")):
+                err("macos_launcher.url 不是合法的 https GitHub/Gitee 地址：%r" % (ml_obj.get("url"),))
+            g = ml_obj.get("url_gitee")
+            if g not in (None, "") and (not isinstance(g, str) or not url_ok(g)):
+                err("macos_launcher.url_gitee 不是合法的 https GitHub/Gitee 地址：%r" % (g,))
+            sz = ml_obj.get("size")
+            if sz is not None and (not is_int(sz) or sz <= 0):
+                err("macos_launcher.size 必须是正整数：%r" % (sz,))
+            sh = ml_obj.get("sha256")
+            if not isinstance(sh, str) or not HEX64_RE.match(sh or ""):
+                err("macos_launcher.sha256 不是 64 位十六进制：%r" % (sh,))
+
+    # 字段顺序：macos 必须位于 zip 之后；patches_macos / macos_launcher 必须位于 macos 之后
+    for later in ("patches_macos", "macos_launcher"):
+        if later in keys and "macos" in keys and keys.index(later) < keys.index("macos"):
+            err("%s 必须写在 macos 之后（macOS 更新器按顺序读取清单）" % later)
 
     # 字段顺序：macos 必须位于 zip 之后
     if "zip" in keys and "macos" in keys and keys.index("macos") < keys.index("zip"):

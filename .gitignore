@@ -31,3 +31,8 @@ release/
 # 浏览器扩展 CRX 签名私钥（只留在本机，不随仓库分发）
 .keys/
 launcher/*.bak.exe
+
+# macOS 构建 / 测试临时产物
+launcher/macos/.build/
+.pytest_cache/
+coverage/
