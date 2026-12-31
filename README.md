@@ -110,7 +110,7 @@
 
 macOS 与 Windows 是同一个产品（清影 LOCAL）的两个平台，共用同一份界面与后端源码（`app/`，没有 Windows 专属依赖）和同一个 `version.json`；启动器与更新实现各自原生。
 
-**安装（v1.30 起的新包）**：需要本机有 **Python 3.10+**（macOS 包不自带 Python；系统自带的 `/usr/bin/python3` 是 3.9 装不上依赖，请装 python.org 包或 `brew install python`）。从 [Releases](https://github.com/RintoTan/QYing-Local/releases/latest) 下载 `QYing-Local-vX.Y-macos.zip`，解压后得到 `清影-macOS/`（`README-macOS.txt` + `app/`，其中 `app/QYingLocal.app` 是菜单栏启动器）。双击 `app/QYingLocal.app`（首次若被 Gatekeeper 拦，右键 → 打开）。启动器会自己检查 `app/.venv`，没有就 `python3 -m venv .venv` + `pip install -r requirements.txt`（第一次需要网络），然后拉起 8051 + 8070 并在就绪后打开 <http://127.0.0.1:8070>。
+**安装（v1.30 起的新包）**：**自带 Python 3.12 与全部运行依赖**（包内 `app/python/`），无需自行安装 Python、无需创建虚拟环境。从 [Releases](https://github.com/RintoTan/QYing-Local/releases/latest) 下载 `QYing-Local-vX.Y-macos.zip`，解压后得到 `清影-macOS/`（`README-macOS.txt` + `app/`，其中 `app/QYingLocal.app` 是菜单栏启动器）。双击 `app/QYingLocal.app`（首次若被 Gatekeeper 拦，右键 → 打开）。启动器直接使用包内自带的 Python 拉起 8051 + 8070 并在就绪后打开 <http://127.0.0.1:8070>；不再需要联网安装依赖，也不需要本机 Python。
 
 1. 启动器只驻菜单栏、不占 Dock（点 Dock 图标会打开清影；启动器自身有标准 macOS 应用菜单）；菜单项与 Windows `QYingLocal.exe` 同一套顺序与文案：状态行 / **打开清影** / 查看日志 / 关于启动器 / **浏览器扩展…**（直达 `/#ext`）/ **检查更新…** / **批量解析…**（`/batch`）/ 重启清影 / 停止并退出 。「查看日志」直接打开日志窗口（可切 启动器 / 页面 web.log / 解析 parser.log，1.5 秒自动刷新，只读末尾 200 KB）。启动器与 Python 服务**生命周期互相绑定**（`qingying_run.py --parent-pid`）。
 2. **检查更新…** 读同一个 `version.json`：命中 `patches_macos` 里 `from == 当前版本` 的条目就下**增量补丁**（几百 KB），否则下 `macos` 完整包（约 3–4 MB）。流程：校验 size + SHA-256 → 解压到暂存 → 逐文件校验 + 路径白名单 → 备份当前程序文件 → 申请更新锁（与下载/转码任务互斥）→ 停服务 → 写入 → 重启 → `/api/ping` 版本核对（60 秒）→ 成功提交；失败自动回滚并重启旧版。
@@ -223,4 +223,4 @@ LICENSE                      MIT
 | v1.27 | 原装启动器可在「检查更新」中直接升级到 v1.30（命中 v1.27→v1.30 增量补丁）。 |
 
 > 说明：v1.30 Windows 完整包用于首次安装、重装与手动修复；`-from-1.2x-patch.zip` 是给应用内更新用的增量补丁，不能当安装包用。**macOS 只支持以 v1.30 为起点**：v1.30 之前的 macOS 包没有更新器，不提供应用内升级；旧用户请先自行备份个人数据，再安装 v1.30 的 macOS 完整包，并按包内 `README-macOS.txt` 的数据保留说明恢复必要数据（`.venv` 由新包重建，不要复制）。清单中的 SHA256 仅用于文件完整性核对，不是代码签名或发布者身份认证。更完整的版本说明见 [docs/v1.30-release.md](docs/v1.30-release.md)。
-> 已知限制：旧启动器（v1.20–v1.27 原装）在「补丁内 exe 损坏」等极端情况下没有新启动器握手回滚能力（属旧架构限制）；Windows 与 macOS 均未做代码签名（macOS 为 ad-hoc 签名，首次打开需右键「打开」；该首次打开流程尚未在干净用户环境实测），SmartScreen / Gatekeeper 可能提示未知发布者。macOS 启动器**仅 arm64**（Apple Silicon），Intel 暂不支持；macOS 需要本机 Python 3.10+（不自带）。
+> 已知限制：旧启动器（v1.20–v1.27 原装）在「补丁内 exe 损坏」等极端情况下没有新启动器握手回滚能力（属旧架构限制）；Windows 与 macOS 均未做代码签名（macOS 为 ad-hoc 签名，首次打开需右键「打开」；该首次打开流程尚未在干净用户环境实测），SmartScreen / Gatekeeper 可能提示未知发布者。macOS 启动器**仅 arm64**（Apple Silicon），Intel 暂不支持；macOS 包自带 Python 与依赖，无需安装 Python。

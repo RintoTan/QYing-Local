@@ -69,8 +69,8 @@
  "macos": {
   "url": "https://github.com/RintoTan/QYing-Local/releases/download/v1.30/QYing-Local-v1.30-macos.zip",
   "url_gitee": "https://gitee.com/rinto-tan/qying-local/releases/download/v1.30/QYing-Local-v1.30-macos.zip",
-  "size": 4254962,
-  "sha256": "e02da4c67cdd5067fed801ec833e525f67bad620975b9cc86f2144c8b952e8a2",
+  "size": 91336424,
+  "sha256": "39750bcde2a8b14be3b300d2579d4f63e6e886b152e92303d042f59b7e7e6c8d",
   "file": "QYing-Local-v1.30-macos.zip",
   "launcher_version": "1.9.0"
  },
